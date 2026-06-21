@@ -1,0 +1,1534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REBUILT 2026 — Scout</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1c1f2b;
+      --surface2: #252836;
+      --border: #2e3245;
+      --blue: #4a90e2;
+      --blue-dim: #2a4d7a;
+      --red: #e24a4a;
+      --red-dim: #7a2a2a;
+      --green: #3ecf8e;
+      --yellow: #f0c040;
+      --text: #e8eaf0;
+      --text-dim: #8890a8;
+      --radius: 10px;
+      --tab-h: 60px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: calc(var(--tab-h) + 16px);
+    }
+
+    /* ── HEADER ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 16px 10px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    header h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: .5px;
+    }
+    header h1 span { color: var(--blue); }
+    header .subtitle { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+    /* ── BOTTOM NAV ── */
+    nav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: var(--tab-h);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      z-index: 100;
+    }
+    nav button {
+      flex: 1;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 6px 2px;
+      transition: color .15s;
+    }
+    nav button .icon { font-size: 18px; }
+    nav button.active { color: var(--blue); }
+
+    /* ── PAGES ── */
+    .page { display: none; padding: 16px; max-width: 600px; margin: 0 auto; }
+    .page.active { display: block; }
+
+    /* ── FORM TABS (within scout page) ── */
+    .step-nav {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 16px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .step-nav button {
+      flex-shrink: 0;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .step-nav button.active {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+    .step-nav button.done {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .step { display: none; }
+    .step.active { display: block; }
+
+    /* ── CARD ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-dim);
+      margin-bottom: 12px;
+    }
+
+    /* ── FIELDS ── */
+    label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 4px; }
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font-size: 15px;
+      padding: 10px 12px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    input[type="text"]:focus, input[type="number"]:focus,
+    textarea:focus, select:focus {
+      border-color: var(--blue);
+    }
+    textarea { resize: vertical; min-height: 80px; }
+    select option { background: var(--surface2); }
+
+    .field { margin-bottom: 14px; }
+
+    /* ── TOGGLE BUTTONS (Yes/No etc.) ── */
+    .toggle-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .toggle-group button {
+      flex: 1;
+      min-width: 70px;
+      background: var(--surface2);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-dim);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 8px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .toggle-group button.selected-yes {
+      background: #1a3d1a;
+      border-color: var(--green);
+      color: var(--green);
+    }
+    .toggle-group button.selected-no {
+      background: #3d1a1a;
+      border-color: var(--red);
+      color: var(--red);
+    }
+    .toggle-group button.selected {
+      background: var(--blue-dim);
+      border-color: var(--blue);
+      color: var(--text);
+    }
+
+    /* ── COUNTER ── */
+    .counter {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .counter button {
+      background: none;
+      border: none;
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 300;
+      padding: 8px 18px;
+      cursor: pointer;
+      transition: background .1s;
+      line-height: 1;
+    }
+    .counter button:active { background: var(--border); }
+    .counter span {
+      flex: 1;
+      text-align: center;
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* ── ALLIANCE SELECTOR ── */
+    .alliance-toggle {
+      display: flex;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .alliance-toggle button {
+      flex: 1;
+      background: var(--surface2);
+      border: none;
+      padding: 11px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .15s;
+      color: var(--text-dim);
+    }
+    .alliance-toggle button.red.active { background: var(--red-dim); color: var(--red); }
+    .alliance-toggle button.blue.active { background: var(--blue-dim); color: #7ab8f5; }
+
+    /* ── STAR RATING ── */
+    .stars { display: flex; gap: 6px; }
+    .stars button {
+      background: none;
+      border: none;
+      font-size: 28px;
+      cursor: pointer;
+      padding: 2px;
+      color: var(--border);
+      transition: color .1s;
+    }
+    .stars button.lit { color: var(--yellow); }
+
+    /* ── CLIMB SELECTOR ── */
+    .climb-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .climb-grid button {
+      background: var(--surface2);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-dim);
+      padding: 14px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .climb-grid button .pts { font-size: 10px; color: var(--text-dim); }
+    .climb-grid button.selected {
+      background: var(--blue-dim);
+      border-color: var(--blue);
+      color: var(--text);
+    }
+    .climb-grid button.selected .pts { color: var(--blue); }
+
+    /* ── SUBMIT BUTTON ── */
+    .btn-submit {
+      width: 100%;
+      background: var(--green);
+      border: none;
+      border-radius: 10px;
+      color: #000;
+      font-size: 15px;
+      font-weight: 700;
+      padding: 15px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: opacity .15s;
+    }
+    .btn-submit:active { opacity: .8; }
+
+    .btn-secondary {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 16px;
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+    .btn-secondary:hover { border-color: var(--blue); }
+
+    .btn-danger {
+      background: none;
+      border: 1px solid var(--red);
+      border-radius: 8px;
+      color: var(--red);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+
+    /* ── DATA VIEW ── */
+    .data-controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .data-controls input {
+      flex: 1;
+      min-width: 120px;
+    }
+
+    .match-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .match-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .match-card-header:hover { background: var(--surface2); }
+    .match-card-header .team-num {
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .match-card-header .match-num {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .match-card-header .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 12px;
+    }
+    .badge.red { background: var(--red-dim); color: var(--red); }
+    .badge.blue { background: var(--blue-dim); color: #7ab8f5; }
+
+    .match-card-body {
+      display: none;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+    }
+    .match-card-body.open { display: block; }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stat-box {
+      background: var(--surface2);
+      border-radius: 7px;
+      padding: 8px;
+      text-align: center;
+    }
+    .stat-box .val {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--blue);
+    }
+    .stat-box .lbl {
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .notes-text {
+      font-size: 13px;
+      color: var(--text-dim);
+      background: var(--surface2);
+      border-radius: 7px;
+      padding: 8px;
+      margin-top: 8px;
+      white-space: pre-wrap;
+    }
+
+    .delete-btn {
+      background: none;
+      border: none;
+      color: var(--red);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 4px 0;
+      text-decoration: underline;
+    }
+
+    /* ── TEAM STATS VIEW ── */
+    .team-stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .team-stat-card h3 {
+      font-size: 16px;
+      font-weight: 800;
+      margin-bottom: 10px;
+    }
+    .team-stat-card .sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      font-weight: normal;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--text-dim);
+      padding: 48px 16px;
+    }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    /* ── TOAST ── */
+    #toast {
+      position: fixed;
+      bottom: calc(var(--tab-h) + 16px);
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--green);
+      color: #000;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 10px 20px;
+      border-radius: 20px;
+      opacity: 0;
+      transition: all .3s;
+      pointer-events: none;
+      z-index: 200;
+      white-space: nowrap;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── VIEW TABS (data page) ── */
+    .view-tabs {
+      display: flex;
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 3px;
+      margin-bottom: 14px;
+    }
+    .view-tabs button {
+      flex: 1;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .view-tabs button.active {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .view-panel { display: none; }
+    .view-panel.active { display: block; }
+
+    hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+    .row { display: flex; gap: 10px; }
+    .row .field { flex: 1; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>REBUILT <span>2026</span> — Scouting</h1>
+  <div class="subtitle">FRC Season App</div>
+</header>
+
+<!-- BOTTOM NAV -->
+<nav>
+  <button class="active" onclick="showPage('scout')" id="nav-scout">
+    <span class="icon">📋</span>Scout
+  </button>
+  <button onclick="showPage('data')" id="nav-data">
+    <span class="icon">📊</span>Data
+  </button>
+  <button onclick="showPage('export')" id="nav-export">
+    <span class="icon">💾</span>Export
+  </button>
+</nav>
+
+<div id="toast"></div>
+
+<!-- ══════════════════════════════════════════
+     PAGE: SCOUT (FORM)
+══════════════════════════════════════════ -->
+<div class="page active" id="page-scout">
+
+  <!-- Step tabs -->
+  <div class="step-nav">
+    <button class="active" onclick="goStep(0)" id="stab-0">Setup</button>
+    <button onclick="goStep(1)" id="stab-1">Auto</button>
+    <button onclick="goStep(2)" id="stab-2">Teleop</button>
+    <button onclick="goStep(3)" id="stab-3">Endgame</button>
+    <button onclick="goStep(4)" id="stab-4">Notes</button>
+  </div>
+
+  <!-- ── STEP 0: SETUP ── -->
+  <div class="step active" id="step-0">
+    <div class="card">
+      <div class="card-title">Match Info</div>
+
+      <div class="row">
+        <div class="field">
+          <label>Match #</label>
+          <input type="number" id="matchNum" min="1" placeholder="1" />
+        </div>
+        <div class="field">
+          <label>Team #</label>
+          <input type="number" id="teamNum" min="1" placeholder="254" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Team Name</label>
+        <input type="text" id="teamName" placeholder="e.g. The Cheesy Poofs" />
+      </div>
+
+      <div class="field">
+        <label>Scout Name</label>
+        <input type="text" id="scoutName" placeholder="Your name" />
+      </div>
+
+      <div class="field">
+        <label>Alliance</label>
+        <div class="alliance-toggle">
+          <button class="red" onclick="setAlliance('red')" id="alliance-red">🔴 Red</button>
+          <button class="blue active" onclick="setAlliance('blue')" id="alliance-blue">🔵 Blue</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Driver Station</label>
+        <div class="toggle-group" id="station-group">
+          <button onclick="setStation(1)" id="station-1">1</button>
+          <button onclick="setStation(2)" id="station-2" class="selected">2</button>
+          <button onclick="setStation(3)" id="station-3">3</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn-submit" onclick="goStep(1)">Next: Auto →</button>
+  </div>
+
+  <!-- ── STEP 1: AUTO ── -->
+  <div class="step" id="step-1">
+    <div class="card">
+      <div class="card-title">Autonomous Period (0:20)</div>
+
+      <div class="field">
+        <label>Starting Position <span style="font-size:11px;color:var(--text-dim)">(tap a circle on the starting line)</span></label>
+        <div id="field-diagram" style="border-radius:8px;overflow:hidden;margin-top:4px"></div>
+        <div id="startPos-label" style="font-size:12px;color:var(--text-dim);margin-top:6px;text-align:center">No position selected</div>
+      </div>
+
+      <div class="field">
+        <label>FUEL Scored in AUTO (into active HUB)</label>
+        <div class="counter">
+          <button onclick="adjustCounter('autoFuel', -1)">−</button>
+          <span id="autoFuel-display">0</span>
+          <button onclick="adjustCounter('autoFuel', 1)">+</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Auto Tower Climb</label>
+        <div class="climb-grid" id="autoClimb-group">
+          <button onclick="setAutoClimb('none')" id="autoClimb-none" class="selected" style="grid-column: span 2;">
+            None
+            <span class="pts">0 pts</span>
+          </button>
+          <button onclick="setAutoClimb('level1')" id="autoClimb-level1" style="grid-column: span 2;">
+            Level 1 — Off carpet/base
+            <span class="pts">15 pts</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px">
+      <button class="btn-secondary" onclick="goStep(0)">← Back</button>
+      <button class="btn-submit" onclick="goStep(2)">Next: Teleop →</button>
+    </div>
+  </div>
+
+  <!-- ── STEP 2: TELEOP ── -->
+  <div class="step" id="step-2">
+    <div class="card">
+      <div class="card-title">Teleoperated Period (2:20)</div>
+
+      <div class="field">
+        <label>FUEL Scored (into active HUB only)</label>
+        <div class="counter">
+          <button onclick="adjustCounter('teleopFuel', -5)">−5</button>
+          <button onclick="adjustCounter('teleopFuel', -1)">−</button>
+          <span id="teleopFuel-display">0</span>
+          <button onclick="adjustCounter('teleopFuel', 1)">+</button>
+          <button onclick="adjustCounter('teleopFuel', 5)">+5</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Traversal Method Used</label>
+        <div class="toggle-group" id="traverse-group" style="flex-wrap:wrap">
+          <button onclick="setToggleMulti('traverse','bumps')" id="traverse-bumps">Bumps</button>
+          <button onclick="setToggleMulti('traverse','trenches')" id="traverse-trenches">Trenches</button>
+          <button onclick="setToggleMulti('traverse','neither')" id="traverse-neither">Neither</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Played Defense?</label>
+        <div class="toggle-group" id="defense-group">
+          <button onclick="setToggle('defense','yes')" id="defense-yes">✓ Yes</button>
+          <button onclick="setToggle('defense','no')" id="defense-no">✗ No</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Used Human Player FUEL?</label>
+        <div class="toggle-group" id="humanPlayer-group">
+          <button onclick="setToggle('humanPlayer','yes')" id="humanPlayer-yes">✓ Yes</button>
+          <button onclick="setToggle('humanPlayer','no')" id="humanPlayer-no">✗ No</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Scored During Opponent's Active HUB?
+          <span style="font-size:11px;color:var(--text-dim)"> (attempted or accidentally scored into wrong HUB)</span>
+        </label>
+        <div class="toggle-group" id="wrongHub-group">
+          <button onclick="setToggle('wrongHub','yes')" id="wrongHub-yes">✓ Yes</button>
+          <button onclick="setToggle('wrongHub','no')" id="wrongHub-no">✗ No</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px">
+      <button class="btn-secondary" onclick="goStep(1)">← Back</button>
+      <button class="btn-submit" onclick="goStep(3)">Next: Endgame →</button>
+    </div>
+  </div>
+
+  <!-- ── STEP 3: ENDGAME ── -->
+  <div class="step" id="step-3">
+    <div class="card">
+      <div class="card-title">End Game — Tower Climb (last 0:30)</div>
+
+      <div class="field">
+        <label>Attempted Climb?</label>
+        <div class="toggle-group" id="climbAttempt-group">
+          <button onclick="setToggle('climbAttempt','yes');showClimbLevel(true)" id="climbAttempt-yes">✓ Yes</button>
+          <button onclick="setToggle('climbAttempt','no');showClimbLevel(false)" id="climbAttempt-no">✗ No</button>
+        </div>
+      </div>
+
+      <div class="field" id="climbLevel-field" style="display:none">
+        <label>Climb Level Achieved</label>
+        <div class="climb-grid" id="climbLevel-group">
+          <button onclick="setClimbLevel('failed')" id="climbLevel-failed" class="selected" style="grid-column:span 2;">
+            Failed
+            <span class="pts">0 pts</span>
+          </button>
+          <button onclick="setClimbLevel('level1')" id="climbLevel-level1">
+            Level 1
+            <span class="pts">10 pts</span>
+          </button>
+          <button onclick="setClimbLevel('level2')" id="climbLevel-level2">
+            Level 2
+            <span class="pts">20 pts</span>
+          </button>
+          <button onclick="setClimbLevel('level3')" id="climbLevel-level3" style="grid-column:span 2;">
+            Level 3
+            <span class="pts">30 pts</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="field" id="climbTime-field" style="display:none">
+        <label>Approx. Climb Time (seconds)</label>
+        <input type="number" id="climbTime" min="0" max="30" placeholder="e.g. 12" />
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px">
+      <button class="btn-secondary" onclick="goStep(2)">← Back</button>
+      <button class="btn-submit" onclick="goStep(4)">Next: Notes →</button>
+    </div>
+  </div>
+
+  <!-- ── STEP 4: NOTES ── -->
+  <div class="step" id="step-4">
+    <div class="card">
+      <div class="card-title">Additional Observations</div>
+
+      <div class="field">
+        <label>Robot Broke Down / Disabled?</label>
+        <div class="toggle-group" id="breakdown-group">
+          <button onclick="setToggle('breakdown','yes')" id="breakdown-yes">✓ Yes</button>
+          <button onclick="setToggle('breakdown','no')" id="breakdown-no">✗ No</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Received Yellow/Red Card?</label>
+        <div class="toggle-group" id="card-group">
+          <button onclick="setToggle('card','none')" id="card-none" class="selected">None</button>
+          <button onclick="setToggle('card','yellow')" id="card-yellow">🟡 Yellow</button>
+          <button onclick="setToggle('card','red')" id="card-red">🔴 Red</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Overall Robot Rating</label>
+        <div class="stars" id="stars">
+          <button onclick="setRating(1)" id="star-1">☆</button>
+          <button onclick="setRating(2)" id="star-2">☆</button>
+          <button onclick="setRating(3)" id="star-3">☆</button>
+          <button onclick="setRating(4)" id="star-4">☆</button>
+          <button onclick="setRating(5)" id="star-5">☆</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Notes (strategy, observations, issues)</label>
+        <textarea id="notes" placeholder="e.g. Fast ground pickup, struggled with bumps, very consistent shooter..."></textarea>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px">
+      <button class="btn-secondary" onclick="goStep(3)">← Back</button>
+      <button class="btn-submit" onclick="submitForm()">✓ Submit Entry</button>
+    </div>
+  </div>
+
+</div><!-- /page-scout -->
+
+<!-- ══════════════════════════════════════════
+     PAGE: DATA
+══════════════════════════════════════════ -->
+<div class="page" id="page-data">
+
+  <div class="view-tabs">
+    <button class="active" onclick="setViewTab('matches')" id="vtab-matches">Matches</button>
+    <button onclick="setViewTab('teams')" id="vtab-teams">Team Averages</button>
+  </div>
+
+  <!-- Matches view -->
+  <div class="view-panel active" id="view-matches">
+    <div class="data-controls">
+      <input type="text" id="search" placeholder="Search team or match #..." oninput="renderData()" />
+      <button class="btn-secondary" onclick="renderData()">Refresh</button>
+    </div>
+    <div id="match-list"></div>
+  </div>
+
+  <!-- Team averages view -->
+  <div class="view-panel" id="view-teams">
+    <div id="team-list"></div>
+  </div>
+
+</div><!-- /page-data -->
+
+<!-- ══════════════════════════════════════════
+     PAGE: EXPORT
+══════════════════════════════════════════ -->
+<div class="page" id="page-export">
+
+  <div class="card">
+    <div class="card-title">Export Data</div>
+    <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">
+      Download all scouting data as a CSV file. Open in Excel, Google Sheets, or any spreadsheet app.
+    </p>
+    <button class="btn-submit" onclick="exportCSV()">⬇ Download CSV</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Backup / Restore</div>
+    <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">
+      Save a JSON backup or import data from another device.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn-secondary" onclick="exportJSON()">⬇ Backup JSON</button>
+      <label class="btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center">
+        ⬆ Import JSON
+        <input type="file" accept=".json" style="display:none" onchange="importJSON(event)" />
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title" style="color:var(--red)">Danger Zone</div>
+    <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">
+      Permanently delete all scouting data from this device.
+    </p>
+    <button class="btn-danger" onclick="clearAll()">🗑 Clear All Data</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Stats</div>
+    <div id="export-stats" style="font-size:14px;color:var(--text-dim);line-height:2"></div>
+  </div>
+
+</div><!-- /page-export -->
+
+<script>
+// ══════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════
+const state = {
+  alliance: 'blue',
+  station: 2,
+  teamName: '',
+  startPos: null,
+  autoFuel: 0,
+  autoClimb: 'none',
+  teleopFuel: 0,
+  traverse: [],
+  defense: null,
+  humanPlayer: null,
+  wrongHub: null,
+  climbAttempt: null,
+  climbLevel: null,
+  climbTime: '',
+  breakdown: null,
+  card: 'none',
+  rating: 0,
+  notes: '',
+};
+
+let currentStep = 0;
+let currentPage = 'scout';
+let currentViewTab = 'matches';
+
+// ── Storage ──
+function getEntries() {
+  return JSON.parse(localStorage.getItem('rebuilt2026') || '[]');
+}
+function saveEntries(arr) {
+  localStorage.setItem('rebuilt2026', JSON.stringify(arr));
+}
+
+// ══════════════════════════════════════════
+// NAVIGATION
+// ══════════════════════════════════════════
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  document.getElementById('nav-' + name).classList.add('active');
+  currentPage = name;
+  if (name === 'data') renderData();
+  if (name === 'export') renderExportStats();
+}
+
+function goStep(n) {
+  document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.step-nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('step-' + n).classList.add('active');
+  document.getElementById('stab-' + n).classList.add('active');
+  currentStep = n;
+  window.scrollTo(0, 0);
+}
+
+function setViewTab(name) {
+  document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.view-tabs button').forEach(b => b.classList.remove('active'));
+  document.getElementById('view-' + name).classList.add('active');
+  document.getElementById('vtab-' + name).classList.add('active');
+  currentViewTab = name;
+  renderData();
+}
+
+// ══════════════════════════════════════════
+// FORM CONTROLS
+// ══════════════════════════════════════════
+function setAlliance(val) {
+  state.alliance = val;
+  document.getElementById('alliance-red').classList.toggle('active', val === 'red');
+  document.getElementById('alliance-blue').classList.toggle('active', val === 'blue');
+  renderFieldDiagram(val);
+}
+
+function setStation(n) {
+  state.station = n;
+  [1,2,3].forEach(i => {
+    const b = document.getElementById('station-' + i);
+    b.classList.toggle('selected', i === n);
+  });
+  // Pre-select a default starting position to match the driver station
+  const posMap = { 1: 'left', 2: 'center', 3: 'right' };
+  setStartPos(posMap[n]);
+}
+
+function setToggle(key, val) {
+  state[key] = val;
+  const group = document.getElementById(key + '-group');
+  if (!group) return;
+  group.querySelectorAll('button').forEach(b => {
+    b.classList.remove('selected', 'selected-yes', 'selected-no', 'selected');
+  });
+  const btn = document.getElementById(key + '-' + val);
+  if (!btn) return;
+  if (val === 'yes') btn.classList.add('selected-yes');
+  else if (val === 'no') btn.classList.add('selected-no');
+  else btn.classList.add('selected');
+}
+
+function setToggleMulti(key, val) {
+  const idx = state[key].indexOf(val);
+  if (idx >= 0) state[key].splice(idx, 1);
+  else state[key].push(val);
+  const group = document.getElementById(key + '-group');
+  group.querySelectorAll('button').forEach(b => {
+    const id = b.id.replace(key + '-', '');
+    b.classList.toggle('selected', state[key].includes(id));
+  });
+}
+
+function adjustCounter(key, delta) {
+  state[key] = Math.max(0, (state[key] || 0) + delta);
+  document.getElementById(key + '-display').textContent = state[key];
+}
+
+function setAutoClimb(val) {
+  state.autoClimb = val;
+  document.querySelectorAll('#autoClimb-group button').forEach(b => b.classList.remove('selected'));
+  document.getElementById('autoClimb-' + val).classList.add('selected');
+}
+
+function setClimbLevel(val) {
+  state.climbLevel = val;
+  document.querySelectorAll('#climbLevel-group button').forEach(b => b.classList.remove('selected'));
+  document.getElementById('climbLevel-' + val).classList.add('selected');
+}
+
+function showClimbLevel(show) {
+  document.getElementById('climbLevel-field').style.display = show ? '' : 'none';
+  document.getElementById('climbTime-field').style.display = show ? '' : 'none';
+  if (!show) { state.climbLevel = null; state.climbTime = ''; }
+  else if (!state.climbLevel) { state.climbLevel = 'failed'; }
+}
+
+function setRating(n) {
+  state.rating = n;
+  for (let i = 1; i <= 5; i++) {
+    const b = document.getElementById('star-' + i);
+    b.textContent = i <= n ? '★' : '☆';
+    b.classList.toggle('lit', i <= n);
+  }
+}
+
+// ══════════════════════════════════════════
+// SUBMIT
+// ══════════════════════════════════════════
+function submitForm() {
+  const matchNum = document.getElementById('matchNum').value;
+  const teamNum = document.getElementById('teamNum').value;
+  if (!matchNum || !teamNum) {
+    showToast('⚠ Fill in Match # and Team # first', true);
+    goStep(0);
+    return;
+  }
+
+  const entry = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    matchNum: parseInt(matchNum),
+    teamNum: parseInt(teamNum),
+    teamName: document.getElementById('teamName').value || '',
+    scoutName: document.getElementById('scoutName').value || 'Unknown',
+    alliance: state.alliance,
+    station: state.station,
+    startPos: state.startPos,
+    // Auto
+    leftLine: state.leftLine,
+    autoFuel: state.autoFuel,
+    autoClimb: state.autoClimb,
+    // Teleop
+    teleopFuel: state.teleopFuel,
+    traverse: [...state.traverse],
+    defense: state.defense,
+    humanPlayer: state.humanPlayer,
+    wrongHub: state.wrongHub,
+    // Endgame
+    climbAttempt: state.climbAttempt,
+    climbLevel: state.climbLevel,
+    climbTime: document.getElementById('climbTime').value || null,
+    // Notes
+    breakdown: state.breakdown,
+    card: state.card,
+    rating: state.rating,
+    notes: document.getElementById('notes').value,
+  };
+
+  const entries = getEntries();
+  entries.push(entry);
+  saveEntries(entries);
+
+  showToast('✓ Match saved!');
+  resetForm();
+  goStep(0);
+  // bump match number for next entry
+  document.getElementById('matchNum').value = (parseInt(matchNum) + 1) || '';
+}
+
+function resetForm() {
+  // reset state
+  Object.assign(state, {
+    teamName: '', startPos: null,
+    autoFuel: 0, autoClimb: 'none',
+    teleopFuel: 0, traverse: [], defense: null, humanPlayer: null,
+    wrongHub: null, climbAttempt: null, climbLevel: null, climbTime: '',
+    breakdown: null, card: 'none', rating: 0, notes: ''
+  });
+
+  // reset displays
+  document.getElementById('autoFuel-display').textContent = '0';
+  document.getElementById('teleopFuel-display').textContent = '0';
+  document.getElementById('teamNum').value = '';
+  document.getElementById('teamName').value = '';
+  document.getElementById('notes').value = '';
+  document.getElementById('climbTime').value = '';
+  const lbl = document.getElementById('startPos-label');
+  if (lbl) lbl.textContent = 'No position selected';
+  // reset diagram highlights
+  START_POSITIONS.forEach(p => {
+    const el = document.getElementById(p.id);
+    if (el) { el.setAttribute('fill','transparent'); el.setAttribute('stroke','rgba(255,255,255,0.4)'); }
+  });
+
+  // reset button states
+  document.querySelectorAll('.toggle-group button').forEach(b =>
+    b.classList.remove('selected','selected-yes','selected-no'));
+  setAutoClimb('none');
+  setRating(0);
+  setStation(2);
+  document.getElementById('climbLevel-field').style.display = 'none';
+  document.getElementById('climbTime-field').style.display = 'none';
+  document.querySelectorAll('#climbLevel-group button').forEach(b => b.classList.remove('selected'));
+  document.getElementById('card-none').classList.add('selected');
+}
+
+// ══════════════════════════════════════════
+// RENDER DATA
+// ══════════════════════════════════════════
+function renderData() {
+  if (currentViewTab === 'matches') renderMatches();
+  else renderTeams();
+}
+
+function renderMatches() {
+  const entries = getEntries();
+  const query = (document.getElementById('search')?.value || '').toLowerCase();
+  const container = document.getElementById('match-list');
+
+  const filtered = entries
+    .filter(e => !query ||
+      String(e.teamNum).includes(query) ||
+      String(e.matchNum).includes(query))
+    .sort((a,b) => b.matchNum - a.matchNum || b.id - a.id);
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty-state">
+      <div class="icon">🤖</div>
+      <p>${entries.length ? 'No matches for that search.' : 'No entries yet. Scout a match to get started!'}</p>
+    </div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(e => {
+    const climbLabel = climbLevelLabel(e.climbLevel);
+    const totalFuel = (e.autoFuel || 0) + (e.teleopFuel || 0);
+    return `
+    <div class="match-card">
+      <div class="match-card-header" onclick="toggleCard('m${e.id}')">
+        <div>
+          <div class="team-num">Team ${e.teamNum}${e.teamName ? ' — ' + escHtml(e.teamName) : ''}</div>
+          <div class="match-num">Match ${e.matchNum} · ${e.scoutName}${e.startPos ? ' · Start: ' + startPosLabel(e.startPos) : ''}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="badge ${e.alliance}">${e.alliance.toUpperCase()}</span>
+          <span style="color:var(--text-dim);font-size:18px">›</span>
+        </div>
+      </div>
+      <div class="match-card-body" id="m${e.id}">
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val">${e.autoFuel || 0}</div>
+            <div class="lbl">Auto FUEL</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${e.teleopFuel || 0}</div>
+            <div class="lbl">Teleop FUEL</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="color:${climbColor(e.climbLevel)}">${totalFuel}</div>
+            <div class="lbl">Total FUEL</div>
+          </div>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val" style="color:${climbColor(e.climbLevel)}">${climbLabel}</div>
+            <div class="lbl">Climb</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${'★'.repeat(e.rating || 0)}${'☆'.repeat(5 - (e.rating||0))}</div>
+            <div class="lbl">Rating</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px">
+          ${e.defense === 'yes' ? '🛡 Defense · ' : ''}
+          ${e.humanPlayer === 'yes' ? '🤲 Human Player · ' : ''}
+          ${(e.traverse||[]).length ? '⛰ ' + e.traverse.join(', ') + ' · ' : ''}
+          ${e.breakdown === 'yes' ? '⚠ Broke Down · ' : ''}
+          ${e.card !== 'none' && e.card ? (e.card === 'yellow' ? '🟡 Yellow Card · ' : '🔴 Red Card · ') : ''}
+          ${e.autoClimb === 'level1' ? '🏗 Auto L1 · ' : ''}
+        </div>
+        ${e.notes ? `<div class="notes-text">${escHtml(e.notes)}</div>` : ''}
+        <button class="delete-btn" onclick="deleteEntry(${e.id})">Delete entry</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderTeams() {
+  const entries = getEntries();
+  const container = document.getElementById('team-list');
+  if (!entries.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">📊</div><p>No data yet.</p></div>`;
+    return;
+  }
+
+  // Group by team
+  const teams = {};
+  entries.forEach(e => {
+    if (!teams[e.teamNum]) teams[e.teamNum] = [];
+    teams[e.teamNum].push(e);
+  });
+
+  const sorted = Object.entries(teams).sort((a,b) => {
+    const avgA = avg(a[1], e => (e.autoFuel||0)+(e.teleopFuel||0));
+    const avgB = avg(b[1], e => (e.autoFuel||0)+(e.teleopFuel||0));
+    return avgB - avgA;
+  });
+
+  container.innerHTML = sorted.map(([teamNum, es]) => {
+    const n = es.length;
+    const avgAuto = avg(es, e => e.autoFuel || 0);
+    const avgTeleop = avg(es, e => e.teleopFuel || 0);
+    const avgTotal = avgAuto + avgTeleop;
+    const climbRates = {
+      level3: pct(es, e => e.climbLevel === 'level3'),
+      level2: pct(es, e => e.climbLevel === 'level2'),
+      level1: pct(es, e => e.climbLevel === 'level1' || e.autoClimb === 'level1'),
+    };
+    const avgRating = avg(es, e => e.rating || 0);
+    const defenseRate = pct(es, e => e.defense === 'yes');
+    const breakdownRate = pct(es, e => e.breakdown === 'yes');
+
+    return `
+    <div class="team-stat-card">
+      <h3>Team ${teamNum} <span class="sub">${n} match${n!==1?'es':''} scouted</span></h3>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="val">${avgTotal.toFixed(1)}</div>
+          <div class="lbl">Avg FUEL</div>
+        </div>
+        <div class="stat-box">
+          <div class="val">${avgAuto.toFixed(1)}</div>
+          <div class="lbl">Avg Auto</div>
+        </div>
+        <div class="stat-box">
+          <div class="val">${avgTeleop.toFixed(1)}</div>
+          <div class="lbl">Avg Tele</div>
+        </div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="val" style="color:var(--green)">${climbRates.level3}%</div>
+          <div class="lbl">L3 Rate</div>
+        </div>
+        <div class="stat-box">
+          <div class="val" style="color:var(--blue)">${climbRates.level2}%</div>
+          <div class="lbl">L2 Rate</div>
+        </div>
+        <div class="stat-box">
+          <div class="val" style="color:var(--yellow)">${climbRates.level1}%</div>
+          <div class="lbl">L1 Rate</div>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--text-dim);line-height:1.8;margin-top:6px">
+        ${'★'.repeat(Math.round(avgRating))}${'☆'.repeat(5-Math.round(avgRating))} Avg rating ${avgRating.toFixed(1)}<br>
+        🛡 Defense: ${defenseRate}% of matches<br>
+        ⚠ Breakdown: ${breakdownRate}% of matches
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleCard(id) {
+  const body = document.getElementById(id);
+  body.classList.toggle('open');
+}
+
+function deleteEntry(id) {
+  if (!confirm('Delete this entry?')) return;
+  const entries = getEntries().filter(e => e.id !== id);
+  saveEntries(entries);
+  renderData();
+  showToast('Deleted');
+}
+
+// ══════════════════════════════════════════
+// EXPORT
+// ══════════════════════════════════════════
+function exportCSV() {
+  const entries = getEntries();
+  if (!entries.length) { showToast('No data to export', true); return; }
+
+  const cols = [
+    'matchNum','teamNum','teamName','scoutName','alliance','station','startPos',
+    'autoFuel','autoClimb',
+    'teleopFuel','traverse','defense','humanPlayer','wrongHub',
+    'climbAttempt','climbLevel','climbTime',
+    'breakdown','card','rating','notes','timestamp'
+  ];
+
+  const rows = entries.map(e =>
+    cols.map(c => {
+      const v = e[c];
+      if (Array.isArray(v)) return '"' + v.join(';') + '"';
+      if (typeof v === 'string' && (v.includes(',') || v.includes('"') || v.includes('\n')))
+        return '"' + v.replace(/"/g, '""') + '"';
+      return v ?? '';
+    }).join(',')
+  );
+
+  const csv = [cols.join(','), ...rows].join('\n');
+  download('rebuilt2026_scouting.csv', csv, 'text/csv');
+  showToast('CSV downloaded!');
+}
+
+function exportJSON() {
+  const entries = getEntries();
+  if (!entries.length) { showToast('No data to export', true); return; }
+  download('rebuilt2026_backup.json', JSON.stringify(entries, null, 2), 'application/json');
+  showToast('Backup downloaded!');
+}
+
+function importJSON(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (!Array.isArray(imported)) throw new Error('Invalid format');
+      const existing = getEntries();
+      const existingIds = new Set(existing.map(x => x.id));
+      const merged = [...existing, ...imported.filter(x => !existingIds.has(x.id))];
+      saveEntries(merged);
+      showToast(`Imported ${imported.length} entries`);
+      renderExportStats();
+    } catch {
+      showToast('Invalid JSON file', true);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function clearAll() {
+  if (!confirm('Delete ALL scouting data permanently?')) return;
+  localStorage.removeItem('rebuilt2026');
+  showToast('All data cleared');
+  renderData();
+  renderExportStats();
+}
+
+function renderExportStats() {
+  const entries = getEntries();
+  const teams = new Set(entries.map(e => e.teamNum)).size;
+  const matches = new Set(entries.map(e => e.matchNum)).size;
+  document.getElementById('export-stats').innerHTML =
+    `Total entries: <b>${entries.length}</b><br>
+     Teams scouted: <b>${teams}</b><br>
+     Matches covered: <b>${matches}</b>`;
+}
+
+function download(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ══════════════════════════════════════════
+// FIELD DIAGRAM
+// ══════════════════════════════════════════
+const START_POSITIONS = [
+  { id: 'pos1', x: 37,  label: 'Far Left (near Trench)' },
+  { id: 'pos2', x: 111, label: 'Left (near Bump)' },
+  { id: 'pos3', x: 180, label: 'Center (in front of HUB)' },
+  { id: 'pos4', x: 249, label: 'Right (near Bump)' },
+  { id: 'pos5', x: 323, label: 'Far Right (near Trench)' },
+];
+
+function renderFieldDiagram(alliance) {
+  const container = document.getElementById('field-diagram');
+  if (!container) return;
+
+  const isRed = alliance === 'red';
+  const wallFill   = isRed ? '#8b1a1a' : '#1a3a6b';
+  const wallStroke = isRed ? '#e24a4a' : '#4a90e2';
+  const bumpFill   = isRed ? '#3d1010' : '#102040';
+  const bumpStroke = isRed ? '#c0392b' : '#2980b9';
+  const hubFill    = isRed ? '#4a2020' : '#203050';
+  const towerFill  = isRed ? '#c0392b' : '#2980b9';
+
+  const circles = START_POSITIONS.map(p => `
+    <circle id="${p.id}" cx="${p.x}" cy="19" r="11"
+      fill="transparent" stroke="rgba(255,255,255,0.5)" stroke-width="1.5"
+      style="cursor:pointer" onclick="setStartPos('${p.id}','${p.label}')"/>
+    <text x="${p.x}" y="24" fill="rgba(255,255,255,0.6)" font-size="9"
+      text-anchor="middle" font-family="sans-serif" pointer-events="none"
+      font-weight="600">${p.id.replace('pos','')}</text>
+  `).join('');
+
+  container.innerHTML = `
+  <svg viewBox="0 0 360 230" width="100%" style="display:block">
+    <!-- Carpet -->
+    <rect width="360" height="230" fill="#162614"/>
+
+    <!-- Guardrail edges -->
+    <rect x="0"   y="0" width="4"  height="193" fill="#555"/>
+    <rect x="356" y="0" width="4"  height="193" fill="#555"/>
+
+    <!-- ── TRENCHES (along guardrails, at starting line) ── -->
+    <rect x="4"   y="22" width="66" height="52" rx="3" fill="#2a2a2a" stroke="#555" stroke-width="1"/>
+    <text x="37"  y="52" fill="#777" font-size="7.5" text-anchor="middle" font-family="sans-serif" font-weight="700">TRENCH</text>
+    <text x="37"  y="63" fill="#555" font-size="6.5" text-anchor="middle" font-family="sans-serif">(drive under)</text>
+
+    <rect x="290" y="22" width="66" height="52" rx="3" fill="#2a2a2a" stroke="#555" stroke-width="1"/>
+    <text x="323" y="52" fill="#777" font-size="7.5" text-anchor="middle" font-family="sans-serif" font-weight="700">TRENCH</text>
+    <text x="323" y="63" fill="#555" font-size="6.5" text-anchor="middle" font-family="sans-serif">(drive under)</text>
+
+    <!-- ── BUMPs (at starting line, flanking the HUB) ── -->
+    <rect x="70"  y="22" width="82" height="48" rx="3" fill="${bumpFill}" stroke="${bumpStroke}" stroke-width="1.5"/>
+    <!-- Bump ramp texture lines -->
+    <line x1="85"  y1="22" x2="70"  y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="105" y1="22" x2="84"  y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="125" y1="22" x2="100" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="145" y1="22" x2="118" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <text x="111" y="50" fill="${wallStroke}" font-size="9" text-anchor="middle" font-family="sans-serif" font-weight="700">BUMP</text>
+    <text x="111" y="61" fill="${bumpStroke}" font-size="6.5" text-anchor="middle" font-family="sans-serif">(drive over)</text>
+
+    <rect x="208" y="22" width="82" height="48" rx="3" fill="${bumpFill}" stroke="${bumpStroke}" stroke-width="1.5"/>
+    <line x1="222" y1="22" x2="208" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="242" y1="22" x2="222" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="262" y1="22" x2="240" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <line x1="282" y1="22" x2="258" y2="70" stroke="${bumpStroke}" stroke-width=".7" opacity=".4"/>
+    <text x="249" y="50" fill="${wallStroke}" font-size="9" text-anchor="middle" font-family="sans-serif" font-weight="700">BUMP</text>
+    <text x="249" y="61" fill="${bumpStroke}" font-size="6.5" text-anchor="middle" font-family="sans-serif">(drive over)</text>
+
+    <!-- ── HUB (centered, between bumps) ── -->
+    <rect x="152" y="22" width="56" height="68" rx="4" fill="${hubFill}" stroke="${wallStroke}" stroke-width="2"/>
+    <!-- HUB opening indicator (hexagonal top outline) -->
+    <polygon points="180,28 196,35 196,55 180,62 164,55 164,35"
+      fill="none" stroke="${wallStroke}" stroke-width="1.2" opacity=".7"/>
+    <text x="180" y="81" fill="${wallStroke}" font-size="9" text-anchor="middle" font-family="sans-serif" font-weight="800">HUB</text>
+    <text x="180" y="91" fill="${wallStroke}" font-size="6" text-anchor="middle" font-family="sans-serif" opacity=".7">(score FUEL here)</text>
+
+    <!-- ── Open alliance zone (middle field area) ── -->
+    <!-- Left zone label -->
+    <text x="90" y="135" fill="#2a4020" font-size="9" text-anchor="middle"
+      font-family="sans-serif" font-weight="700" transform="rotate(-90,90,135)">ALLIANCE ZONE</text>
+
+    <!-- ── DEPOT (along alliance wall) ── -->
+    <rect x="8" y="158" width="58" height="28" rx="3" fill="#2a2a2a" stroke="#555" stroke-width="1"/>
+    <text x="37" y="176" fill="#777" font-size="7.5" text-anchor="middle" font-family="sans-serif" font-weight="700">DEPOT</text>
+
+    <!-- ── ALLIANCE WALL ── -->
+    <rect x="0" y="193" width="360" height="37" fill="${wallFill}" stroke="${wallStroke}" stroke-width="1"/>
+
+    <!-- DS dividers -->
+    <line x1="100" y1="193" x2="100" y2="230" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+    <line x1="200" y1="193" x2="200" y2="230" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+    <line x1="248" y1="193" x2="248" y2="230" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+    <line x1="318" y1="193" x2="318" y2="230" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>
+
+    <!-- OUTPOST markers (left and right corners) -->
+    <rect x="0"   y="193" width="30" height="37" fill="${towerFill}" opacity=".6"/>
+    <text x="15"  y="215" fill="white" font-size="6.5" text-anchor="middle" font-family="sans-serif" font-weight="700">OUT&#10;POST</text>
+    <rect x="330" y="193" width="30" height="37" fill="${towerFill}" opacity=".6"/>
+    <text x="345" y="215" fill="white" font-size="6.5" text-anchor="middle" font-family="sans-serif" font-weight="700">OUT&#10;POST</text>
+
+    <!-- DS labels -->
+    <text x="65"  y="215" fill="white" font-size="10" text-anchor="middle" font-family="sans-serif" font-weight="700">DS 1</text>
+    <text x="150" y="215" fill="white" font-size="10" text-anchor="middle" font-family="sans-serif" font-weight="700">DS 2</text>
+    <text x="283" y="215" fill="white" font-size="10" text-anchor="middle" font-family="sans-serif" font-weight="700">DS 3</text>
+
+    <!-- TOWER (between DS2 and DS3) -->
+    <rect x="200" y="193" width="48" height="37" fill="${towerFill}" opacity=".85"/>
+    <text x="224" y="210" fill="white" font-size="8" text-anchor="middle" font-family="sans-serif" font-weight="800">TOWER</text>
+    <text x="224" y="221" fill="rgba(255,255,255,.7)" font-size="6.5" text-anchor="middle" font-family="sans-serif">(climb here)</text>
+
+    <!-- ── ROBOT STARTING LINE ── -->
+    <line x1="4" y1="19" x2="356" y2="19" stroke="white" stroke-width="1.5" stroke-dasharray="7,4"/>
+    <text x="180" y="13" fill="rgba(255,255,255,0.55)" font-size="7"
+      text-anchor="middle" font-family="sans-serif" letter-spacing=".5">ROBOT STARTING LINE</text>
+
+    <!-- ── STARTING POSITION CIRCLES (interactive) ── -->
+    ${circles}
+  </svg>`;
+
+  // Re-apply any previously selected position
+  if (state.startPos) highlightStartPos(state.startPos);
+}
+
+function setStartPos(posId, label) {
+  state.startPos = posId;
+  highlightStartPos(posId);
+  const lbl = document.getElementById('startPos-label');
+  if (lbl) lbl.textContent = label || posId;
+}
+
+function highlightStartPos(posId) {
+  START_POSITIONS.forEach(p => {
+    const el = document.getElementById(p.id);
+    if (!el) return;
+    if (p.id === posId) {
+      el.setAttribute('fill', 'rgba(255,255,255,0.9)');
+      el.setAttribute('stroke', 'white');
+      el.setAttribute('stroke-width', '2.5');
+    } else {
+      el.setAttribute('fill', 'transparent');
+      el.setAttribute('stroke', 'rgba(255,255,255,0.4)');
+      el.setAttribute('stroke-width', '1.5');
+    }
+  });
+}
+
+// ══════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════
+function startPosLabel(posId) {
+  const p = START_POSITIONS.find(x => x.id === posId);
+  return p ? p.label.split(' (')[0] : posId;
+}
+
+function climbLevelLabel(lvl) {
+  return { level3: 'L3', level2: 'L2', level1: 'L1', failed: 'Fail', none: '—' }[lvl] || '—';
+}
+function climbColor(lvl) {
+  return { level3: 'var(--green)', level2: 'var(--blue)', level1: 'var(--yellow)', failed: 'var(--red)' }[lvl] || 'var(--text-dim)';
+}
+function avg(arr, fn) {
+  if (!arr.length) return 0;
+  return arr.reduce((s,e) => s + fn(e), 0) / arr.length;
+}
+function pct(arr, fn) {
+  if (!arr.length) return 0;
+  return Math.round(arr.filter(fn).length / arr.length * 100);
+}
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function showToast(msg, error = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = error ? 'var(--red)' : 'var(--green)';
+  t.style.color = error ? '#fff' : '#000';
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ══════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════
+setAlliance('blue');   // also calls renderFieldDiagram('blue')
+setStation(2);         // also calls setStartPos('center')
+setAutoClimb('none');
+document.getElementById('card-none').classList.add('selected');
+</script>
+</body>
+</html>
