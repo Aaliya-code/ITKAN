@@ -1342,6 +1342,17 @@ function download(filename, content, type) {
 }
 
 // ══════════════════════════════════════════
+// SLIDER
+// ══════════════════════════════════════════
+function setSlider(key, val) {
+  state[key] = parseInt(val);
+  const display = document.getElementById(key + '-display');
+  if (display) display.textContent = val;
+  const manual = document.getElementById(key + '-manual');
+  if (manual) manual.value = val;
+}
+
+// ══════════════════════════════════════════
 // FIELD DIAGRAM
 // ══════════════════════════════════════════
 const START_POSITIONS = [
