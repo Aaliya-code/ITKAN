@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REBUILT 2026 — Scout</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#4a90e2" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Scout" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -253,6 +259,20 @@
     }
     .stars button.lit { color: var(--yellow); }
 
+    /* ── AUTO PATH CANVAS ── */
+    .color-swatch {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 2.5px solid transparent; cursor: pointer; padding: 0;
+      flex-shrink: 0; transition: transform .1s, border-color .1s; outline: none;
+    }
+    .color-swatch.active { border-color: white !important; transform: scale(1.25); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+    .path-thick-btn {
+      background: var(--surface2); border: 1.5px solid var(--border);
+      border-radius: 6px; color: var(--text); padding: 5px 11px;
+      cursor: pointer; font-size: 12px; font-weight: 700; transition: all .15s;
+    }
+    .path-thick-btn.active { border-color: var(--blue); background: var(--blue-dim); color: #fff; }
+
     /* ── CLIMB SELECTOR ── */
     .climb-grid {
       display: grid;
@@ -475,18 +495,20 @@
       border-radius: 8px;
       padding: 3px;
       margin-bottom: 14px;
+      overflow-x: auto;
     }
     .view-tabs button {
-      flex: 1;
+      flex: 0 0 auto;
       background: none;
       border: none;
       color: var(--text-dim);
-      font-size: 13px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 8px;
+      padding: 8px 10px;
       border-radius: 6px;
       cursor: pointer;
       transition: all .15s;
+      white-space: nowrap;
     }
     .view-tabs button.active {
       background: var(--surface);
@@ -505,14 +527,17 @@
 <body>
 
 <header>
-  <h1>REBUILT <span>2026</span> — Scouting</h1>
+  <h1>REBUILT <span>2026</span> — Scouting <span id="net-dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text-dim);vertical-align:middle;margin-left:6px"></span></h1>
   <div class="subtitle">FRC Season App</div>
 </header>
 
 <!-- BOTTOM NAV -->
 <nav>
   <button class="active" onclick="showPage('scout')" id="nav-scout">
-    <span class="icon">📋</span>Scout
+    <span class="icon">📋</span>Match
+  </button>
+  <button onclick="showPage('pit')" id="nav-pit">
+    <span class="icon">🔧</span>Pit
   </button>
   <button onclick="showPage('data')" id="nav-data">
     <span class="icon">📊</span>Data
@@ -587,21 +612,65 @@
 
   <!-- ── STEP 1: AUTO ── -->
   <div class="step" id="step-1">
+
+    <!-- 1. Starting Position -->
     <div class="card">
       <div class="card-title">Autonomous Period (0:20)</div>
-
       <div class="field">
         <label>Starting Position <span style="font-size:11px;color:var(--text-dim)">(tap a circle on the starting line)</span></label>
         <div id="field-diagram" style="border-radius:8px;overflow:hidden;margin-top:4px"></div>
         <div id="startPos-label" style="font-size:12px;color:var(--text-dim);margin-top:6px;text-align:center">No position selected</div>
       </div>
+    </div>
 
+    <!-- 2. Auto Path Drawing -->
+    <div class="card" style="padding:12px">
+      <div class="card-title">Auto Path — Draw on Field</div>
+
+      <!-- Row 1: colors + eraser -->
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="display:flex;gap:5px;align-items:center">
+          <button class="color-swatch active" style="background:#ffffff" onclick="setPathTool(this,'#ffffff')"></button>
+          <button class="color-swatch" style="background:#e74c3c" onclick="setPathTool(this,'#e74c3c')"></button>
+          <button class="color-swatch" style="background:#3498db" onclick="setPathTool(this,'#3498db')"></button>
+          <button class="color-swatch" style="background:#2ecc71" onclick="setPathTool(this,'#2ecc71')"></button>
+          <button class="color-swatch" style="background:#f1c40f" onclick="setPathTool(this,'#f1c40f')"></button>
+          <button class="color-swatch" style="background:#e67e22" onclick="setPathTool(this,'#e67e22')"></button>
+          <button class="color-swatch" style="background:#9b59b6" onclick="setPathTool(this,'#9b59b6')"></button>
+        </div>
+        <button class="path-thick-btn" id="path-eraser-btn" onclick="setPathEraser(this)">⌫ Erase</button>
+      </div>
+
+      <!-- Row 2: thickness + undo/clear -->
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px">
+        <button class="path-thick-btn active" id="path-thick-2" onclick="setPathThick(2,this)">Thin</button>
+        <button class="path-thick-btn" id="path-thick-5" onclick="setPathThick(5,this)">Med</button>
+        <button class="path-thick-btn" id="path-thick-10" onclick="setPathThick(10,this)">Thick</button>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn-secondary" onclick="undoAutoPath()" style="font-size:11px;padding:5px 10px">↩ Undo</button>
+          <button class="btn-danger" onclick="clearAutoPath()" style="font-size:11px;padding:5px 10px">Clear</button>
+        </div>
+      </div>
+
+      <!-- Canvas -->
+      <div style="border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+        <canvas id="auto-path-canvas" width="700" height="341"
+          style="width:100%;height:auto;display:block;touch-action:none;cursor:crosshair"></canvas>
+      </div>
+      <p style="font-size:10px;color:var(--text-dim);text-align:center;margin-top:6px">
+        🔵 Blue wall = left &nbsp;·&nbsp; 🔴 Red wall = right &nbsp;·&nbsp; Dashed lines = starting lines &amp; center
+      </p>
+    </div>
+
+    <!-- 3 & 4. FUEL Scored + Tower Climb -->
+    <div class="card">
       <div class="field">
-        <label>FUEL Scored in AUTO (into active HUB)</label>
-        <div class="counter">
-          <button onclick="adjustCounter('autoFuel', -1)">−</button>
-          <span id="autoFuel-display">0</span>
-          <button onclick="adjustCounter('autoFuel', 1)">+</button>
+        <label>FUEL Scored in AUTO — <span id="autoFuel-display" style="color:var(--blue);font-weight:700;font-size:20px">0</span></label>
+        <input type="range" id="autoFuel-slider" min="0" max="100" value="0"
+          oninput="setSlider('autoFuel', this.value)"
+          style="width:100%;accent-color:var(--blue);height:8px;cursor:pointer;margin-top:10px;border-radius:4px"/>
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);margin-top:4px">
+          <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
         </div>
       </div>
 
@@ -632,13 +701,20 @@
       <div class="card-title">Teleoperated Period (2:20)</div>
 
       <div class="field">
-        <label>FUEL Scored (into active HUB only)</label>
-        <div class="counter">
-          <button onclick="adjustCounter('teleopFuel', -5)">−5</button>
-          <button onclick="adjustCounter('teleopFuel', -1)">−</button>
-          <span id="teleopFuel-display">0</span>
-          <button onclick="adjustCounter('teleopFuel', 1)">+</button>
-          <button onclick="adjustCounter('teleopFuel', 5)">+5</button>
+        <label>FUEL Scored (into active HUB) — <span id="teleopFuel-display" style="color:var(--blue);font-weight:700;font-size:20px">0</span></label>
+        <input type="range" id="teleopFuel-slider" min="0" max="300" value="0"
+          oninput="setSlider('teleopFuel', this.value)"
+          style="width:100%;accent-color:var(--blue);height:8px;cursor:pointer;margin-top:10px;border-radius:4px"/>
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);margin-top:4px">
+          <span>0</span><span>75</span><span>150</span><span>225</span><span>300</span>
+        </div>
+        <div style="margin-top:10px;display:flex;align-items:center;gap:10px">
+          <button class="btn-secondary" onclick="toggleManualFuel()" style="font-size:12px;padding:7px 14px">Manual</button>
+          <span style="font-size:11px;color:var(--text-dim)">Enter exact number</span>
+        </div>
+        <div id="teleopFuel-manual-wrap" style="display:none;margin-top:8px">
+          <input type="number" id="teleopFuel-manual" min="0" max="999" placeholder="Type FUEL count…"
+            oninput="setManualFuel(this.value)" style="width:100%"/>
         </div>
       </div>
 
@@ -654,29 +730,73 @@
       <div class="field">
         <label>Played Defense?</label>
         <div class="toggle-group" id="defense-group">
-          <button onclick="setToggle('defense','yes')" id="defense-yes">✓ Yes</button>
-          <button onclick="setToggle('defense','no')" id="defense-no">✗ No</button>
+          <button onclick="setToggle('defense','yes');showDefenseDetail(true)" id="defense-yes">✓ Yes</button>
+          <button onclick="setToggle('defense','no');showDefenseDetail(false)" id="defense-no">✗ No</button>
+        </div>
+        <div id="defense-detail" style="display:none;margin-top:12px">
+          <label style="font-size:13px;color:var(--text-dim);display:block;margin-bottom:6px">Defense Quality</label>
+          <div class="stars" id="defense-stars">
+            <button onclick="setDefenseRating(1)" id="dstar-1">☆</button>
+            <button onclick="setDefenseRating(2)" id="dstar-2">☆</button>
+            <button onclick="setDefenseRating(3)" id="dstar-3">☆</button>
+            <button onclick="setDefenseRating(4)" id="dstar-4">☆</button>
+            <button onclick="setDefenseRating(5)" id="dstar-5">☆</button>
+          </div>
+          <label style="font-size:13px;color:var(--text-dim);display:block;margin-top:12px;margin-bottom:4px">Defense Comments</label>
+          <textarea id="defense-comments" placeholder="Describe how they played defense (strategy, effectiveness, fouls caused…)" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:14px;padding:10px 12px;resize:vertical;min-height:70px;outline:none"></textarea>
         </div>
       </div>
 
       <div class="field">
-        <label>Used Human Player FUEL?</label>
-        <div class="toggle-group" id="humanPlayer-group">
-          <button onclick="setToggle('humanPlayer','yes')" id="humanPlayer-yes">✓ Yes</button>
-          <button onclick="setToggle('humanPlayer','no')" id="humanPlayer-no">✗ No</button>
+        <label>Intake Method</label>
+        <div class="toggle-group" id="intakeMethod-group">
+          <button onclick="setToggle('intakeMethod','outpost')" id="intakeMethod-outpost">Outpost</button>
+          <button onclick="setToggle('intakeMethod','ground')" id="intakeMethod-ground">Ground</button>
+          <button onclick="setToggle('intakeMethod','both')" id="intakeMethod-both">Both</button>
         </div>
       </div>
 
       <div class="field">
-        <label>Scored During Opponent's Active HUB?
-          <span style="font-size:11px;color:var(--text-dim)"> (attempted or accidentally scored into wrong HUB)</span>
-        </label>
-        <div class="toggle-group" id="wrongHub-group">
-          <button onclick="setToggle('wrongHub','yes')" id="wrongHub-yes">✓ Yes</button>
-          <button onclick="setToggle('wrongHub','no')" id="wrongHub-no">✗ No</button>
+        <label>Played Anti-Defense?</label>
+        <div class="toggle-group" id="antiDefense-group">
+          <button onclick="setToggle('antiDefense','yes');showAntiDefenseDetail(true)" id="antiDefense-yes">✓ Yes</button>
+          <button onclick="setToggle('antiDefense','no');showAntiDefenseDetail(false)" id="antiDefense-no">✗ No</button>
+        </div>
+        <div id="antiDefense-detail" style="display:none;margin-top:12px">
+          <label style="font-size:13px;color:var(--text-dim);display:block;margin-bottom:6px">Anti-Defense Effectiveness</label>
+          <div class="stars" id="antidefense-stars">
+            <button onclick="setAntiDefenseRating(1)" id="adstar-1">☆</button>
+            <button onclick="setAntiDefenseRating(2)" id="adstar-2">☆</button>
+            <button onclick="setAntiDefenseRating(3)" id="adstar-3">☆</button>
+            <button onclick="setAntiDefenseRating(4)" id="adstar-4">☆</button>
+            <button onclick="setAntiDefenseRating(5)" id="adstar-5">☆</button>
+          </div>
         </div>
       </div>
+
     </div>
+
+      <div class="field">
+        <label>Got Beached? <span style="font-size:11px;color:var(--text-dim)">(stuck on BUMP or balls)</span></label>
+        <div class="toggle-group" id="beached-group">
+          <button onclick="setToggle('beached','yes')" id="beached-yes">✓ Yes</button>
+          <button onclick="setToggle('beached','no')" id="beached-no">✗ No</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Shooting Accuracy</label>
+        <div class="toggle-group" id="shootAccuracy-group">
+          <button onclick="setToggle('shootAccuracy','very')" id="shootAccuracy-very">🎯 Very Accurate</button>
+          <button onclick="setToggle('shootAccuracy','mid')" id="shootAccuracy-mid">〜 Mid</button>
+          <button onclick="setToggle('shootAccuracy','low')" id="shootAccuracy-low">✗ Not Accurate</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Teleop Comments</label>
+        <textarea id="teleop-comments" placeholder="Any observations about this robot's teleop performance, strategy, or behavior…" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:14px;padding:10px 12px;resize:vertical;min-height:80px;outline:none"></textarea>
+      </div>
 
     <div style="display:flex;gap:10px">
       <button class="btn-secondary" onclick="goStep(1)">← Back</button>
@@ -785,7 +905,11 @@
 
   <div class="view-tabs">
     <button class="active" onclick="setViewTab('matches')" id="vtab-matches">Matches</button>
-    <button onclick="setViewTab('teams')" id="vtab-teams">Team Averages</button>
+    <button onclick="setViewTab('teams')" id="vtab-teams">Averages</button>
+    <button onclick="setViewTab('byteam')" id="vtab-byteam">By Team</button>
+    <button onclick="setViewTab('pit')" id="vtab-pit">Pit</button>
+    <button onclick="setViewTab('alliance')" id="vtab-alliance">Alliance</button>
+    <button onclick="setViewTab('picker')" id="vtab-picker">Picker</button>
   </div>
 
   <!-- Matches view -->
@@ -800,6 +924,30 @@
   <!-- Team averages view -->
   <div class="view-panel" id="view-teams">
     <div id="team-list"></div>
+  </div>
+
+  <!-- By Team view (match + pit combined) -->
+  <div class="view-panel" id="view-byteam">
+    <div id="byteam-list"></div>
+  </div>
+
+  <!-- Pit entries view -->
+  <div class="view-panel" id="view-pit">
+    <div id="data-pit-list"></div>
+  </div>
+
+  <!-- Alliance partner view -->
+  <div class="view-panel" id="view-alliance">
+    <div class="data-controls">
+      <input type="text" id="alliance-search" placeholder="Search match #..." oninput="renderAlliance()" />
+    </div>
+    <div id="alliance-list"></div>
+  </div>
+
+  <!-- Alliance picker view -->
+  <div class="view-panel" id="view-picker">
+    <div id="picker-selection"></div>
+    <div id="picker-list"></div>
   </div>
 
 </div><!-- /page-data -->
@@ -832,6 +980,14 @@
   </div>
 
   <div class="card">
+    <div class="card-title">Image Export</div>
+    <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">
+      Download all auto path drawings and pit photos as a ZIP file.
+    </p>
+    <button class="btn-secondary" onclick="exportImagesZip()">⬇ Download Images ZIP</button>
+  </div>
+
+  <div class="card">
     <div class="card-title" style="color:var(--red)">Danger Zone</div>
     <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">
       Permanently delete all scouting data from this device.
@@ -845,6 +1001,144 @@
   </div>
 
 </div><!-- /page-export -->
+
+<!-- ══════════════════════════════════════════
+     PAGE: PIT SCOUTING
+══════════════════════════════════════════ -->
+<div class="page" id="page-pit">
+
+  <!-- Team Info -->
+  <div class="card">
+    <div class="card-title">Team Info</div>
+    <div class="row">
+      <div class="field">
+        <label>Team #</label>
+        <input type="number" id="pit-team-num" placeholder="254" />
+      </div>
+      <div class="field">
+        <label>Team Name</label>
+        <input type="text" id="pit-team-name" placeholder="The Cheesy Poofs" />
+      </div>
+    </div>
+    <div class="field">
+      <label>Scout Name</label>
+      <input type="text" id="pit-scout-name" placeholder="Your name" />
+    </div>
+  </div>
+
+  <!-- Robot Role -->
+  <div class="card">
+    <div class="card-title">Robot Role <span style="font-size:10px;font-weight:normal;color:var(--text-dim)">(select all that apply)</span></div>
+    <div class="toggle-group" id="pitRole-group" style="flex-wrap:wrap">
+      <button onclick="setPitMulti('pitRole','offense')" id="pitRole-offense">Offense</button>
+      <button onclick="setPitMulti('pitRole','defense')" id="pitRole-defense">Defense</button>
+      <button onclick="setPitMulti('pitRole','both')" id="pitRole-both">Both</button>
+      <button onclick="setPitMulti('pitRole','support')" id="pitRole-support">Support</button>
+      <button onclick="setPitMulti('pitRole','all')" id="pitRole-all">All</button>
+    </div>
+    <div style="font-size:10px;color:var(--text-dim);margin-top:6px">Support = ferry / ball shuffling</div>
+  </div>
+
+  <!-- Robot Specs -->
+  <div class="card">
+    <div class="card-title">Robot Specs</div>
+
+    <div class="field">
+      <label>Drive Train Type</label>
+      <div class="toggle-group" id="pitDrive-group" style="flex-wrap:wrap">
+        <button onclick="setPitSingle('pitDrive','swerve')" id="pitDrive-swerve">Swerve</button>
+        <button onclick="setPitSingle('pitDrive','tank')" id="pitDrive-tank">Tank / WCD</button>
+        <button onclick="setPitSingle('pitDrive','mecanum')" id="pitDrive-mecanum">Mecanum</button>
+        <button onclick="setPitSingle('pitDrive','hdrive')" id="pitDrive-hdrive">H-Drive</button>
+        <button onclick="setPitSingle('pitDrive','omni')" id="pitDrive-omni">Omni</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Hopper Capacity</label>
+      <div class="toggle-group" id="pitHopper-group" style="flex-wrap:wrap">
+        <button onclick="setPitSingle('pitHopper','0')" id="pitHopper-0">0</button>
+        <button onclick="setPitSingle('pitHopper','1-5')" id="pitHopper-1-5">1–5</button>
+        <button onclick="setPitSingle('pitHopper','5-25')" id="pitHopper-5-25">5–25</button>
+        <button onclick="setPitSingle('pitHopper','24-45')" id="pitHopper-24-45">24–45</button>
+        <button onclick="setPitSingle('pitHopper','45-60')" id="pitHopper-45-60">45–60</button>
+        <button onclick="setPitSingle('pitHopper','60+')" id="pitHopper-60+">60+</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Climb Mechanism <span style="font-size:10px;font-weight:normal;color:var(--text-dim)">(select all that apply)</span></label>
+      <div class="toggle-group" id="pitClimb-group" style="flex-wrap:wrap">
+        <button onclick="setPitClimb('no')" id="pitClimb-no">No Climb</button>
+        <button onclick="setPitClimb('l1')" id="pitClimb-l1">Yes — L1</button>
+        <button onclick="setPitClimb('l2')" id="pitClimb-l2">Yes — L2</button>
+        <button onclick="setPitClimb('l3')" id="pitClimb-l3">Yes — L3</button>
+        <button onclick="setPitClimb('l1auton')" id="pitClimb-l1auton">L1 in Auto</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Traversal Method</label>
+      <div class="toggle-group" id="pitTraversal-group">
+        <button onclick="setPitSingle('pitTraversal','bump')" id="pitTraversal-bump">Bumps</button>
+        <button onclick="setPitSingle('pitTraversal','trench')" id="pitTraversal-trench">Trench</button>
+        <button onclick="setPitSingle('pitTraversal','both')" id="pitTraversal-both">Both</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drive Team -->
+  <div class="card">
+    <div class="card-title">Drive Team</div>
+
+    <div class="field">
+      <label>Human Player Accuracy</label>
+      <div class="toggle-group" id="pitHP-group" style="flex-wrap:wrap">
+        <button onclick="setPitSingle('pitHP','no')" id="pitHP-no">No HP</button>
+        <button onclick="setPitSingle('pitHP','lt50')" id="pitHP-lt50">&lt;50%</button>
+        <button onclick="setPitSingle('pitHP','50')" id="pitHP-50">~50%</button>
+        <button onclick="setPitSingle('pitHP','80')" id="pitHP-80">~80%</button>
+        <button onclick="setPitSingle('pitHP','100')" id="pitHP-100">100%</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Driver Experience</label>
+      <div class="toggle-group" id="pitDriver-group">
+        <button onclick="setPitSingle('pitDriver','new')" id="pitDriver-new">New</button>
+        <button onclick="setPitSingle('pitDriver','average')" id="pitDriver-average">Average</button>
+        <button onclick="setPitSingle('pitDriver','decent')" id="pitDriver-decent">Decent</button>
+        <button onclick="setPitSingle('pitDriver','skilled')" id="pitDriver-skilled">Skilled</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Photos -->
+  <div class="card">
+    <div class="card-title">Photos</div>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px">Up to 4 photos — robot, wiring, mechanisms</p>
+    <label class="btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-bottom:12px">
+      📷 Add Photo
+      <input type="file" accept="image/*" id="pit-photo-input" multiple style="display:none" onchange="handlePitPhotos(event)"/>
+    </label>
+    <div id="pit-photo-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
+  </div>
+
+  <!-- Notes -->
+  <div class="card">
+    <div class="card-title">Notes</div>
+    <textarea id="pit-notes" placeholder="General observations, unique mechanisms, concerns…"></textarea>
+  </div>
+
+  <button class="btn-submit" onclick="submitPitForm()">✓ Save Pit Entry</button>
+
+  <!-- Saved entries -->
+  <div style="margin-top:20px">
+    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);margin-bottom:10px">Saved Pit Entries</div>
+    <div id="pit-entry-list"></div>
+  </div>
+
+</div><!-- /page-pit -->
 
 <script>
 // ══════════════════════════════════════════
@@ -860,8 +1154,13 @@ const state = {
   teleopFuel: 0,
   traverse: [],
   defense: null,
-  humanPlayer: null,
-  wrongHub: null,
+  intakeMethod: null,
+  antiDefense: null,
+  antiDefenseRating: 0,
+  beached: null,
+  defenseRating: 0,
+  defenseComments: '',
+  teleopComments: '',
   climbAttempt: null,
   climbLevel: null,
   climbTime: '',
@@ -894,6 +1193,7 @@ function showPage(name) {
   currentPage = name;
   if (name === 'data') renderData();
   if (name === 'export') renderExportStats();
+  if (name === 'pit') renderPitEntryList();
 }
 
 function goStep(n) {
@@ -1016,15 +1316,21 @@ function submitForm() {
     station: state.station,
     startPos: state.startPos,
     // Auto
-    leftLine: state.leftLine,
     autoFuel: state.autoFuel,
     autoClimb: state.autoClimb,
+    autoPath: (() => { const cv = document.getElementById('auto-path-canvas'); return cv ? cv.toDataURL('image/jpeg', 0.55) : null; })(),
     // Teleop
     teleopFuel: state.teleopFuel,
     traverse: [...state.traverse],
     defense: state.defense,
-    humanPlayer: state.humanPlayer,
-    wrongHub: state.wrongHub,
+    defenseRating: state.defenseRating,
+    defenseComments: document.getElementById('defense-comments')?.value || '',
+    intakeMethod: state.intakeMethod,
+    antiDefense: state.antiDefense,
+    antiDefenseRating: state.antiDefenseRating,
+    beached: state.beached,
+    shootAccuracy: state.shootAccuracy,
+    teleopComments: document.getElementById('teleop-comments')?.value || '',
     // Endgame
     climbAttempt: state.climbAttempt,
     climbLevel: state.climbLevel,
@@ -1052,14 +1358,29 @@ function resetForm() {
   Object.assign(state, {
     teamName: '', startPos: null,
     autoFuel: 0, autoClimb: 'none',
-    teleopFuel: 0, traverse: [], defense: null, humanPlayer: null,
-    wrongHub: null, climbAttempt: null, climbLevel: null, climbTime: '',
+    teleopFuel: 0, traverse: [], defense: null, defenseRating: 0, defenseComments: '',
+    intakeMethod: null, antiDefense: null, antiDefenseRating: 0, beached: null, shootAccuracy: null,
+    wrongHub: null, teleopComments: '',
+    climbAttempt: null, climbLevel: null, climbTime: '',
     breakdown: null, card: 'none', rating: 0, notes: ''
   });
 
   // reset displays
   document.getElementById('autoFuel-display').textContent = '0';
+  const autoSlider = document.getElementById('autoFuel-slider');
+  if (autoSlider) autoSlider.value = 0;
+  drawPathField();
   document.getElementById('teleopFuel-display').textContent = '0';
+  const teleopSlider = document.getElementById('teleopFuel-slider');
+  if (teleopSlider) teleopSlider.value = 0;
+  const teleopManual = document.getElementById('teleopFuel-manual');
+  if (teleopManual) teleopManual.value = '';
+  const teleopManualWrap = document.getElementById('teleopFuel-manual-wrap');
+  if (teleopManualWrap) teleopManualWrap.style.display = 'none';
+  showDefenseDetail(false);
+  showAntiDefenseDetail(false);
+  const telComments = document.getElementById('teleop-comments');
+  if (telComments) telComments.value = '';
   document.getElementById('teamNum').value = '';
   document.getElementById('teamName').value = '';
   document.getElementById('notes').value = '';
@@ -1089,7 +1410,11 @@ function resetForm() {
 // ══════════════════════════════════════════
 function renderData() {
   if (currentViewTab === 'matches') renderMatches();
-  else renderTeams();
+  else if (currentViewTab === 'teams') renderTeams();
+  else if (currentViewTab === 'byteam') renderByTeam();
+  else if (currentViewTab === 'pit') renderDataPit();
+  else if (currentViewTab === 'alliance') renderAlliance();
+  else if (currentViewTab === 'picker') renderPicker();
 }
 
 function renderMatches() {
@@ -1152,13 +1477,15 @@ function renderMatches() {
           </div>
         </div>
         <div style="font-size:12px;color:var(--text-dim);margin-bottom:6px">
-          ${e.defense === 'yes' ? '🛡 Defense · ' : ''}
-          ${e.humanPlayer === 'yes' ? '🤲 Human Player · ' : ''}
+          ${e.defense === 'yes' ? '🛡 Defense' + (e.defenseRating ? ' (' + '★'.repeat(e.defenseRating) + ')' : '') + ' · ' : ''}
+          ${e.antiDefense === 'yes' ? '🔰 Anti-Defense · ' : ''}
+          ${e.intakeMethod ? '📥 ' + e.intakeMethod.charAt(0).toUpperCase() + e.intakeMethod.slice(1) + ' · ' : ''}
           ${(e.traverse||[]).length ? '⛰ ' + e.traverse.join(', ') + ' · ' : ''}
           ${e.breakdown === 'yes' ? '⚠ Broke Down · ' : ''}
           ${e.card !== 'none' && e.card ? (e.card === 'yellow' ? '🟡 Yellow Card · ' : '🔴 Red Card · ') : ''}
           ${e.autoClimb === 'level1' ? '🏗 Auto L1 · ' : ''}
         </div>
+        ${e.autoPath ? `<div style="margin-top:8px"><div style="font-size:10px;color:var(--text-dim);margin-bottom:4px">AUTO PATH</div><img src="${e.autoPath}" style="width:100%;border-radius:6px;border:1px solid var(--border)"/></div>` : ''}
         ${e.notes ? `<div class="notes-text">${escHtml(e.notes)}</div>` : ''}
         <button class="delete-btn" onclick="deleteEntry(${e.id})">Delete entry</button>
       </div>
@@ -1241,6 +1568,200 @@ function renderTeams() {
   }).join('');
 }
 
+function renderByTeam() {
+  const container = document.getElementById('byteam-list');
+  if (!container) return;
+
+  const matchEntries = getEntries();
+  const pitEntries   = getPitEntries();
+
+  // Build a map keyed by teamNum
+  const teams = {};
+
+  matchEntries.forEach(e => {
+    if (!teams[e.teamNum]) teams[e.teamNum] = { teamNum: e.teamNum, teamName: '', matches: [], pit: null };
+    if (!teams[e.teamNum].teamName && e.teamName) teams[e.teamNum].teamName = e.teamName;
+    teams[e.teamNum].matches.push(e);
+  });
+
+  pitEntries.forEach(e => {
+    if (!teams[e.teamNum]) teams[e.teamNum] = { teamNum: e.teamNum, teamName: '', matches: [], pit: null };
+    if (!teams[e.teamNum].teamName && e.teamName) teams[e.teamNum].teamName = e.teamName;
+    teams[e.teamNum].pit = e;
+  });
+
+  const sorted = Object.values(teams).sort((a, b) => a.teamNum - b.teamNum);
+
+  if (!sorted.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">📊</div><p>No data yet. Scout some matches or fill out pit entries first.</p></div>`;
+    return;
+  }
+
+  container.innerHTML = sorted.map(({ teamNum, teamName, matches, pit }) => {
+    const n = matches.length;
+    const name = teamName ? ` — ${escHtml(teamName)}` : '';
+
+    // ── Match averages ──
+    const avgFuel   = n ? avg(matches, e => (e.autoFuel||0) + (e.teleopFuel||0)) : null;
+    const avgAuto   = n ? avg(matches, e => e.autoFuel  || 0) : null;
+    const avgTele   = n ? avg(matches, e => e.teleopFuel || 0) : null;
+    const l3Rate    = n ? pct(matches, e => e.climbLevel === 'level3') : null;
+    const l2Rate    = n ? pct(matches, e => e.climbLevel === 'level2') : null;
+    const avgRating = n ? avg(matches, e => e.rating || 0) : null;
+    const defRate   = n ? pct(matches, e => e.defense === 'yes') : null;
+    const breakRate = n ? pct(matches, e => e.breakdown === 'yes') : null;
+    const scoutNames = [...new Set(matches.map(e => e.scoutName).filter(Boolean))].join(', ');
+
+    // ── Pit info ──
+    const pd  = pit;
+    const climbDisplay = pd?.climb?.map(c => PIT_CLB_LABELS[c] || c).join(' + ') || '—';
+    const hpDisplay    = PIT_HP_LABELS[pd?.humanPlayer] || pd?.humanPlayer || '—';
+
+    return `
+    <div class="match-card">
+      <div class="match-card-header" onclick="toggleCard('bt${teamNum}')">
+        <div>
+          <div class="team-num">Team ${teamNum}${name}</div>
+          <div class="match-num">
+            ${n} match${n !== 1 ? 'es' : ''}${pit ? ' · Pit ✓' : ' · No pit data'}
+            ${scoutNames ? ' · ' + scoutNames : ''}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          ${pit  ? '<span style="font-size:10px;background:#1a3d1a;color:var(--green);border-radius:4px;padding:2px 6px;font-weight:700">PIT</span>'  : ''}
+          ${n    ? '<span style="font-size:10px;background:var(--blue-dim);color:var(--blue);border-radius:4px;padding:2px 6px;font-weight:700">MATCH</span>' : ''}
+          <span style="color:var(--text-dim);font-size:18px">›</span>
+        </div>
+      </div>
+
+      <div class="match-card-body" id="bt${teamNum}">
+
+        ${pd ? `
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);margin-bottom:8px">Pit Scouting</div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val" style="font-size:13px">${pd.driveTrain || '—'}</div>
+            <div class="lbl">Drive Train</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:13px">${pd.hopper || '—'}</div>
+            <div class="lbl">Hopper</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:12px;color:var(--green)">${climbDisplay}</div>
+            <div class="lbl">Climb</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);line-height:1.9;margin:8px 0">
+          Role: <b style="color:var(--text)">${pd.role?.join(', ') || '—'}</b><br>
+          Traverse: <b style="color:var(--text)">${pd.traversal || '—'}</b> &nbsp;·&nbsp;
+          HP: <b style="color:var(--text)">${hpDisplay}</b> &nbsp;·&nbsp;
+          Driver: <b style="color:var(--text)">${pd.driverExp || '—'}</b>
+        </div>
+        ${pd.notes ? `<div class="notes-text" style="margin-bottom:10px">${escHtml(pd.notes)}</div>` : ''}
+        <hr/>
+        ` : `<div style="font-size:12px;color:var(--text-dim);font-style:italic;margin-bottom:10px">No pit data for this team yet.</div><hr/>`}
+
+        ${n ? `
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);margin:10px 0 8px">Match Averages (${n} match${n!==1?'es':''})</div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val">${avgFuel.toFixed(1)}</div>
+            <div class="lbl">Avg FUEL</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${avgAuto.toFixed(1)}</div>
+            <div class="lbl">Avg Auto</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${avgTele.toFixed(1)}</div>
+            <div class="lbl">Avg Tele</div>
+          </div>
+        </div>
+        <div class="stat-grid" style="margin-top:8px">
+          <div class="stat-box">
+            <div class="val" style="color:var(--green)">${l3Rate}%</div>
+            <div class="lbl">L3 Rate</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="color:var(--blue)">${l2Rate}%</div>
+            <div class="lbl">L2 Rate</div>
+          </div>
+          <div class="stat-box">
+            <div class="val">${'★'.repeat(Math.round(avgRating))}${'☆'.repeat(5-Math.round(avgRating))}</div>
+            <div class="lbl">Rating</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);line-height:1.9;margin-top:8px">
+          Defense: <b style="color:var(--text)">${defRate}%</b> of matches &nbsp;·&nbsp;
+          Breakdowns: <b style="color:var(--text)">${breakRate}%</b>
+        </div>
+        ` : `<div style="font-size:12px;color:var(--text-dim);font-style:italic;margin-top:10px">No match data for this team yet.</div>`}
+
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderDataPit() {
+  const container = document.getElementById('data-pit-list');
+  if (!container) return;
+  const entries = getPitEntries().sort((a, b) => a.teamNum - b.teamNum);
+  if (!entries.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">🔧</div><p>No pit entries yet. Fill out the Pit tab first.</p></div>`;
+    return;
+  }
+  container.innerHTML = entries.map(e => {
+    const climbDisplay = e.climb?.map(c => PIT_CLB_LABELS[c] || c).join(' + ') || '—';
+    const hpDisplay    = PIT_HP_LABELS[e.humanPlayer] || '—';
+    return `
+    <div class="match-card">
+      <div class="match-card-header" onclick="toggleCard('dp${e.id}')">
+        <div>
+          <div class="team-num">Team ${e.teamNum}${e.teamName ? ' — ' + escHtml(e.teamName) : ''}</div>
+          <div class="match-num">${e.driveTrain || '?'} · ${e.role?.join(', ') || 'No role'} · ${e.scoutName || ''}</div>
+        </div>
+        <span style="color:var(--text-dim);font-size:18px">›</span>
+      </div>
+      <div class="match-card-body" id="dp${e.id}">
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val" style="font-size:13px">${e.driveTrain || '—'}</div>
+            <div class="lbl">Drive Train</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:13px">${e.hopper || '—'}</div>
+            <div class="lbl">Hopper</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:12px;color:var(--green)">${climbDisplay}</div>
+            <div class="lbl">Climb</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);line-height:1.9;margin-top:8px">
+          Role: <b style="color:var(--text)">${e.role?.join(', ') || '—'}</b><br>
+          Traverse: <b style="color:var(--text)">${e.traversal || '—'}</b> &nbsp;·&nbsp;
+          HP: <b style="color:var(--text)">${hpDisplay}</b> &nbsp;·&nbsp;
+          Driver: <b style="color:var(--text)">${e.driverExp || '—'}</b>
+        </div>
+        ${e.photos?.length ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px">
+          ${e.photos.map(src => `<img src="${src}" style="width:100%;height:90px;object-fit:cover;border-radius:6px;border:1px solid var(--border)"/>`).join('')}
+        </div>` : ''}
+        ${e.notes ? `<div class="notes-text" style="margin-top:8px">${escHtml(e.notes)}</div>` : ''}
+        <button class="delete-btn" onclick="deletePitEntryFromData(${e.id})">Delete entry</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function deletePitEntryFromData(id) {
+  if (!confirm('Delete this pit entry?')) return;
+  savePitEntries(getPitEntries().filter(e => e.id !== id));
+  renderDataPit();
+  showToast('Deleted');
+}
+
 function toggleCard(id) {
   const body = document.getElementById(id);
   body.classList.toggle('open');
@@ -1264,7 +1785,8 @@ function exportCSV() {
   const cols = [
     'matchNum','teamNum','teamName','scoutName','alliance','station','startPos',
     'autoFuel','autoClimb',
-    'teleopFuel','traverse','defense','humanPlayer','wrongHub',
+    'teleopFuel','traverse','defense','defenseRating','defenseComments',
+    'intakeMethod','antiDefense','antiDefenseRating','beached','shootAccuracy','teleopComments',
     'climbAttempt','climbLevel','climbTime',
     'breakdown','card','rating','notes','timestamp'
   ];
@@ -1285,9 +1807,10 @@ function exportCSV() {
 }
 
 function exportJSON() {
-  const entries = getEntries();
-  if (!entries.length) { showToast('No data to export', true); return; }
-  download('rebuilt2026_backup.json', JSON.stringify(entries, null, 2), 'application/json');
+  const match = getEntries(), pit = getPitEntries();
+  if (!match.length && !pit.length) { showToast('No data to export', true); return; }
+  const payload = { match, pit };
+  download('rebuilt2026_backup.json', JSON.stringify(payload, null, 2), 'application/json');
   showToast('Backup downloaded!');
 }
 
@@ -1297,13 +1820,20 @@ function importJSON(event) {
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      const imported = JSON.parse(e.target.result);
-      if (!Array.isArray(imported)) throw new Error('Invalid format');
-      const existing = getEntries();
-      const existingIds = new Set(existing.map(x => x.id));
-      const merged = [...existing, ...imported.filter(x => !existingIds.has(x.id))];
-      saveEntries(merged);
-      showToast(`Imported ${imported.length} entries`);
+      const raw = JSON.parse(e.target.result);
+      // Support both old (array) and new (object with match/pit) formats
+      const importedMatch = Array.isArray(raw) ? raw : (raw.match || []);
+      const importedPit   = Array.isArray(raw) ? [] : (raw.pit || []);
+
+      const existMatch = getEntries();
+      const existMatchIds = new Set(existMatch.map(x => x.id));
+      saveEntries([...existMatch, ...importedMatch.filter(x => !existMatchIds.has(x.id))]);
+
+      const existPit = getPitEntries();
+      const existPitIds = new Set(existPit.map(x => x.id));
+      savePitEntries([...existPit, ...importedPit.filter(x => !existPitIds.has(x.id))]);
+
+      showToast(`Imported ${importedMatch.length} match + ${importedPit.length} pit entries`);
       renderExportStats();
     } catch {
       showToast('Invalid JSON file', true);
@@ -1322,13 +1852,14 @@ function clearAll() {
 }
 
 function renderExportStats() {
-  const entries = getEntries();
+  const entries = getEntries(), pit = getPitEntries();
   const teams = new Set(entries.map(e => e.teamNum)).size;
   const matches = new Set(entries.map(e => e.matchNum)).size;
   document.getElementById('export-stats').innerHTML =
-    `Total entries: <b>${entries.length}</b><br>
-     Teams scouted: <b>${teams}</b><br>
-     Matches covered: <b>${matches}</b>`;
+    `Match entries: <b>${entries.length}</b><br>
+     Teams match-scouted: <b>${teams}</b><br>
+     Matches covered: <b>${matches}</b><br>
+     Pit entries: <b>${pit.length}</b>`;
 }
 
 function download(filename, content, type) {
@@ -1342,6 +1873,204 @@ function download(filename, content, type) {
 }
 
 // ══════════════════════════════════════════
+// AUTO PATH CANVAS
+// ══════════════════════════════════════════
+const PATH_W = 700, PATH_H = 341, PATH_BG = '#1a2e1a';
+let _pCtx = null, _pColor = '#ffffff', _pThick = 2;
+let _pEraser = false, _pDrawing = false, _pLX = 0, _pLY = 0;
+let _pUndo = [];
+
+function initAutoPathCanvas() {
+  const cv = document.getElementById('auto-path-canvas');
+  if (!cv || _pCtx) return;
+  _pCtx = cv.getContext('2d');
+  drawPathField();
+  cv.addEventListener('mousedown',  e => _pStart(e, cv));
+  cv.addEventListener('mousemove',  e => _pMove(e, cv));
+  cv.addEventListener('mouseup',    _pEnd);
+  cv.addEventListener('mouseleave', _pEnd);
+  cv.addEventListener('touchstart', e => { e.preventDefault(); _pStart(e.touches[0], cv); }, { passive: false });
+  cv.addEventListener('touchmove',  e => { e.preventDefault(); _pMove(e.touches[0], cv); },  { passive: false });
+  cv.addEventListener('touchend',   _pEnd, { passive: false });
+}
+
+function _pXY(e, cv) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * PATH_W / r.width,
+          (e.clientY - r.top)  * PATH_H / r.height];
+}
+
+function _pStart(e, cv) {
+  if (!_pCtx) return;
+  _pDrawing = true;
+  [_pLX, _pLY] = _pXY(e, cv);
+  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  if (_pUndo.length > 30) _pUndo.shift();
+}
+
+function _pMove(e, cv) {
+  if (!_pDrawing || !_pCtx) return;
+  const [x, y] = _pXY(e, cv);
+  _pCtx.beginPath();
+  _pCtx.moveTo(_pLX, _pLY);
+  _pCtx.lineTo(x, y);
+  _pCtx.strokeStyle = _pEraser ? PATH_BG : _pColor;
+  _pCtx.lineWidth   = _pEraser ? 18 : _pThick;
+  _pCtx.lineCap = _pCtx.lineJoin = 'round';
+  _pCtx.stroke();
+  [_pLX, _pLY] = [x, y];
+}
+
+function _pEnd() { _pDrawing = false; }
+
+function setPathTool(btn, color) {
+  _pColor = color; _pEraser = false;
+  document.querySelectorAll('.color-swatch').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('path-eraser-btn').classList.remove('active');
+}
+
+function setPathEraser(btn) {
+  _pEraser = true;
+  document.querySelectorAll('.color-swatch').forEach(b => b.classList.remove('active'));
+  document.getElementById('path-eraser-btn').classList.add('active');
+}
+
+function setPathThick(t, btn) {
+  _pThick = t;
+  ['path-thick-2','path-thick-5','path-thick-10'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  if (btn) btn.classList.add('active');
+}
+
+function undoAutoPath() {
+  if (!_pCtx || !_pUndo.length) return;
+  _pCtx.putImageData(_pUndo.pop(), 0, 0);
+}
+
+function clearAutoPath() {
+  if (!_pCtx) return;
+  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  if (_pUndo.length > 30) _pUndo.shift();
+  drawPathField();
+}
+
+function drawPathField() {
+  if (!_pCtx) return;
+  const c = _pCtx, W = PATH_W, H = PATH_H;
+
+  // Carpet
+  c.fillStyle = PATH_BG; c.fillRect(0, 0, W, H);
+
+  // Zone tints
+  c.fillStyle = 'rgba(26,80,170,.13)';  c.fillRect(8, 0, 162, H);
+  c.fillStyle = 'rgba(170,26,26,.13)';  c.fillRect(530, 0, 162, H);
+
+  // Guardrail strips
+  c.fillStyle = '#556'; c.fillRect(0, 0, W, 3); c.fillRect(0, H-3, W, 3);
+
+  // Alliance walls
+  c.fillStyle = '#1565c0'; c.fillRect(0, 0, 8, H);
+  c.fillStyle = '#c62828'; c.fillRect(W-8, 0, 8, H);
+
+  // Field element y-positions (cross-section layout)
+  const yT0=3, yT1=68, yB1=68, yB1e=146, yH=146, yHe=195, yB2=195, yB2e=273, yT2=273, yT2e=338;
+  const eW = 48, bx = 146, rx = 506; // element width, blue x, red x
+
+  function fr(x,y,w,h,fill,stroke,lw=1) {
+    c.fillStyle=fill; c.fillRect(x,y,w,h);
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=lw;c.strokeRect(x,y,w,h);}
+  }
+
+  // TRENCHes (dark tunnels)
+  [bx,rx].forEach(x => {
+    fr(x,yT0,eW,yT1-yT0,'#222','#484848');
+    fr(x,yT2,eW,yT2e-yT2,'#222','#484848');
+    c.fillStyle='#5a5a5a'; c.font='6.5px sans-serif'; c.textAlign='center';
+    c.fillText('TRENCH', x+eW/2, (yT0+yT1)/2+3);
+    c.fillText('TRENCH', x+eW/2, (yT2+yT2e)/2+3);
+  });
+
+  // BUMPs (ramps with diagonal stripes)
+  function drawBump(x,y1,y2,base,line) {
+    fr(x,y1,eW,y2-y1,base,line);
+    c.strokeStyle='rgba(255,255,255,.18)'; c.lineWidth=1;
+    for(let i=0;i<5;i++){
+      const ty = y1 + i*(y2-y1)/4.5;
+      c.beginPath(); c.moveTo(x,ty); c.lineTo(x+eW, ty+(y2-y1)/9); c.stroke();
+    }
+    c.fillStyle='rgba(255,255,255,.4)'; c.font='bold 7px sans-serif'; c.textAlign='center';
+    c.fillText('BUMP', x+eW/2, (y1+y2)/2+3);
+  }
+  drawBump(bx,yB1,yB1e,'#122348','#2a5298');
+  drawBump(bx,yB2,yB2e,'#122348','#2a5298');
+  drawBump(rx,yB1,yB1e,'#481212','#982a2a');
+  drawBump(rx,yB2,yB2e,'#481212','#982a2a');
+
+  // HUBs with hexagonal opening
+  function drawHUB(x,fill,stroke) {
+    fr(x,yH,eW,yHe-yH,fill,stroke,2);
+    const cx2=x+eW/2, cy2=(yH+yHe)/2, r=12;
+    c.strokeStyle=stroke; c.lineWidth=1.5; c.beginPath();
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3-Math.PI/6;
+      i===0?c.moveTo(cx2+r*Math.cos(a),cy2+r*Math.sin(a))
+           :c.lineTo(cx2+r*Math.cos(a),cy2+r*Math.sin(a));
+    }
+    c.closePath(); c.stroke();
+    c.fillStyle=stroke; c.font='bold 7.5px sans-serif'; c.textAlign='center';
+    c.fillText('HUB', cx2, yHe+10);
+  }
+  drawHUB(bx,'#0c1c38','#4a90e2');
+  drawHUB(rx,'#380c0c','#e24a4a');
+
+  // Robot starting lines
+  c.setLineDash([6,4]); c.lineWidth=1.5;
+  c.strokeStyle='#4a90e2'; c.beginPath(); c.moveTo(170,0); c.lineTo(170,H); c.stroke();
+  c.strokeStyle='#e24a4a'; c.beginPath(); c.moveTo(530,0); c.lineTo(530,H); c.stroke();
+  // Center line
+  c.strokeStyle='rgba(255,255,255,.35)'; c.beginPath(); c.moveTo(350,0); c.lineTo(350,H); c.stroke();
+  c.setLineDash([]);
+
+  // DEPOTs
+  fr(10,248,46,24,'#272727','#4a4a4a');
+  c.fillStyle='#666'; c.font='6.5px sans-serif'; c.textAlign='center'; c.fillText('DEPOT',33,263);
+  fr(W-56,68,46,24,'#272727','#4a4a4a');
+  c.fillText('DEPOT',W-33,83);
+
+  // TOWER markers on walls
+  fr(0,148,10,46,'#1a3a80','#4a90e2',1);
+  c.save(); c.translate(5,171); c.rotate(-Math.PI/2);
+  c.fillStyle='#90caf9'; c.font='bold 6px sans-serif'; c.textAlign='center'; c.fillText('TWR',0,2); c.restore();
+  fr(W-10,148,10,46,'#801a1a','#e24a4a',1);
+  c.save(); c.translate(W-5,171); c.rotate(Math.PI/2);
+  c.fillStyle='#ffcdd2'; c.font='bold 6px sans-serif'; c.textAlign='center'; c.fillText('TWR',0,2); c.restore();
+
+  // DS labels
+  function wallLbl(x,y,txt,color,rot){
+    c.save(); c.translate(x,y); c.rotate(rot);
+    c.fillStyle=color; c.font='5.5px sans-serif'; c.textAlign='center'; c.fillText(txt,0,2); c.restore();
+  }
+  wallLbl(4,50,'DS1','#90caf9',-Math.PI/2); wallLbl(4,210,'DS2','#90caf9',-Math.PI/2); wallLbl(4,295,'DS3','#90caf9',-Math.PI/2);
+  wallLbl(W-4,46,'DS1','#ffcdd2',Math.PI/2); wallLbl(W-4,218,'DS2','#ffcdd2',Math.PI/2); wallLbl(W-4,298,'DS3','#ffcdd2',Math.PI/2);
+
+  // Scattered FUEL in neutral zone
+  const fuel=[[215,85],[242,155],[262,225],[296,105],[288,272],[342,65],[346,155],[349,235],[341,295],
+    [388,122],[418,192],[448,260],[402,64],[432,302],[472,104],[482,224],[457,170],[494,288],[502,50],
+    [226,310],[258,50],[312,205],[488,140],[212,200],[320,130],[508,180]];
+  c.fillStyle='rgba(220,220,200,.5)';
+  fuel.forEach(([fx,fy])=>{c.beginPath();c.arc(fx,fy,2.5,0,Math.PI*2);c.fill();});
+
+  // Zone labels (very subtle)
+  c.font='bold 10px sans-serif'; c.textAlign='center';
+  c.fillStyle='rgba(74,144,226,.2)';  c.fillText('BLUE ZONE',89,H/2+4);
+  c.fillStyle='rgba(226,74,74,.2)';   c.fillText('RED ZONE',W-89,H/2+4);
+  c.fillStyle='rgba(255,255,255,.1)'; c.fillText('NEUTRAL ZONE',350,17);
+}
+
+// ══════════════════════════════════════════
 // SLIDER
 // ══════════════════════════════════════════
 function setSlider(key, val) {
@@ -1350,6 +2079,57 @@ function setSlider(key, val) {
   if (display) display.textContent = val;
   const manual = document.getElementById(key + '-manual');
   if (manual) manual.value = val;
+}
+
+// ══════════════════════════════════════════
+// TELEOP HELPERS
+// ══════════════════════════════════════════
+function toggleManualFuel() {
+  const wrap = document.getElementById('teleopFuel-manual-wrap');
+  if (wrap) wrap.style.display = wrap.style.display === 'none' ? '' : 'none';
+}
+
+function setManualFuel(val) {
+  const n = parseInt(val) || 0;
+  state.teleopFuel = n;
+  const display = document.getElementById('teleopFuel-display');
+  if (display) display.textContent = n;
+  const slider = document.getElementById('teleopFuel-slider');
+  if (slider) slider.value = Math.min(n, 300);
+}
+
+function showDefenseDetail(show) {
+  const el = document.getElementById('defense-detail');
+  if (el) el.style.display = show ? '' : 'none';
+  if (!show) {
+    state.defenseRating = 0;
+    state.defenseComments = '';
+    setDefenseRating(0);
+    const tc = document.getElementById('defense-comments');
+    if (tc) tc.value = '';
+  }
+}
+
+function setDefenseRating(n) {
+  state.defenseRating = n;
+  for (let i = 1; i <= 5; i++) {
+    const b = document.getElementById('dstar-' + i);
+    if (b) { b.textContent = i <= n ? '★' : '☆'; b.classList.toggle('lit', i <= n); }
+  }
+}
+
+function showAntiDefenseDetail(show) {
+  const el = document.getElementById('antiDefense-detail');
+  if (el) el.style.display = show ? '' : 'none';
+  if (!show) { state.antiDefenseRating = 0; setAntiDefenseRating(0); }
+}
+
+function setAntiDefenseRating(n) {
+  state.antiDefenseRating = n;
+  for (let i = 1; i <= 5; i++) {
+    const b = document.getElementById('adstar-' + i);
+    if (b) { b.textContent = i <= n ? '★' : '☆'; b.classList.toggle('lit', i <= n); }
+  }
 }
 
 // ══════════════════════════════════════════
@@ -1501,6 +2281,199 @@ function highlightStartPos(posId) {
 // ══════════════════════════════════════════
 // HELPERS
 // ══════════════════════════════════════════
+// ══════════════════════════════════════════
+// PIT SCOUTING
+// ══════════════════════════════════════════
+const pitState = {
+  pitRole: [], pitDrive: null, pitHopper: null, pitClimb: [],
+  pitTraversal: null, pitHP: null, pitDriver: null, pitPhotos: []
+};
+
+const PIT_HP_LABELS  = { no:'No HP', lt50:'<50%', '50':'~50%', '80':'~80%', '100':'100%' };
+const PIT_CLB_LABELS = { no:'None', l1:'L1', l2:'L2', l3:'L3', l1auton:'L1 Auto' };
+
+function getPitEntries() { return JSON.parse(localStorage.getItem('rebuilt2026_pit') || '[]'); }
+function savePitEntries(arr) { localStorage.setItem('rebuilt2026_pit', JSON.stringify(arr)); }
+
+function setPitMulti(key, val) {
+  const arr = pitState[key];
+  const i = arr.indexOf(val);
+  if (i >= 0) arr.splice(i, 1); else arr.push(val);
+  renderPitGroup(key);
+}
+
+function setPitSingle(key, val) {
+  pitState[key] = val;
+  renderPitGroup(key);
+}
+
+function setPitClimb(val) {
+  if (val === 'no') {
+    pitState.pitClimb = pitState.pitClimb.includes('no') ? [] : ['no'];
+  } else {
+    const noIdx = pitState.pitClimb.indexOf('no');
+    if (noIdx >= 0) pitState.pitClimb.splice(noIdx, 1);
+    const i = pitState.pitClimb.indexOf(val);
+    if (i >= 0) pitState.pitClimb.splice(i, 1); else pitState.pitClimb.push(val);
+  }
+  renderPitGroup('pitClimb');
+}
+
+function renderPitGroup(key) {
+  const group = document.getElementById(key + '-group');
+  if (!group) return;
+  const val = pitState[key];
+  group.querySelectorAll('button').forEach(btn => {
+    const id = btn.id.replace(key + '-', '');
+    btn.classList.toggle('selected', Array.isArray(val) ? val.includes(id) : val === id);
+  });
+}
+
+function handlePitPhotos(e) {
+  const remaining = 4 - pitState.pitPhotos.length;
+  Array.from(e.target.files).slice(0, remaining).forEach(file => {
+    compressPitPhoto(file, url => { pitState.pitPhotos.push(url); renderPitPhotos(); });
+  });
+  e.target.value = '';
+}
+
+function compressPitPhoto(file, cb) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 600;
+      let w = img.width, h = img.height;
+      if (w >= h) { if (w > MAX) { h = Math.round(h * MAX / w); w = MAX; } }
+      else         { if (h > MAX) { w = Math.round(w * MAX / h); h = MAX; } }
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      cb(cv.toDataURL('image/jpeg', 0.55));
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function renderPitPhotos() {
+  const grid = document.getElementById('pit-photo-grid');
+  if (!grid) return;
+  grid.innerHTML = pitState.pitPhotos.map((src, i) => `
+    <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+      <img src="${src}" style="width:100%;height:130px;object-fit:cover;display:block"/>
+      <button onclick="removePitPhoto(${i})"
+        style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.75);border:none;
+               border-radius:50%;width:22px;height:22px;color:#fff;font-size:14px;
+               cursor:pointer;line-height:22px;text-align:center;padding:0">×</button>
+    </div>`).join('');
+}
+
+function removePitPhoto(idx) {
+  pitState.pitPhotos.splice(idx, 1);
+  renderPitPhotos();
+}
+
+function submitPitForm() {
+  const teamNum = document.getElementById('pit-team-num').value;
+  if (!teamNum) { showToast('⚠ Enter a team number', true); return; }
+
+  const entry = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    teamNum: parseInt(teamNum),
+    teamName: document.getElementById('pit-team-name').value || '',
+    scoutName: document.getElementById('pit-scout-name').value || '',
+    role: [...pitState.pitRole],
+    driveTrain: pitState.pitDrive,
+    hopper: pitState.pitHopper,
+    climb: [...pitState.pitClimb],
+    traversal: pitState.pitTraversal,
+    humanPlayer: pitState.pitHP,
+    driverExp: pitState.pitDriver,
+    photos: [...pitState.pitPhotos],
+    notes: document.getElementById('pit-notes').value || '',
+  };
+
+  const entries = getPitEntries();
+  const existing = entries.findIndex(e => e.teamNum === entry.teamNum);
+  if (existing >= 0) entries.splice(existing, 1);
+  entries.push(entry);
+  savePitEntries(entries);
+
+  showToast('✓ Pit entry saved!');
+  resetPitForm();
+  renderPitEntryList();
+}
+
+function resetPitForm() {
+  Object.assign(pitState, {
+    pitRole: [], pitDrive: null, pitHopper: null, pitClimb: [],
+    pitTraversal: null, pitHP: null, pitDriver: null, pitPhotos: []
+  });
+  ['pitRole','pitDrive','pitHopper','pitClimb','pitTraversal','pitHP','pitDriver'].forEach(renderPitGroup);
+  renderPitPhotos();
+  ['pit-team-num','pit-team-name','pit-scout-name','pit-notes'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+}
+
+function renderPitEntryList() {
+  const container = document.getElementById('pit-entry-list');
+  if (!container) return;
+  const entries = getPitEntries().sort((a, b) => a.teamNum - b.teamNum);
+  if (!entries.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">🔧</div><p>No pit entries yet.</p></div>`;
+    return;
+  }
+  container.innerHTML = entries.map(e => {
+    const climbDisplay = e.climb.map(c => PIT_CLB_LABELS[c] || c).join(' + ') || '—';
+    const hpDisplay    = PIT_HP_LABELS[e.humanPlayer] || e.humanPlayer || '?';
+    return `
+    <div class="match-card">
+      <div class="match-card-header" onclick="toggleCard('pit${e.id}')">
+        <div>
+          <div class="team-num">Team ${e.teamNum}${e.teamName ? ' — ' + escHtml(e.teamName) : ''}</div>
+          <div class="match-num">${e.role.join(', ') || 'Role not set'} · ${e.driveTrain || '?'} · ${e.driverExp || '?'} driver</div>
+        </div>
+        <span style="color:var(--text-dim);font-size:18px">›</span>
+      </div>
+      <div class="match-card-body" id="pit${e.id}">
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="val" style="font-size:15px">${e.hopper || '?'}</div>
+            <div class="lbl">Hopper</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:13px;color:var(--green)">${climbDisplay}</div>
+            <div class="lbl">Climb</div>
+          </div>
+          <div class="stat-box">
+            <div class="val" style="font-size:13px">${e.traversal || '?'}</div>
+            <div class="lbl">Traverse</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);margin:8px 0;line-height:1.8">
+          HP Accuracy: ${hpDisplay} · Driver: ${e.driverExp || '?'}
+        </div>
+        ${e.photos.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px">
+          ${e.photos.map(src => `<img src="${src}" style="width:100%;height:90px;object-fit:cover;border-radius:6px;border:1px solid var(--border)"/>`).join('')}
+        </div>` : ''}
+        ${e.notes ? `<div class="notes-text" style="margin-top:8px">${escHtml(e.notes)}</div>` : ''}
+        <button class="delete-btn" onclick="deletePitEntry(${e.id})">Delete entry</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function deletePitEntry(id) {
+  if (!confirm('Delete this pit entry?')) return;
+  savePitEntries(getPitEntries().filter(e => e.id !== id));
+  renderPitEntryList();
+  showToast('Deleted');
+}
+
 function startPosLabel(posId) {
   const p = START_POSITIONS.find(x => x.id === posId);
   return p ? p.label.split(' (')[0] : posId;
@@ -1534,12 +2507,368 @@ function showToast(msg, error = false) {
 }
 
 // ══════════════════════════════════════════
+// ALLIANCE PARTNER VIEW
+// ══════════════════════════════════════════
+function renderAlliance() {
+  const container = document.getElementById('alliance-list');
+  if (!container) return;
+  const entries = getEntries();
+  if (!entries.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">🤝</div><p>No match data yet.</p></div>`;
+    return;
+  }
+
+  const query = (document.getElementById('alliance-search')?.value || '').trim();
+  const byMatch = {};
+  entries.forEach(e => {
+    if (!byMatch[e.matchNum]) byMatch[e.matchNum] = [];
+    byMatch[e.matchNum].push(e);
+  });
+
+  let matchNums = Object.keys(byMatch).map(Number).sort((a,b) => a - b);
+  if (query) matchNums = matchNums.filter(n => String(n).includes(query));
+
+  if (!matchNums.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">🔍</div><p>No matches found.</p></div>`;
+    return;
+  }
+
+  function alliancePoints(es) {
+    const fuel = es.reduce((s,e) => s + (e.autoFuel||0) + (e.teleopFuel||0), 0);
+    const climb = es.reduce((s,e) =>
+      s + ({level3:30,level2:20,level1:10}[e.climbLevel]||0) + (e.autoClimb==='level1'?15:0), 0);
+    return { fuel, climb, total: fuel + climb };
+  }
+
+  function robotRow(e) {
+    const fuel = (e.autoFuel||0) + (e.teleopFuel||0);
+    return `
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
+      <div>
+        <span style="font-weight:700;font-size:14px">Team ${e.teamNum}</span>
+        ${e.teamName ? `<span style="font-size:11px;color:var(--text-dim)"> — ${escHtml(e.teamName)}</span>` : ''}
+        <div style="font-size:10px;color:var(--text-dim)">DS${e.station} · ${e.scoutName}</div>
+      </div>
+      <div style="display:flex;gap:12px;text-align:center">
+        <div><div style="font-weight:700;color:var(--blue);font-size:14px">${fuel}</div><div style="font-size:10px;color:var(--text-dim)">FUEL</div></div>
+        <div><div style="font-weight:700;font-size:14px;color:${climbColor(e.climbLevel)}">${climbLevelLabel(e.climbLevel)}</div><div style="font-size:10px;color:var(--text-dim)">Climb</div></div>
+        <div><div style="font-size:12px">${'★'.repeat(e.rating||0)}${'☆'.repeat(5-(e.rating||0))}</div><div style="font-size:10px;color:var(--text-dim)">Rating</div></div>
+      </div>
+    </div>`;
+  }
+
+  function allianceBlock(es, color, label) {
+    if (!es.length) return `<div style="color:var(--text-dim);font-size:12px;font-style:italic;padding:8px 0">No ${label} alliance data scouted for this match</div>`;
+    const pts = alliancePoints(es);
+    return `
+    <div style="margin-bottom:8px">
+      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:${color};margin-bottom:4px">${label} Alliance</div>
+      ${es.map(robotRow).join('')}
+      <div class="stat-grid" style="margin-top:8px">
+        <div class="stat-box"><div class="val">${pts.fuel}</div><div class="lbl">Total FUEL</div></div>
+        <div class="stat-box"><div class="val">${pts.climb}</div><div class="lbl">Climb Pts</div></div>
+        <div class="stat-box"><div class="val" style="color:${color}">${pts.total}</div><div class="lbl">Est. Score</div></div>
+      </div>
+    </div>`;
+  }
+
+  container.innerHTML = matchNums.map(matchNum => {
+    const es = byMatch[matchNum];
+    const red  = es.filter(e => e.alliance === 'red');
+    const blue = es.filter(e => e.alliance === 'blue');
+    const rPts = red.length  ? alliancePoints(red)  : null;
+    const bPts = blue.length ? alliancePoints(blue) : null;
+    let badge = '';
+    if (rPts && bPts) {
+      if      (rPts.total > bPts.total) badge = `<span style="background:var(--red-dim);color:var(--red);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700">Red Leads</span>`;
+      else if (bPts.total > rPts.total) badge = `<span style="background:var(--blue-dim);color:var(--blue);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700">Blue Leads</span>`;
+      else                              badge = `<span style="background:var(--surface2);color:var(--text-dim);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700">Tied</span>`;
+    }
+    return `
+    <div class="match-card">
+      <div class="match-card-header" onclick="toggleCard('alm${matchNum}')">
+        <div>
+          <div class="team-num">Match ${matchNum}</div>
+          <div class="match-num">${es.length} robot${es.length!==1?'s':''} scouted · ${red.length} Red, ${blue.length} Blue</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">${badge}<span style="color:var(--text-dim);font-size:18px">›</span></div>
+      </div>
+      <div class="match-card-body" id="alm${matchNum}">
+        ${allianceBlock(red,  'var(--red)',  'Red')}
+        <hr/>
+        ${allianceBlock(blue, 'var(--blue)', 'Blue')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ══════════════════════════════════════════
+// ALLIANCE PICKER
+// ══════════════════════════════════════════
+let pickerSortBy = 'fuel';
+let pickerSelection = [];
+
+function renderPicker() {
+  const container = document.getElementById('picker-list');
+  const selPanel  = document.getElementById('picker-selection');
+  if (!container || !selPanel) return;
+
+  const entries = getEntries();
+  if (!entries.length) {
+    selPanel.innerHTML = '';
+    container.innerHTML = `<div class="empty-state"><div class="icon">🏆</div><p>No match data yet. Scout some matches first.</p></div>`;
+    return;
+  }
+
+  const teamsRaw = {};
+  entries.forEach(e => {
+    if (!teamsRaw[e.teamNum]) teamsRaw[e.teamNum] = { teamNum: e.teamNum, teamName: '', matches: [] };
+    if (!teamsRaw[e.teamNum].teamName && e.teamName) teamsRaw[e.teamNum].teamName = e.teamName;
+    teamsRaw[e.teamNum].matches.push(e);
+  });
+
+  const teamList = Object.values(teamsRaw).map(t => {
+    const es = t.matches;
+    const avgFuel   = avg(es, e => (e.autoFuel||0) + (e.teleopFuel||0));
+    const avgAuto   = avg(es, e => e.autoFuel || 0);
+    const l3Rate    = pct(es, e => e.climbLevel === 'level3');
+    const avgClimb  = avg(es, e => ({level3:30,level2:20,level1:10}[e.climbLevel]||0) + (e.autoClimb==='level1'?15:0));
+    const avgRating = avg(es, e => e.rating || 0);
+    return { ...t, n: es.length, avgFuel, avgAuto, l3Rate, avgClimb, avgRating };
+  });
+
+  const sortFns = {
+    fuel:   (a,b) => b.avgFuel   - a.avgFuel,
+    auto:   (a,b) => b.avgAuto   - a.avgAuto,
+    climb:  (a,b) => b.avgClimb  - a.avgClimb,
+    rating: (a,b) => b.avgRating - a.avgRating,
+  };
+  teamList.sort(sortFns[pickerSortBy] || sortFns.fuel);
+
+  const teamMap = {};
+  teamList.forEach(t => { teamMap[t.teamNum] = t; });
+  const sel = pickerSelection.map(n => teamMap[n]).filter(Boolean);
+
+  const projFuel  = sel.reduce((s,t) => s + t.avgFuel,  0);
+  const projClimb = sel.reduce((s,t) => s + t.avgClimb, 0);
+  const projTotal = projFuel + projClimb;
+
+  selPanel.innerHTML = `
+  <div class="card" style="margin-bottom:12px">
+    <div class="card-title">My Alliance${sel.length ? ' (' + sel.length + '/3)' : ''}</div>
+    ${sel.length ? `
+      <div style="margin-bottom:10px">
+        ${sel.map(t => `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--blue-dim);color:var(--blue);border-radius:6px;padding:3px 8px;margin:2px;font-weight:700;font-size:12px">
+          ${t.teamNum}${t.teamName ? ' ' + escHtml(t.teamName) : ''}
+          <button onclick="togglePickerTeam(${t.teamNum})" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:16px;padding:0;line-height:1">×</button>
+        </span>`).join('')}
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="val">${projFuel.toFixed(1)}</div><div class="lbl">Proj. FUEL</div></div>
+        <div class="stat-box"><div class="val">${projClimb.toFixed(1)}</div><div class="lbl">Proj. Climb</div></div>
+        <div class="stat-box"><div class="val" style="color:var(--green)">${projTotal.toFixed(1)}</div><div class="lbl">Proj. Total</div></div>
+      </div>
+      ${projFuel >= 360 ? '<div style="color:var(--green);font-size:12px;font-weight:700;margin-top:8px">⚡ SUPERCHARGED RP likely (360+ FUEL)</div>' :
+        projFuel >= 100 ? '<div style="color:var(--yellow);font-size:12px;font-weight:700;margin-top:8px">⚡ ENERGIZED RP likely (100+ FUEL)</div>' : ''}
+      <button class="btn-secondary" onclick="pickerSelection=[];renderPicker()" style="margin-top:10px;font-size:12px;padding:6px 14px">Clear</button>
+    ` : `<p style="font-size:13px;color:var(--text-dim)">Tap + next to any team to add them (max 3).</p>`}
+  </div>`;
+
+  const sortLabels = { fuel: 'Avg FUEL', auto: 'Auto FUEL', climb: 'Climb Pts', rating: 'Rating' };
+  container.innerHTML = `
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+    <span style="font-size:12px;color:var(--text-dim)">Sort by:</span>
+    ${Object.entries(sortLabels).map(([k,v]) => `
+      <button class="btn-secondary" onclick="pickerSortBy='${k}';renderPicker()"
+        style="font-size:12px;padding:5px 10px${pickerSortBy===k?';background:var(--blue);border-color:var(--blue);color:#fff':''}">
+        ${v}
+      </button>
+    `).join('')}
+  </div>
+  ${teamList.map((t, idx) => {
+    const inSel  = pickerSelection.includes(t.teamNum);
+    const canAdd = pickerSelection.length < 3;
+    return `
+    <div class="match-card" style="margin-bottom:8px">
+      <div style="display:flex;align-items:center;padding:10px 14px;gap:12px">
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);min-width:22px;text-align:center">#${idx+1}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:800;font-size:14px">Team ${t.teamNum}${t.teamName ? ' — ' + escHtml(t.teamName) : ''}</div>
+          <div style="font-size:11px;color:var(--text-dim)">${t.n} match${t.n!==1?'es':''} · ${t.avgFuel.toFixed(1)} FUEL · L3: ${t.l3Rate}% · Climb: ${t.avgClimb.toFixed(0)} pts avg</div>
+        </div>
+        <button onclick="togglePickerTeam(${t.teamNum})"
+          style="background:${inSel?'var(--red-dim)':'var(--blue-dim)'};border:1.5px solid ${inSel?'var(--red)':'var(--blue)'};
+                 color:${inSel?'var(--red)':'var(--blue)'};border-radius:8px;width:36px;height:36px;
+                 font-weight:700;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+                 flex-shrink:0${!canAdd&&!inSel?';opacity:.35;pointer-events:none':''}">
+          ${inSel ? '−' : '+'}
+        </button>
+      </div>
+    </div>`;
+  }).join('')}`;
+}
+
+function togglePickerTeam(teamNum) {
+  const idx = pickerSelection.indexOf(teamNum);
+  if (idx >= 0) pickerSelection.splice(idx, 1);
+  else if (pickerSelection.length < 3) pickerSelection.push(teamNum);
+  renderPicker();
+}
+
+// ══════════════════════════════════════════
+// IMAGE ZIP EXPORT
+// ══════════════════════════════════════════
+function exportImagesZip() {
+  const matchEntries = getEntries();
+  const pitEntries   = getPitEntries();
+  const files = [];
+
+  matchEntries.forEach(e => {
+    if (e.autoPath) files.push({
+      name: `auto_paths/match${String(e.matchNum).padStart(3,'0')}_team${e.teamNum}.jpg`,
+      dataUrl: e.autoPath
+    });
+  });
+
+  pitEntries.forEach(e => {
+    (e.photos || []).forEach((photo, i) => {
+      files.push({ name: `pit_photos/team${e.teamNum}_photo${i+1}.jpg`, dataUrl: photo });
+    });
+  });
+
+  if (!files.length) { showToast('No images found to export', true); return; }
+
+  const zip = buildZip(files.map(f => ({ name: f.name, data: dataUrlToBytes(f.dataUrl) })));
+  const blob = new Blob([zip], { type: 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'rebuilt2026_images.zip';
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`Downloaded ${files.length} image${files.length!==1?'s':''}`);
+}
+
+function dataUrlToBytes(dataUrl) {
+  const base64 = dataUrl.split(',')[1];
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function buildZip(files) {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralDir = [];
+  let offset = 0;
+
+  files.forEach(({ name, data }) => {
+    const nameBytes = enc.encode(name);
+    const crc  = crc32(data);
+    const size = data.length;
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lhv = new DataView(lh.buffer);
+    lhv.setUint32(0,  0x04034b50, true); // local file header sig
+    lhv.setUint16(4,  20, true);          // version needed
+    lhv.setUint16(6,  0,  true);          // flags
+    lhv.setUint16(8,  0,  true);          // compression: stored
+    lhv.setUint16(10, 0,  true);          // mod time
+    lhv.setUint16(12, 0,  true);          // mod date
+    lhv.setUint32(14, crc,  true);        // CRC-32
+    lhv.setUint32(18, size, true);        // compressed size
+    lhv.setUint32(22, size, true);        // uncompressed size
+    lhv.setUint16(26, nameBytes.length, true);
+    lhv.setUint16(28, 0, true);           // extra field length
+    lh.set(nameBytes, 30);
+    localParts.push(lh, data);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cdv = new DataView(cd.buffer);
+    cdv.setUint32(0,  0x02014b50, true);  // central dir sig
+    cdv.setUint16(4,  20, true);
+    cdv.setUint16(6,  20, true);
+    cdv.setUint16(8,  0,  true);
+    cdv.setUint16(10, 0,  true);
+    cdv.setUint16(12, 0,  true);
+    cdv.setUint16(14, 0,  true);
+    cdv.setUint32(16, crc,  true);
+    cdv.setUint32(20, size, true);
+    cdv.setUint32(24, size, true);
+    cdv.setUint16(28, nameBytes.length, true);
+    cdv.setUint16(30, 0, true);
+    cdv.setUint16(32, 0, true);
+    cdv.setUint16(34, 0, true);
+    cdv.setUint16(36, 0, true);
+    cdv.setUint32(38, 0,      true);
+    cdv.setUint32(42, offset, true);      // offset of local header
+    cd.set(nameBytes, 46);
+    centralDir.push(cd);
+    offset += 30 + nameBytes.length + size;
+  });
+
+  const cdSize = centralDir.reduce((s,d) => s+d.length, 0);
+  const eocd = new Uint8Array(22);
+  const eocdv = new DataView(eocd.buffer);
+  eocdv.setUint32(0,  0x06054b50, true);
+  eocdv.setUint16(4,  0, true);
+  eocdv.setUint16(6,  0, true);
+  eocdv.setUint16(8,  files.length, true);
+  eocdv.setUint16(10, files.length, true);
+  eocdv.setUint32(12, cdSize, true);
+  eocdv.setUint32(16, offset, true);
+  eocdv.setUint16(20, 0, true);
+
+  const allParts = [...localParts, ...centralDir, eocd];
+  const totalSize = allParts.reduce((s,p) => s+p.length, 0);
+  const result = new Uint8Array(totalSize);
+  let pos = 0;
+  allParts.forEach(p => { result.set(p, pos); pos += p.length; });
+  return result;
+}
+
+function crc32(data) {
+  if (!crc32.table) {
+    crc32.table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let j = 0; j < 8; j++) c = (c & 1) ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      crc32.table[i] = c;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) crc = crc32.table[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// ══════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════
 setAlliance('blue');   // also calls renderFieldDiagram('blue')
 setStation(2);         // also calls setStartPos('center')
 setAutoClimb('none');
 document.getElementById('card-none').classList.add('selected');
+initAutoPathCanvas();
+
+// ── PWA: Service Worker registration ──
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// ── Network status indicator ──
+function updateNetStatus() {
+  const dot = document.getElementById('net-dot');
+  if (!dot) return;
+  const online = navigator.onLine;
+  dot.style.background = online ? 'var(--green)' : 'var(--yellow)';
+  dot.title = online ? 'Online' : 'Offline — running from cache';
+}
+window.addEventListener('online',  updateNetStatus);
+window.addEventListener('offline', updateNetStatus);
+updateNetStatus();
 </script>
 </body>
 </html>

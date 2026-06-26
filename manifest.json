@@ -1,0 +1,11 @@
+{
+  "name": "REBUILT 2026 — Scouting",
+  "short_name": "Scout",
+  "description": "FRC 2026 Season Scouting App",
+  "start_url": "./scouting.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1117",
+  "theme_color": "#4a90e2",
+  "icons": []
+}
