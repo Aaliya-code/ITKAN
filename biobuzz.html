@@ -3528,8 +3528,17 @@ let persistedScouter = (() => { try { return localStorage.getItem(LS_SCOUTER) ||
 let station = (() => { try { return localStorage.getItem(LS_STATION) || ''; } catch(e) { return ''; } })();
 document.getElementById('s-scouterName').value = persistedScouter;
 document.getElementById('s-scouterName').addEventListener('input', e => {
+  const oldName = persistedScouter;
   persistedScouter = e.target.value;
   try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch(err) {}
+  // Carry the new name into an in-progress draft too, but only if the
+  // draft hasn't already been given a different name of its own.
+  if (!draft.scouter || draft.scouter === oldName) {
+    draft.scouter = persistedScouter;
+    const f = document.getElementById('f-scouter');
+    if (f) f.value = persistedScouter;
+    saveDraftAutosave();
+  }
 });
 document.querySelectorAll('#stationRow button').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -3537,6 +3546,7 @@ document.querySelectorAll('#stationRow button').forEach(btn => {
     try { localStorage.setItem(LS_STATION, station); } catch(e) {}
     renderStationUI();
     maybeAutoFillSetup();
+    reapplyAutoFillIfTagged();
   });
 });
 function renderStationUI() {
@@ -3942,15 +3952,10 @@ function pickAutoFillMatch() {
 }
 // Only fills a genuinely blank draft — never overwrites an in-progress or
 // edit-mode entry. Called after reset, station change, and schedule import.
-function maybeAutoFillSetup() {
-  autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
-  if (editingId || draft.matchType || draft.matchNumber || draft.teamNumber || draft.alliance) {
-    renderAutoFillTags();
-    renderSetupWarnings();
-    return;
-  }
-  const fill = pickAutoFillMatch();
-  if (!fill) { renderAutoFillTags(); renderSetupWarnings(); return; }
+// Writes a resolved schedule match into the draft + Setup DOM and tags
+// every field as schedule-sourced. Shared by maybeAutoFillSetup (blank
+// draft) and reapplyAutoFillIfTagged (station changed mid-draft).
+function applyAutoFill(fill) {
   draft.matchType = fill.matchType;
   draft.matchNumber = String(fill.matchNumber);
   draft.teamNumber = String(fill.teamNumber);
@@ -3960,6 +3965,40 @@ function maybeAutoFillSetup() {
   document.getElementById('f-teamNumber').value = draft.teamNumber;
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.toggle('active', b.dataset.alliance === draft.alliance));
   autoFillTags = { matchType: true, matchNumber: true, teamNumber: true, alliance: true };
+  renderAutoFillTags();
+  renderSetupWarnings();
+  saveDraftAutosave();
+}
+function maybeAutoFillSetup() {
+  autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+  if (editingId || draft.matchType || draft.matchNumber || draft.teamNumber || draft.alliance) {
+    renderAutoFillTags();
+    renderSetupWarnings();
+    return;
+  }
+  const fill = pickAutoFillMatch();
+  if (!fill) { renderAutoFillTags(); renderSetupWarnings(); return; }
+  applyAutoFill(fill);
+}
+// Re-runs the schedule lookup for the (now-changed) station when the
+// CURRENT draft's match fields were themselves schedule-sourced — e.g. the
+// scout picked the wrong station, fixes it in Settings mid-draft, and the
+// draft should follow instead of keep pointing at the old station's match.
+// A draft the scout typed by hand (no tags set) is never touched.
+function reapplyAutoFillIfTagged() {
+  if (editingId) return;
+  const anyTagged = autoFillTags.matchType || autoFillTags.matchNumber || autoFillTags.teamNumber || autoFillTags.alliance;
+  if (!anyTagged) return;
+  const fill = pickAutoFillMatch();
+  if (fill) { applyAutoFill(fill); return; }
+  // Nothing left to auto-fill for the new station — clear the stale
+  // schedule-sourced fields rather than leave them pointing at the old one.
+  draft.matchType = ''; draft.matchNumber = ''; draft.teamNumber = ''; draft.alliance = '';
+  document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
+  document.getElementById('f-matchNumber').value = '';
+  document.getElementById('f-teamNumber').value = '';
+  document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
+  autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
   renderAutoFillTags();
   renderSetupWarnings();
   saveDraftAutosave();
@@ -4868,6 +4907,55 @@ async function runSelfTests() {
       });
       record('Pointer mapping round-trips within 0.5in regardless of DPR (1/2/3)', allGood, JSON.stringify({ DPR_current: DPR, sampleCount: details.length, allGood }));
     } catch (err) { record('Pointer mapping round-trips within 0.5in regardless of DPR (1/2/3)', false, err.message); }
+
+    // Settings: changing the scouter name mid-draft applies to the current
+    // draft (since its scouter is still blank) and the saved entry carries it.
+    try {
+      const savedPersisted = persistedScouter;
+      draft.matchType = 'Qualification'; draft.matchNumber = '999'; draft.teamNumber = '9999'; draft.alliance = 'red'; draft.scouter = '';
+      const nameField = document.getElementById('s-scouterName');
+      nameField.value = 'CT Tester';
+      nameField.dispatchEvent(new Event('input'));
+      const draftScouterSet = draft.scouter === 'CT Tester';
+      await performActualSave();
+      const saved = matches.find(m => m.matchType === 'Qualification' && m.matchNumber === '999' && m.teamNumber === '9999');
+      const pass = draftScouterSet && !!saved && saved.scouter === 'CT Tester';
+      record('Settings: scouter name change mid-draft applies to draft and saved entry', pass,
+        JSON.stringify({ draftScouterSet, savedScouter: saved && saved.scouter }));
+      if (saved) {
+        if (saved.autoPathId) { try { await idbDeleteImage(saved.autoPathId); imgCache.delete(saved.autoPathId); } catch (e) {} }
+        matches = matches.filter(m => m.id !== saved.id);
+      }
+      persistedScouter = savedPersisted;
+      try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch (e) {}
+      nameField.value = persistedScouter;
+    } catch (err) { record('Settings: scouter name change mid-draft applies to draft and saved entry', false, err.message); }
+
+    // Settings: changing station re-runs auto-fill for a draft whose match
+    // fields were themselves schedule-sourced, and leaves a hand-typed draft alone.
+    try {
+      const savedSchedule = schedule, savedStation = station;
+      schedule = [{ type: 'Qualification', match: '611', red1: '7701', red2: '7702', blue1: '7703', blue2: '7704' }];
+      station = 'Red 1';
+      draft.matchType = ''; draft.matchNumber = ''; draft.teamNumber = ''; draft.alliance = '';
+      maybeAutoFillSetup(); // blank draft -> auto-fills + tags from Red 1
+      const filledFromRed1 = draft.teamNumber === '7701' && autoFillTags.teamNumber === true;
+      station = 'Blue 1';
+      reapplyAutoFillIfTagged(); // tagged -> should re-fill from the new station
+      const refilledFromBlue1 = draft.teamNumber === '7703' && draft.alliance === 'blue';
+
+      // A hand-typed (untagged) draft must NOT be touched by a station change.
+      draft.matchType = 'Playoff'; draft.matchNumber = '1'; draft.teamNumber = '5555'; draft.alliance = 'red';
+      autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+      station = 'Blue 2';
+      reapplyAutoFillIfTagged();
+      const handTypedUntouched = draft.teamNumber === '5555' && draft.alliance === 'red';
+
+      const pass = filledFromRed1 && refilledFromBlue1 && handTypedUntouched;
+      record('Settings: station change re-fills a schedule-sourced draft, leaves a hand-typed one alone', pass,
+        JSON.stringify({ filledFromRed1, refilledFromBlue1, handTypedUntouched }));
+      schedule = savedSchedule; station = savedStation;
+    } catch (err) { record('Settings: station change re-fills a schedule-sourced draft, leaves a hand-typed one alone', false, err.message); }
 
   } finally {
     // Restore real state exactly as it was before any test ran.
