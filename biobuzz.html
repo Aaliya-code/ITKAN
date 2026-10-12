@@ -522,7 +522,7 @@
     <div id="step-endgame" class="step">
       <div class="card">
         <div class="card-title">Flower Grid</div>
-        <div class="hint" style="margin-bottom:10px;">Alliance-level — same for both your robots. Owner = whose own-color NECTAR is top-most; Bottom Nectar = whose own-color NECTAR is bottom-most.</div>
+        <div class="hint" style="margin-bottom:10px;">Alliance-level — same for both your robots. Owner = whose own-color NECTAR is top-most (gets 2 pts per element in the flower). Bottom Nectar = whose own-color NECTAR is bottom-most (gets +5, independently of who owns the flower).</div>
         <div id="flowerGrid"></div>
       </div>
       <div class="card">
@@ -684,6 +684,14 @@
 
     <div id="dstep-picker" class="step">
       <div class="card">
+        <div class="card-title">Our Team</div>
+        <div class="field">
+          <label>Our Team Number</label>
+          <input type="number" id="ourTeamNumber" inputmode="numeric" placeholder="e.g. 12345" />
+        </div>
+        <div class="hint">Projections below are OUR team's averages + the picked partners' averages.</div>
+      </div>
+      <div class="card">
         <div class="card-title">Alliance Size</div>
         <div class="seg-row" id="allianceSizeRow">
           <button data-size="2">2 Robots (default)</button>
@@ -761,6 +769,7 @@ const LS_PIT = 'biobuzz2026_pit';
 const LS_DRAFT = 'biobuzz2026_draft';
 const LS_PITDRAFT = 'biobuzz2026_pitdraft';
 const LS_ALLIANCE_SIZE = 'biobuzz2026_alliancesize';
+const LS_OUR_TEAM = 'biobuzz2026_ourteam';
 
 /* ══════════ ESCAPING ══════════ */
 function esc(s) {
@@ -1194,10 +1203,11 @@ function computeEstimate(allMatches, entry) {
   let flowerPts = 0;
   FLOWER_NAMES.forEach(name => {
     const f = alliance.flowers[name];
-    if (f.owner.value === entry.alliance) {
-      flowerPts += 2 * (Number(f.count.value) || 0);
-      if (f.bottomNectar.value === entry.alliance) flowerPts += 5;
-    }
+    // Ownership (top-most) and the bottom-NECTAR bonus are independent per
+    // the manual (10.5.2) — the bottom bonus is earned even if the
+    // OPPONENT owns the flower (owns = top-most of their own color).
+    if (f.owner.value === entry.alliance) flowerPts += 2 * (Number(f.count.value) || 0);
+    if (f.bottomNectar.value === entry.alliance) flowerPts += 5;
   });
   flowerPts *= flowerShare;
 
@@ -2470,6 +2480,14 @@ function renderAllianceDetail() {
 let pickList = [];
 let pickerSortKey = 'est';
 let allianceSize = (() => { try { return Number(localStorage.getItem(LS_ALLIANCE_SIZE)) || 2; } catch(e) { return 2; } })();
+let ourTeamNumber = (() => { try { return localStorage.getItem(LS_OUR_TEAM) || ''; } catch(e) { return ''; } })();
+document.getElementById('ourTeamNumber').value = ourTeamNumber;
+document.getElementById('ourTeamNumber').addEventListener('input', e => {
+  ourTeamNumber = e.target.value;
+  try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch(err) {}
+  pickList = pickList.filter(t => t !== ourTeamNumber); // can't pick yourself as a partner
+  renderPicker();
+});
 
 document.querySelectorAll('#allianceSizeRow button').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -2497,7 +2515,7 @@ document.querySelectorAll('#pickerSort button').forEach(btn => {
 
 function addToPick(team) {
   const max = allianceSize - 1;
-  if (pickList.length >= max || pickList.includes(team)) return;
+  if (team === ourTeamNumber || pickList.length >= max || pickList.includes(team)) return;
   pickList.push(team);
   renderPicker();
 }
@@ -2514,9 +2532,10 @@ function renderPicker() {
   const max = allianceSize - 1;
 
   const poolEl = document.getElementById('pickerPool');
-  if (!sorted.length) { poolEl.innerHTML = '<div class="empty-state">No scouted teams yet.</div>'; }
+  const poolRows = sorted.filter(r => r.team !== ourTeamNumber); // can't pick yourself
+  if (!poolRows.length) { poolEl.innerHTML = '<div class="empty-state">No scouted teams yet.</div>'; }
   else {
-    poolEl.innerHTML = sorted.map(r => `
+    poolEl.innerHTML = poolRows.map(r => `
       <div class="pick-row">
         <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgTotal.toFixed(1)} · Tip Share ${r.avgTipShareCount.toFixed(1)}</span></span>
         <button class="pick-btn add" data-add="${esc(r.team)}" ${pickList.includes(r.team) || pickList.length >= max ? 'disabled style="opacity:.3"' : ''}>+</button>
@@ -2526,10 +2545,10 @@ function renderPicker() {
   }
 
   const listEl = document.getElementById('pickListBox');
+  const picked = pickList.map(t => rows.find(r => r.team === t)).filter(Boolean);
   if (!pickList.length) {
     listEl.innerHTML = '<div class="empty-state">No teams picked yet. Add teams from the pool below.</div>';
   } else {
-    const picked = pickList.map(t => rows.find(r => r.team === t)).filter(Boolean);
     listEl.innerHTML = picked.map(r => `
       <div class="pick-row">
         <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgTotal.toFixed(1)} · Tip Share ${r.avgTipShareCount.toFixed(1)}</span></span>
@@ -2537,19 +2556,24 @@ function renderPicker() {
       </div>
     `).join('');
     listEl.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => removeFromPick(b.dataset.rm)));
+  }
 
-    // "Projections use per-team averages of each team's SHARE" — sum of each
-    // picked team's average LEAVE+PARK points, and average tip-share counts.
-    const projLeaveParkPts = picked.reduce((s,r) => s + r.avgLeaveParkPts, 0);
-    const projTips = picked.reduce((s,r) => s + r.avgTipShareCount, 0);
-    const flagsEl = document.getElementById('pickRpFlags');
+  // RP projection = OUR team's averages + picked partners' averages. Shown
+  // regardless of whether any partners are picked yet (projects just our
+  // own team alone in that case).
+  const flagsEl = document.getElementById('pickRpFlags');
+  const ourRow = ourTeamNumber ? rows.find(r => r.team === ourTeamNumber) : null;
+  if (!ourTeamNumber || !ourRow) {
+    flagsEl.innerHTML = `<span class="rp-flag">Set your team # to project RP</span>`;
+  } else {
+    const projLeaveParkPts = ourRow.avgLeaveParkPts + picked.reduce((s,r) => s + r.avgLeaveParkPts, 0);
+    const projTips = ourRow.avgTipShareCount + picked.reduce((s,r) => s + r.avgTipShareCount, 0);
     flagsEl.innerHTML = `
       <span class="rp-flag ${projLeaveParkPts >= RP_THRESHOLDS.swarmPoints ? 'hit' : ''}">SWARM RP · ${projLeaveParkPts.toFixed(1)}/${RP_THRESHOLDS.swarmPoints}</span>
       <span class="rp-flag ${projTips >= RP_THRESHOLDS.pollinator1Tips ? 'hit' : ''}">POLLINATOR 1 · ${projTips.toFixed(1)}/${RP_THRESHOLDS.pollinator1Tips} tips</span>
       <span class="rp-flag ${projTips >= RP_THRESHOLDS.pollinator2Tips ? 'hit' : ''}">POLLINATOR 2 · ${projTips.toFixed(1)}/${RP_THRESHOLDS.pollinator2Tips} tips</span>
     `;
   }
-  if (!pickList.length) document.getElementById('pickRpFlags').innerHTML = '';
 }
 /* ══════════ IMAGE ZIP EXPORT ══════════ */
 function dataUrlToBytes(dataUrl) {
@@ -2708,6 +2732,7 @@ async function runSelfTests() {
     draftBannerDisplay: document.getElementById('draftBanner').style.display,
     pickList: pickList.slice(),
     allianceSize,
+    ourTeamNumber,
     matchesLoadFailed: _matchesLoadFailed,
   };
 
@@ -2962,17 +2987,49 @@ async function runSelfTests() {
       record('(g) hand-worked: scouters disagree -> higher tips used, flagged', pass, `autoTips=${alliance.autoTips.value} disagree=${alliance.disagree}`);
     } catch (err) { record('(g) hand-worked: scouters disagree -> higher tips used, flagged', false, err.message); }
 
-    // RP projection for a 2-robot pick renders all three flags
+    // (h) hand-worked: bottom-NECTAR bonus is independent of flower ownership.
+    // Blue owns Top (4 elems) but RED has bottom nectar there; red owns
+    // Right (3 elems) with red bottom nectar too.
+    // Alliance flower total = (4*0 + 5) + (3*2 + 5) = 5 + 11 = 16.
+    // Two robots each place 2 flower elements -> even split -> 8 pts each.
+    try {
+      const flowerFields = {
+        flowerTop_owner: 'blue', flowerTop_bottomNectar: 'red', flowerTop_count: 4,
+        flowerRight_owner: 'red', flowerRight_bottomNectar: 'red', flowerRight_count: 3,
+      };
+      const m1 = blankEst({ id: 'ct_h1', teamNumber: 'H1', alliance: 'red', matchNumber: '920', ...flowerFields, pollenFlower: 2 });
+      const m2 = blankEst({ id: 'ct_h2', teamNumber: 'H2', alliance: 'red', matchNumber: '920', ...flowerFields, pollenFlower: 2 });
+      const tm = [...matches, m1, m2];
+      const est1 = computeEstimate(tm, m1), est2 = computeEstimate(tm, m2);
+      const pass = Math.abs(est1.flowerPts - 8) < 0.01 && Math.abs(est2.flowerPts - 8) < 0.01;
+      record('(h) hand-worked: bottom-nectar bonus independent of ownership -> 16 total, 8/8 split', pass, `est1=${est1.flowerPts} est2=${est2.flowerPts}`);
+    } catch (err) { record('(h) hand-worked: bottom-nectar bonus independent of ownership -> 16 total, 8/8 split', false, err.message); }
+
+    // RP projection must include OUR team, not just picked partners.
+    // Our team avg LEAVE+PARK = 8 (leave 3 + autoPark 5), partner = 3 (leave
+    // only) -> SWARM projection should read 11.0/16.
     try {
       allianceSize = 2;
-      const t1 = blankEst({ id: 'ct_rp1', teamNumber: 'RP1', matchNumber: '910', leave: true, autoPark: true, teleopPark: true, autoTips: 2, teleopTips: 2, autoPollenMade: 5 });
-      matches.push(t1);
-      pickList = ['RP1'];
+      const ours = blankEst({ id: 'ct_proj_our', teamNumber: 'OURS', matchNumber: '930', leave: true, autoPark: true, teleopPark: false });
+      const partner = blankEst({ id: 'ct_proj_partner', teamNumber: 'PARTNER', matchNumber: '931', leave: true, autoPark: false, teleopPark: false });
+      matches.push(ours, partner);
+      ourTeamNumber = 'OURS';
+      pickList = ['PARTNER'];
       renderPicker();
       const flagsHtml = document.getElementById('pickRpFlags').innerHTML;
-      const pass = flagsHtml.includes('SWARM RP') && flagsHtml.includes('POLLINATOR 1') && flagsHtml.includes('POLLINATOR 2');
-      record('RP projection renders for a picked team', pass);
-    } catch (err) { record('RP projection renders for a picked team', false, err.message); }
+      const pass = flagsHtml.includes('SWARM RP') && flagsHtml.includes('11.0/16');
+      record('RP projection includes OUR team + partner -> SWARM 11.0/16', pass, flagsHtml.replace(/\s+/g, ' ').slice(0, 160));
+    } catch (err) { record('RP projection includes OUR team + partner -> SWARM 11.0/16', false, err.message); }
+
+    // Fallback message when our team # isn't set (or isn't scouted).
+    try {
+      ourTeamNumber = '';
+      pickList = [];
+      renderPicker();
+      const flagsHtml = document.getElementById('pickRpFlags').innerHTML;
+      const pass = flagsHtml.includes('Set your team') && !flagsHtml.includes('SWARM RP');
+      record('RP projection shows fallback when our team # is unset', pass);
+    } catch (err) { record('RP projection shows fallback when our team # is unset', false, err.message); }
 
   } finally {
     // Restore real state exactly as it was before any test ran.
@@ -2991,7 +3048,10 @@ async function runSelfTests() {
     _matchesLoadFailed = snapshot.matchesLoadFailed;
     pickList = snapshot.pickList;
     allianceSize = snapshot.allianceSize;
+    ourTeamNumber = snapshot.ourTeamNumber;
     try { localStorage.setItem(LS_ALLIANCE_SIZE, String(allianceSize)); } catch(e) {}
+    try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch(e) {}
+    document.getElementById('ourTeamNumber').value = ourTeamNumber;
     renderAllianceSizeUI();
     imgCache.clear();
     await preloadAllImages();
