@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BIOBUZZ 2026 — Scout</title>
+<link rel="manifest" href="./biobuzz-manifest.json" />
+<meta name="theme-color" content="#f0c040" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="BioScout" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1c1f2b;
+    --surface2: #252836;
+    --border: #2e3245;
+    --blue: #4a90e2;
+    --blue-dim: #2a4d7a;
+    --red: #e24a4a;
+    --red-dim: #7a2a2a;
+    --green: #3ecf8e;
+    --yellow: #f0c040;
+    --honey: #d9a441;
+    --text: #e8eaf0;
+    --text-dim: #8890a8;
+    --radius: 10px;
+    --tab-h: 60px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding-bottom: calc(var(--tab-h) + 16px);
+  }
+
+  /* ── HEADER ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 16px 10px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header .htext h1 { font-size: 17px; font-weight: 700; letter-spacing: .5px; }
+  header .htext h1 span { color: var(--yellow); }
+  header .htext .subtitle { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  header .hright { display: flex; align-items: center; gap: 10px; }
+  header img.logo { width: 38px; height: 38px; filter: invert(1); mix-blend-mode: screen; object-fit: contain; }
+  #netDot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  #netDot.offline { background: var(--yellow); }
+
+  /* ── BOTTOM NAV ── */
+  nav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: var(--tab-h);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    z-index: 100;
+  }
+  nav button {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 2px;
+  }
+  nav button .icon { font-size: 18px; }
+  nav button.active { color: var(--yellow); }
+
+  /* ── PAGES ── */
+  .page { display: none; padding: 16px; max-width: 640px; margin: 0 auto; }
+  .page.active { display: block; }
+
+  /* ── STEP NAV ── */
+  .step-nav { display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
+  .step-nav button {
+    flex-shrink: 0;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .step-nav button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  .step-nav button.done { border-color: var(--green); color: var(--green); }
+
+  .step { display: none; }
+  .step.active { display: block; }
+
+  /* ── CARD ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+  }
+
+  /* ── FIELDS ── */
+  label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 4px; }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  input[type="text"], input[type="number"], textarea, select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    color: var(--text);
+    font-size: 15px;
+    padding: 10px 12px;
+    font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+
+  /* ── ALLIANCE PICKER ── */
+  .alliance-row { display: flex; gap: 8px; }
+  .alliance-row button {
+    flex: 1;
+    padding: 12px;
+    border-radius: 8px;
+    border: 2px solid var(--border);
+    background: var(--surface2);
+    color: var(--text-dim);
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .alliance-row button.red.active { background: var(--red-dim); border-color: var(--red); color: #fff; }
+  .alliance-row button.blue.active { background: var(--blue-dim); border-color: var(--blue); color: #fff; }
+
+  /* ── TOGGLE ── */
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .toggle-row:last-child { border-bottom: none; }
+  .toggle-row .tname { font-size: 14px; font-weight: 600; }
+  .toggle-row .tpoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
+  .switch { position: relative; width: 48px; height: 28px; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; cursor: pointer; flex-shrink: 0; }
+  .switch::after { content: ''; position: absolute; width: 22px; height: 22px; background: var(--text-dim); border-radius: 50%; top: 2px; left: 2px; transition: all .15s; }
+  .switch.on { background: var(--green); border-color: var(--green); }
+  .switch.on::after { left: 23px; background: #fff; }
+
+  /* ── STEPPER ── */
+  .stepper-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .stepper-row:last-child { border-bottom: none; }
+  .stepper-row .sname { font-size: 14px; font-weight: 600; }
+  .stepper-row .spoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
+  .stepper { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .stepper button {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .stepper button:active { background: var(--yellow); color: #16181f; }
+  .stepper .val { width: 24px; text-align: center; font-size: 16px; font-weight: 700; }
+
+  /* ── STAR RATING ── */
+  .stars { display: flex; gap: 6px; }
+  .stars button { background: none; border: none; font-size: 28px; color: var(--border); cursor: pointer; }
+  .stars button.on { color: var(--yellow); }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    border-radius: 8px;
+    border: none;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+  }
+  .btn-primary { background: var(--yellow); color: #16181f; }
+  .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-danger { background: var(--red-dim); color: #fff; }
+  .btn-sm { padding: 8px 12px; font-size: 12px; width: auto; display: inline-block; }
+  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  .btn-row .btn { flex: 1; margin-top: 0; }
+
+  /* ── LIST ── */
+  .entry {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 8px;
+  }
+  .entry-top { display: flex; justify-content: space-between; align-items: center; }
+  .entry-top .team { font-size: 16px; font-weight: 700; }
+  .entry-top .team.red { color: var(--red); }
+  .entry-top .team.blue { color: var(--blue); }
+  .entry-meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  .entry-stats { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--text-dim); flex-wrap: wrap; }
+  .entry-stats b { color: var(--text); }
+  .entry-actions { margin-top: 8px; display: flex; gap: 8px; }
+  .empty-state { text-align: center; color: var(--text-dim); padding: 40px 16px; font-size: 13px; }
+
+  /* ── TABLE ── */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; cursor: pointer; }
+  td.num, th.num { text-align: right; }
+
+  .sort-row { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .sort-row button {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
+    border-radius: 16px; padding: 5px 12px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .sort-row button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+
+  /* ── PHOTOS ── */
+  .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .photo-slot {
+    aspect-ratio: 1;
+    background: var(--surface2);
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: var(--text-dim);
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .photo-slot img { width: 100%; height: 100%; object-fit: cover; }
+  .photo-slot .rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: #fff; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; z-index: 2; }
+
+  .toast {
+    position: fixed; bottom: calc(var(--tab-h) + 16px); left: 50%; transform: translateX(-50%);
+    background: var(--green); color: #0a0a0a; padding: 10px 20px; border-radius: 20px;
+    font-size: 13px; font-weight: 700; z-index: 200; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+
+  .hint { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.4; }
+  h2.section-title { font-size: 14px; font-weight: 700; margin: 18px 0 8px; color: var(--yellow); }
+  h2.section-title:first-child { margin-top: 0; }
+
+  /* ── AUTO PATH CANVAS ── */
+  .color-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
+  .color-swatch.active { border-color: #fff; transform: scale(1.1); }
+  .path-tool-btn { background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .path-tool-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  #auto-path-canvas { width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; border-radius: 8px; }
+
+  /* ── ALLIANCE / PICKER ── */
+  .alliance-badge { text-align: center; font-weight: 800; font-size: 13px; padding: 8px; border-radius: 8px; margin-bottom: 10px; letter-spacing: .5px; }
+  .alliance-badge.red { background: var(--red-dim); color: #fff; }
+  .alliance-badge.blue { background: var(--blue-dim); color: #fff; }
+  .alliance-badge.tie { background: var(--surface2); color: var(--text-dim); }
+  .alliance-col { display: flex; flex-direction: column; gap: 8px; }
+  .alliance-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mini-entry { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  .mini-entry .mt { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+  .pick-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .pick-row:last-child { border-bottom: none; }
+  .pick-btn { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+  .pick-btn.add { color: var(--green); }
+  .pick-btn.rm { color: var(--red); }
+  .rp-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .rp-flag { font-size: 10px; font-weight: 700; padding: 4px 9px; border-radius: 12px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+  .rp-flag.hit { background: var(--yellow); color: #16181f; border-color: var(--yellow); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="htext">
+    <h1>ITKAN — <span>Scouting</span></h1>
+    <div class="subtitle">BIOBUZZ 2026</div>
+  </div>
+  <div class="hright">
+    <div id="netDot"></div>
+    <img class="logo" src="itkaninstitute_logo.jpeg" alt="ITKAN" onerror="this.style.display='none'" />
+  </div>
+</header>
+
+<main>
+
+  <!-- ══════════ SCOUT PAGE ══════════ -->
+  <section id="page-scout" class="page active">
+    <div class="step-nav">
+      <button data-step="setup" class="active">1 · Setup</button>
+      <button data-step="auto">2 · Auto</button>
+      <button data-step="teleop">3 · Teleop</button>
+      <button data-step="endgame">4 · Endgame</button>
+    </div>
+
+    <!-- STEP: SETUP -->
+    <div id="step-setup" class="step active">
+      <div class="card">
+        <div class="card-title">Match Info</div>
+        <div class="field">
+          <label>Match Number</label>
+          <input type="number" id="f-matchNumber" inputmode="numeric" placeholder="e.g. 12" />
+        </div>
+        <div class="field">
+          <label>Team Number</label>
+          <input type="number" id="f-teamNumber" inputmode="numeric" placeholder="e.g. 12345" />
+        </div>
+        <div class="field">
+          <label>Alliance</label>
+          <div class="alliance-row">
+            <button class="red" data-alliance="red">RED</button>
+            <button class="blue" data-alliance="blue">BLUE</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Scouter Name</label>
+          <input type="text" id="f-scouter" placeholder="Your name" />
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP: AUTO -->
+    <div id="step-auto" class="step">
+      <div class="card">
+        <div class="card-title">Autonomous (0:30)</div>
+        <div class="toggle-row">
+          <div><span class="tname">Leave</span><span class="tpoints">robot leaves perimeter wall · 3 pts</span></div>
+          <div class="switch" data-toggle="leave"></div>
+        </div>
+        <div class="toggle-row">
+          <div><span class="tname">Auto Park</span><span class="tpoints">parked in Loading Zone at end of Auto · 5 pts</span></div>
+          <div class="switch" data-toggle="autoPark"></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Pollen → Hive</span><span class="spoints">pollen launched into a cell</span></div>
+          <div class="stepper" data-stepper="autoPollenHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Hive Tips</span><span class="spoints">tips completed before Teleop starts · 20 pts ea.</span></div>
+          <div class="stepper" data-stepper="autoHiveTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
+      <div class="card" style="padding:12px">
+        <div class="card-title">Auto Path — Draw on Field</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="display:flex;gap:5px;align-items:center" id="pathSwatches">
+            <button class="color-swatch active" style="background:#ffffff" data-color="#ffffff"></button>
+            <button class="color-swatch" style="background:#e74c3c" data-color="#e74c3c"></button>
+            <button class="color-swatch" style="background:#3498db" data-color="#3498db"></button>
+            <button class="color-swatch" style="background:#2ecc71" data-color="#2ecc71"></button>
+            <button class="color-swatch" style="background:#f0c040" data-color="#f0c040"></button>
+            <button class="color-swatch" style="background:#e67e22" data-color="#e67e22"></button>
+            <button class="color-swatch" style="background:#9b59b6" data-color="#9b59b6"></button>
+          </div>
+          <button class="path-tool-btn" id="path-eraser-btn">⌫ Erase</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+          <button class="path-tool-btn active" id="path-thick-2" data-thick="2">Thin</button>
+          <button class="path-tool-btn" id="path-thick-5" data-thick="5">Med</button>
+          <button class="path-tool-btn" id="path-thick-10" data-thick="10">Thick</button>
+          <div style="margin-left:auto;display:flex;gap:6px">
+            <button class="path-tool-btn" id="path-undo-btn">↩ Undo</button>
+            <button class="path-tool-btn" id="path-clear-btn" style="color:var(--red)">Clear</button>
+          </div>
+        </div>
+        <div style="border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+          <canvas id="auto-path-canvas" width="722" height="722"></canvas>
+        </div>
+        <p class="hint" style="text-align:center">🔴 Red wall = left &nbsp;·&nbsp; 🔵 Blue wall = right &nbsp;·&nbsp; HIVE is center</p>
+      </div>
+    </div>
+
+    <!-- STEP: TELEOP -->
+    <div id="step-teleop" class="step">
+      <div class="card">
+        <div class="card-title">Teleop — Hive (2:00)</div>
+        <div class="stepper-row">
+          <div><span class="sname">Pollen → Hive</span><span class="spoints">pollen launched into a cell</span></div>
+          <div class="stepper" data-stepper="teleopPollenHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Nectar → Hive</span><span class="spoints">nectar launched into a cell</span></div>
+          <div class="stepper" data-stepper="teleopNectarHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Hive Tips</span><span class="spoints">tips completed during Teleop · 20 pts ea.</span></div>
+          <div class="stepper" data-stepper="teleopHiveTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Teleop — Flower &amp; Garden</div>
+        <div class="hint" style="margin-bottom:10px;">Flower scoring only opens with 1:00 left in the match.</div>
+        <div class="stepper-row">
+          <div><span class="sname">Pollen → Flower</span><span class="spoints">2 pts ea. if Flower is owned</span></div>
+          <div class="stepper" data-stepper="pollenFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Nectar → Flower</span><span class="spoints">2 pts ea. if owned · bottom NECTAR = +5</span></div>
+          <div class="stepper" data-stepper="nectarFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Pollen → Garden</span><span class="spoints">1 pt ea.</span></div>
+          <div class="stepper" data-stepper="pollenGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Nectar → Garden</span><span class="spoints">1 pt ea.</span></div>
+          <div class="stepper" data-stepper="nectarGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="toggle-row">
+          <div><span class="tname">Teleop Park</span><span class="tpoints">parked in Loading Zone at match end · 5 pts</span></div>
+          <div class="switch" data-toggle="teleopPark"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP: ENDGAME / NOTES -->
+    <div id="step-endgame" class="step">
+      <div class="card">
+        <div class="card-title">Performance</div>
+        <div class="toggle-row">
+          <div><span class="tname">Played Defense</span></div>
+          <div class="switch" data-toggle="defense"></div>
+        </div>
+        <div class="toggle-row">
+          <div><span class="tname">Broke Down / Disabled</span></div>
+          <div class="switch" data-toggle="brokeDown"></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Fouls Committed</span></div>
+          <div class="stepper" data-stepper="fouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="field" style="margin-top:14px;">
+          <label>Star Rating</label>
+          <div class="stars" id="starRating">
+            <button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Notes</div>
+        <textarea id="f-notes" placeholder="Drivetrain, strategy, anything notable..."></textarea>
+      </div>
+      <button class="btn btn-primary" id="saveMatchBtn">Save Match Entry</button>
+    </div>
+  </section>
+
+  <!-- ══════════ PIT PAGE ══════════ -->
+  <section id="page-pit" class="page">
+    <div class="card">
+      <div class="card-title">Pit Scouting</div>
+      <div class="field">
+        <label>Team Number</label>
+        <input type="number" id="p-teamNumber" inputmode="numeric" placeholder="e.g. 12345" />
+      </div>
+      <div class="field">
+        <label>Team Name</label>
+        <input type="text" id="p-teamName" placeholder="optional" />
+      </div>
+      <div class="field">
+        <label>Drivetrain</label>
+        <select id="p-drivetrain">
+          <option value="">Select...</option>
+          <option>Mecanum</option>
+          <option>Tank / Differential</option>
+          <option>Swerve</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Programming Language</label>
+        <select id="p-lang">
+          <option value="">Select...</option>
+          <option>Java (OnBot / Android Studio)</option>
+          <option>Blocks</option>
+          <option>Python</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="toggle-row">
+        <div><span class="tname">Has Autonomous</span></div>
+        <div class="switch" data-ptoggle="hasAuto"></div>
+      </div>
+      <div class="toggle-row">
+        <div><span class="tname">Can Score Nectar</span></div>
+        <div class="switch" data-ptoggle="canNectar"></div>
+      </div>
+      <div class="toggle-row">
+        <div><span class="tname">Can Score Flower</span></div>
+        <div class="switch" data-ptoggle="canFlower"></div>
+      </div>
+      <div class="field" style="margin-top:14px;">
+        <label>Notes</label>
+        <textarea id="p-notes" placeholder="Mechanism details, concerns, strengths..."></textarea>
+      </div>
+      <div class="field">
+        <label>Photos (up to 4)</label>
+        <div class="photo-grid" id="pitPhotoGrid"></div>
+        <input type="file" id="pitPhotoInput" accept="image/*" capture="environment" style="display:none" />
+      </div>
+    </div>
+    <button class="btn btn-primary" id="savePitBtn">Save Pit Entry</button>
+  </section>
+
+  <!-- ══════════ DATA PAGE ══════════ -->
+  <section id="page-data" class="page">
+    <div class="step-nav">
+      <button data-dstep="matches" class="active">Matches</button>
+      <button data-dstep="averages">Averages</button>
+      <button data-dstep="byteam">By Team</button>
+      <button data-dstep="alliance">Alliance</button>
+      <button data-dstep="picker">Picker</button>
+      <button data-dstep="pit">Pit</button>
+    </div>
+
+    <div id="dstep-matches" class="step active">
+      <div id="matchList"></div>
+    </div>
+
+    <div id="dstep-averages" class="step">
+      <div class="sort-row" id="avgSort">
+        <button data-sort="est" class="active">Est. Pts</button>
+        <button data-sort="tips">Tips</button>
+        <button data-sort="leave">Leave %</button>
+        <button data-sort="park">Park %</button>
+        <button data-sort="matches">Matches</button>
+      </div>
+      <div class="card" style="padding:0; overflow-x:auto;">
+        <table id="avgTable"></table>
+      </div>
+    </div>
+
+    <div id="dstep-byteam" class="step">
+      <div class="field">
+        <label>Select Team</label>
+        <select id="teamSelect"></select>
+      </div>
+      <div id="teamDetail"></div>
+    </div>
+
+    <div id="dstep-alliance" class="step">
+      <div class="field">
+        <label>Select Match</label>
+        <select id="allianceMatchSelect"></select>
+      </div>
+      <div id="allianceDetail"></div>
+    </div>
+
+    <div id="dstep-picker" class="step">
+      <div class="card">
+        <div class="card-title">Pick List (max 3)</div>
+        <div id="pickListBox"><div class="empty-state">No teams picked yet. Add teams from the pool below.</div></div>
+        <div class="rp-flags" id="pickRpFlags"></div>
+      </div>
+      <div class="sort-row" id="pickerSort">
+        <button data-sort="est" class="active">Est. Pts</button>
+        <button data-sort="tips">Tips</button>
+        <button data-sort="leave">Leave %</button>
+        <button data-sort="park">Park %</button>
+      </div>
+      <div class="card">
+        <div class="card-title">Team Pool</div>
+        <div id="pickerPool"></div>
+      </div>
+    </div>
+
+    <div id="dstep-pit" class="step">
+      <div id="pitList"></div>
+    </div>
+  </section>
+
+  <!-- ══════════ EXPORT PAGE ══════════ -->
+  <section id="page-export" class="page">
+    <div class="card">
+      <div class="card-title">Export Data</div>
+      <button class="btn btn-secondary" id="exportMatchCsv">Download Match CSV</button>
+      <div class="btn-row"><button class="btn btn-secondary" id="exportPitCsv">Download Pit CSV</button></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Image Export</div>
+      <button class="btn btn-secondary" id="exportImagesZip">⬇ Download Images ZIP</button>
+      <div class="hint">Bundles every auto-path drawing and pit photo into one ZIP (auto_paths/ and pit_photos/ folders).</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Backup &amp; Restore</div>
+      <button class="btn btn-secondary" id="exportJson">Download Full Backup (JSON)</button>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="importJsonBtn">Restore From Backup</button>
+      </div>
+      <input type="file" id="importJsonInput" accept="application/json" style="display:none" />
+      <div class="hint">Restoring merges with existing data — duplicate entries are not detected, so clear data first if you want a clean import.</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Danger Zone</div>
+      <button class="btn btn-danger" id="clearAllBtn">Clear All Scouting Data</button>
+    </div>
+  </section>
+
+</main>
+
+<nav>
+  <button data-page="scout" class="active"><span class="icon">📋</span>Scout</button>
+  <button data-page="pit"><span class="icon">🔧</span>Pit</button>
+  <button data-page="data"><span class="icon">📊</span>Data</button>
+  <button data-page="export"><span class="icon">⬇️</span>Export</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const LS_MATCHES = 'biobuzz2026';
+const LS_PIT = 'biobuzz2026_pit';
+
+function load(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; } }
+function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+let matches = load(LS_MATCHES);
+let pits = load(LS_PIT);
+
+/* ── DRAFT STATE ── */
+const blankDraft = () => ({
+  matchNumber: '', teamNumber: '', alliance: '', scouter: '',
+  leave: false, autoPark: false, autoPollenHive: 0, autoHiveTips: 0,
+  teleopPollenHive: 0, teleopNectarHive: 0, teleopHiveTips: 0,
+  pollenFlower: 0, nectarFlower: 0, pollenGarden: 0, nectarGarden: 0, teleopPark: false,
+  defense: false, brokeDown: false, fouls: 0, rating: 0, notes: '', autoPath: null
+});
+let draft = blankDraft();
+
+const blankPit = () => ({
+  teamNumber: '', teamName: '', drivetrain: '', lang: '',
+  hasAuto: false, canNectar: false, canFlower: false, notes: '', photos: []
+});
+let pitDraft = blankPit();
+
+/* ── ESTIMATED POINT CONTRIBUTION ──
+   Approximation of this robot's scoring contribution, per Table 10-2.
+   Tips worth 20 ea.; Flower-scored elements 2 ea.; Garden 1 ea.; Leave 3; Park 5 ea. */
+function estPoints(d) {
+  return (d.leave ? 3 : 0)
+    + (d.autoPark ? 5 : 0)
+    + (d.teleopPark ? 5 : 0)
+    + (Number(d.autoHiveTips)||0) * 20
+    + (Number(d.teleopHiveTips)||0) * 20
+    + ((Number(d.pollenFlower)||0) + (Number(d.nectarFlower)||0)) * 2
+    + ((Number(d.pollenGarden)||0) + (Number(d.nectarGarden)||0)) * 1;
+}
+
+/* ══════════ NAV ══════════ */
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-' + btn.dataset.page).classList.add('active');
+    if (btn.dataset.page === 'data') renderData();
+  });
+});
+
+document.querySelectorAll('#page-scout .step-nav button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#page-scout .step-nav button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#page-scout .step').forEach(s => s.classList.remove('active'));
+    document.getElementById('step-' + btn.dataset.step).classList.add('active');
+  });
+});
+
+document.querySelectorAll('#page-data .step-nav button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#page-data .step-nav button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#page-data .step').forEach(s => s.classList.remove('active'));
+    document.getElementById('dstep-' + btn.dataset.dstep).classList.add('active');
+    renderData();
+  });
+});
+
+/* ══════════ SCOUT FORM WIRING ══════════ */
+document.getElementById('f-matchNumber').addEventListener('input', e => draft.matchNumber = e.target.value);
+document.getElementById('f-teamNumber').addEventListener('input', e => draft.teamNumber = e.target.value);
+document.getElementById('f-scouter').addEventListener('input', e => draft.scouter = e.target.value);
+
+document.querySelectorAll('.alliance-row button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    draft.alliance = btn.dataset.alliance;
+    document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+});
+
+document.querySelectorAll('[data-toggle]').forEach(el => {
+  el.addEventListener('click', () => {
+    const key = el.dataset.toggle;
+    draft[key] = !draft[key];
+    el.classList.toggle('on', draft[key]);
+  });
+});
+
+document.querySelectorAll('[data-stepper]').forEach(el => {
+  const key = el.dataset.stepper;
+  el.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const d = Number(btn.dataset.d);
+      draft[key] = Math.max(0, (Number(draft[key])||0) + d);
+      el.querySelector('.val').textContent = draft[key];
+    });
+  });
+});
+
+document.querySelectorAll('#starRating button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    draft.rating = Number(btn.dataset.star);
+    document.querySelectorAll('#starRating button').forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.star) <= draft.rating);
+    });
+  });
+});
+
+document.getElementById('f-notes').addEventListener('input', e => draft.notes = e.target.value);
+
+function resetScoutForm() {
+  draft = blankDraft();
+  document.getElementById('f-matchNumber').value = '';
+  document.getElementById('f-teamNumber').value = '';
+  document.getElementById('f-scouter').value = '';
+  document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('[data-toggle]').forEach(el => el.classList.remove('on'));
+  document.querySelectorAll('[data-stepper]').forEach(el => el.querySelector('.val').textContent = '0');
+  document.querySelectorAll('#starRating button').forEach(b => b.classList.remove('on'));
+  document.getElementById('f-notes').value = '';
+  clearAutoPath();
+  document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+}
+
+document.getElementById('saveMatchBtn').addEventListener('click', () => {
+  if (!draft.matchNumber || !draft.teamNumber || !draft.alliance) {
+    showToast('Match #, Team #, and Alliance are required', true);
+    document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+    return;
+  }
+  const cv = document.getElementById('auto-path-canvas');
+  draft.autoPath = cv ? cv.toDataURL('image/jpeg', 0.6) : null;
+  const entry = { ...draft, id: Date.now(), ts: new Date().toISOString() };
+  entry.estPoints = estPoints(entry);
+  matches.push(entry);
+  save(LS_MATCHES, matches);
+  showToast('Match entry saved ✓');
+  resetScoutForm();
+});
+
+/* ══════════ PIT FORM WIRING ══════════ */
+document.getElementById('p-teamNumber').addEventListener('input', e => pitDraft.teamNumber = e.target.value);
+document.getElementById('p-teamName').addEventListener('input', e => pitDraft.teamName = e.target.value);
+document.getElementById('p-drivetrain').addEventListener('change', e => pitDraft.drivetrain = e.target.value);
+document.getElementById('p-lang').addEventListener('change', e => pitDraft.lang = e.target.value);
+document.getElementById('p-notes').addEventListener('input', e => pitDraft.notes = e.target.value);
+
+document.querySelectorAll('[data-ptoggle]').forEach(el => {
+  el.addEventListener('click', () => {
+    const key = el.dataset.ptoggle;
+    pitDraft[key] = !pitDraft[key];
+    el.classList.toggle('on', pitDraft[key]);
+  });
+});
+
+function renderPitPhotoGrid() {
+  const grid = document.getElementById('pitPhotoGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'photo-slot';
+    if (pitDraft.photos[i]) {
+      slot.innerHTML = `<img src="${pitDraft.photos[i]}"><div class="rm" data-rm="${i}">✕</div>`;
+    } else {
+      slot.textContent = '+';
+      slot.addEventListener('click', () => document.getElementById('pitPhotoInput').click());
+    }
+    grid.appendChild(slot);
+  }
+  grid.querySelectorAll('.rm').forEach(rm => {
+    rm.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pitDraft.photos.splice(Number(rm.dataset.rm), 1);
+      renderPitPhotoGrid();
+    });
+  });
+}
+renderPitPhotoGrid();
+
+document.getElementById('pitPhotoInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file || pitDraft.photos.length >= 4) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 900;
+      const scale = Math.min(1, maxW / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      pitDraft.photos.push(canvas.toDataURL('image/jpeg', 0.7));
+      renderPitPhotoGrid();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+});
+
+function resetPitForm() {
+  pitDraft = blankPit();
+  document.getElementById('p-teamNumber').value = '';
+  document.getElementById('p-teamName').value = '';
+  document.getElementById('p-drivetrain').value = '';
+  document.getElementById('p-lang').value = '';
+  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.remove('on'));
+  document.getElementById('p-notes').value = '';
+  renderPitPhotoGrid();
+}
+
+document.getElementById('savePitBtn').addEventListener('click', () => {
+  if (!pitDraft.teamNumber) {
+    showToast('Team # is required', true);
+    return;
+  }
+  const entry = { ...pitDraft, id: Date.now(), ts: new Date().toISOString() };
+  pits.push(entry);
+  save(LS_PIT, pits);
+  showToast('Pit entry saved ✓');
+  resetPitForm();
+});
+
+/* ══════════ DATA RENDERING ══════════ */
+function renderData() {
+  renderMatchList();
+  renderAverages();
+  renderTeamSelect();
+  renderPitList();
+  renderAllianceMatchSelect();
+  renderPicker();
+}
+
+function deleteMatch(id) {
+  if (!confirm('Delete this match entry?')) return;
+  matches = matches.filter(m => m.id !== id);
+  save(LS_MATCHES, matches);
+  renderData();
+}
+
+function deletePit(id) {
+  if (!confirm('Delete this pit entry?')) return;
+  pits = pits.filter(p => p.id !== id);
+  save(LS_PIT, pits);
+  renderData();
+}
+
+function renderMatchList() {
+  const el = document.getElementById('matchList');
+  if (!matches.length) { el.innerHTML = '<div class="empty-state">No match entries yet. Scout a match to see it here.</div>'; return; }
+  const sorted = [...matches].sort((a,b) => Number(b.matchNumber) - Number(a.matchNumber));
+  el.innerHTML = sorted.map(m => `
+    <div class="entry">
+      <div class="entry-top">
+        <span class="team ${m.alliance}">#${m.teamNumber}</span>
+        <span class="entry-meta">Match ${m.matchNumber} · ${m.alliance.toUpperCase()}</span>
+      </div>
+      <div class="entry-meta">${m.scouter ? 'Scouted by ' + m.scouter : ''} ${m.rating ? '· ' + '★'.repeat(m.rating) : ''}</div>
+      <div class="entry-stats">
+        <span>Leave: <b>${m.leave ? 'Y':'N'}</b></span>
+        <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
+        <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
+        <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
+        <span>Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b></span>
+        <span>Est: <b>${m.estPoints}</b> pts</span>
+      </div>
+      ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${m.notes}"</div>` : ''}
+      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delmatch="${m.id}">Delete</button></div>
+    </div>
+  `).join('');
+  el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(Number(b.dataset.delmatch))));
+}
+
+function teamAverages() {
+  const byTeam = {};
+  matches.forEach(m => {
+    const t = m.teamNumber;
+    if (!byTeam[t]) byTeam[t] = [];
+    byTeam[t].push(m);
+  });
+  return Object.entries(byTeam).map(([team, entries]) => {
+    const n = entries.length;
+    const sum = (f) => entries.reduce((a,m) => a + (Number(f(m))||0), 0);
+    return {
+      team,
+      matches: n,
+      avgEst: sum(m => m.estPoints) / n,
+      avgTips: sum(m => (Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)) / n,
+      leavePct: sum(m => m.leave ? 1 : 0) / n * 100,
+      parkPct: sum(m => (m.autoPark?1:0)+(m.teleopPark?1:0)) / (n*2) * 100,
+      avgFlower: sum(m => (Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)) / n,
+      avgGarden: sum(m => (Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)) / n,
+      defensePct: sum(m => m.defense ? 1 : 0) / n * 100,
+      brokeDownPct: sum(m => m.brokeDown ? 1 : 0) / n * 100,
+    };
+  });
+}
+
+let avgSortKey = 'est';
+document.querySelectorAll('#avgSort button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    avgSortKey = btn.dataset.sort;
+    document.querySelectorAll('#avgSort button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderAverages();
+  });
+});
+
+function renderAverages() {
+  const table = document.getElementById('avgTable');
+  let rows = teamAverages();
+  const sortMap = { est: 'avgEst', tips: 'avgTips', leave: 'leavePct', park: 'parkPct', matches: 'matches' };
+  const key = sortMap[avgSortKey];
+  rows.sort((a,b) => b[key] - a[key]);
+  if (!rows.length) { table.innerHTML = '<tr><td class="empty-state" style="border:none;">No data yet.</td></tr>'; return; }
+  table.innerHTML = `
+    <tr><th>Team</th><th class="num">Matches</th><th class="num">Est Pts</th><th class="num">Tips</th><th class="num">Leave%</th><th class="num">Park%</th></tr>
+    ${rows.map(r => `
+      <tr>
+        <td><b>#${r.team}</b></td>
+        <td class="num">${r.matches}</td>
+        <td class="num">${r.avgEst.toFixed(1)}</td>
+        <td class="num">${r.avgTips.toFixed(1)}</td>
+        <td class="num">${r.leavePct.toFixed(0)}%</td>
+        <td class="num">${r.parkPct.toFixed(0)}%</td>
+      </tr>
+    `).join('')}
+  `;
+}
+
+function renderTeamSelect() {
+  const sel = document.getElementById('teamSelect');
+  const teams = [...new Set(matches.map(m => m.teamNumber))].sort((a,b) => Number(a)-Number(b));
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(t => `<option value="${t}">#${t}</option>`).join('');
+  if (teams.includes(current)) sel.value = current;
+  sel.onchange = renderTeamDetail;
+  renderTeamDetail();
+}
+
+function renderTeamDetail() {
+  const sel = document.getElementById('teamSelect');
+  const team = sel.value;
+  const el = document.getElementById('teamDetail');
+  if (!team) { el.innerHTML = ''; return; }
+  const entries = matches.filter(m => m.teamNumber === team).sort((a,b) => Number(a.matchNumber)-Number(b.matchNumber));
+  const avg = teamAverages().find(r => r.team === team);
+  const pitEntry = pits.filter(p => p.teamNumber === team).slice(-1)[0];
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-title">Team #${team} Summary</div>
+      <div class="entry-stats" style="font-size:13px;">
+        <span>Matches: <b>${avg.matches}</b></span>
+        <span>Avg Est Pts: <b>${avg.avgEst.toFixed(1)}</b></span>
+        <span>Avg Tips: <b>${avg.avgTips.toFixed(1)}</b></span>
+        <span>Leave: <b>${avg.leavePct.toFixed(0)}%</b></span>
+        <span>Park: <b>${avg.parkPct.toFixed(0)}%</b></span>
+        <span>Avg Flower: <b>${avg.avgFlower.toFixed(1)}</b></span>
+        <span>Avg Garden: <b>${avg.avgGarden.toFixed(1)}</b></span>
+        <span>Defense: <b>${avg.defensePct.toFixed(0)}%</b></span>
+        <span>Broke Down: <b>${avg.brokeDownPct.toFixed(0)}%</b></span>
+      </div>
+    </div>
+    ${pitEntry ? `
+    <div class="card">
+      <div class="card-title">Pit Info</div>
+      <div class="entry-meta">${pitEntry.teamName || ''}</div>
+      <div class="entry-stats" style="font-size:13px;">
+        <span>Drivetrain: <b>${pitEntry.drivetrain || '—'}</b></span>
+        <span>Language: <b>${pitEntry.lang || '—'}</b></span>
+        <span>Auto: <b>${pitEntry.hasAuto ? 'Y':'N'}</b></span>
+        <span>Nectar: <b>${pitEntry.canNectar ? 'Y':'N'}</b></span>
+        <span>Flower: <b>${pitEntry.canFlower ? 'Y':'N'}</b></span>
+      </div>
+      ${pitEntry.notes ? `<div class="entry-meta" style="margin-top:6px;">"${pitEntry.notes}"</div>` : ''}
+      ${pitEntry.photos.length ? `<div class="photo-grid">${pitEntry.photos.map(p => `<div class="photo-slot"><img src="${p}"></div>`).join('')}</div>` : ''}
+    </div>` : ''}
+    <h2 class="section-title">Match History</h2>
+    ${entries.map(m => `
+      <div class="entry">
+        <div class="entry-top"><span class="team ${m.alliance}">Match ${m.matchNumber}</span><span class="entry-meta">${m.alliance.toUpperCase()}</span></div>
+        <div class="entry-stats">
+          <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
+          <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
+          <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
+          <span>Est: <b>${m.estPoints}</b></span>
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function renderPitList() {
+  const el = document.getElementById('pitList');
+  if (!pits.length) { el.innerHTML = '<div class="empty-state">No pit entries yet.</div>'; return; }
+  const sorted = [...pits].sort((a,b) => Number(a.teamNumber)-Number(b.teamNumber));
+  el.innerHTML = sorted.map(p => `
+    <div class="entry">
+      <div class="entry-top"><span class="team">#${p.teamNumber}</span><span class="entry-meta">${p.teamName||''}</span></div>
+      <div class="entry-stats">
+        <span>Drivetrain: <b>${p.drivetrain||'—'}</b></span>
+        <span>Lang: <b>${p.lang||'—'}</b></span>
+        <span>Auto: <b>${p.hasAuto?'Y':'N'}</b></span>
+      </div>
+      ${p.notes ? `<div class="entry-meta" style="margin-top:6px;">"${p.notes}"</div>` : ''}
+      ${p.photos.length ? `<div class="photo-grid">${p.photos.map(ph => `<div class="photo-slot"><img src="${ph}"></div>`).join('')}</div>` : ''}
+      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delpit="${p.id}">Delete</button></div>
+    </div>
+  `).join('');
+  el.querySelectorAll('[data-delpit]').forEach(b => b.addEventListener('click', () => deletePit(Number(b.dataset.delpit))));
+}
+
+/* ══════════ EXPORT ══════════ */
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+function toCsv(rows, headers) {
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  return [headers.join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
+}
+
+document.getElementById('exportMatchCsv').addEventListener('click', () => {
+  if (!matches.length) return showToast('No match data to export', true);
+  const headers = ['matchNumber','teamNumber','alliance','scouter','leave','autoPark','autoPollenHive','autoHiveTips',
+    'teleopPollenHive','teleopNectarHive','teleopHiveTips','pollenFlower','nectarFlower','pollenGarden','nectarGarden',
+    'teleopPark','defense','brokeDown','fouls','rating','estPoints','notes','ts'];
+  downloadFile(`biobuzz2026_matches_${Date.now()}.csv`, toCsv(matches, headers), 'text/csv');
+  showToast('Match CSV downloaded');
+});
+
+document.getElementById('exportPitCsv').addEventListener('click', () => {
+  if (!pits.length) return showToast('No pit data to export', true);
+  const headers = ['teamNumber','teamName','drivetrain','lang','hasAuto','canNectar','canFlower','notes','ts'];
+  downloadFile(`biobuzz2026_pit_${Date.now()}.csv`, toCsv(pits, headers), 'text/csv');
+  showToast('Pit CSV downloaded');
+});
+
+document.getElementById('exportJson').addEventListener('click', () => {
+  downloadFile(`biobuzz2026_backup_${Date.now()}.json`, JSON.stringify({ matches, pits }, null, 2), 'application/json');
+  showToast('Backup downloaded');
+});
+
+document.getElementById('importJsonBtn').addEventListener('click', () => document.getElementById('importJsonInput').click());
+document.getElementById('importJsonInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (Array.isArray(data.matches)) matches = matches.concat(data.matches);
+      if (Array.isArray(data.pits)) pits = pits.concat(data.pits);
+      save(LS_MATCHES, matches);
+      save(LS_PIT, pits);
+      showToast('Backup restored ✓');
+      renderData();
+    } catch(err) {
+      showToast('Invalid backup file', true);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+document.getElementById('clearAllBtn').addEventListener('click', () => {
+  if (!confirm('This will permanently delete ALL match and pit scouting data on this device. Continue?')) return;
+  if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
+  matches = []; pits = [];
+  save(LS_MATCHES, matches);
+  save(LS_PIT, pits);
+  showToast('All data cleared');
+  renderData();
+});
+
+/* ══════════ AUTO PATH CANVAS ══════════ */
+// Canvas = field area (FIELD_PX square) plus a margin on the left/bottom for
+// the outside row/column coordinate labels. FIELD_OX/OY offset the field's
+// own (0,0) inside that canvas; fx()/fy() (defined below) apply the offset.
+const FIELD_PX = 700, FIELD_PAD = 22;
+const PATH_W = FIELD_PX + FIELD_PAD, PATH_H = FIELD_PX + FIELD_PAD, PATH_BG = '#464c63';
+const FIELD_OX = FIELD_PAD, FIELD_OY = 0;
+let _pCtx = null, _pDrawing = false, _pLX = 0, _pLY = 0, _pColor = '#ffffff', _pThick = 2, _pEraser = false, _pUndo = [];
+
+function initAutoPathCanvas() {
+  const cv = document.getElementById('auto-path-canvas');
+  if (!cv || _pCtx) return;
+  _pCtx = cv.getContext('2d');
+  drawPathField();
+  cv.addEventListener('mousedown', e => _pStart(e, cv));
+  cv.addEventListener('mousemove', e => _pMove(e, cv));
+  cv.addEventListener('mouseup', _pEnd);
+  cv.addEventListener('mouseleave', _pEnd);
+  cv.addEventListener('touchstart', e => { e.preventDefault(); _pStart(e.touches[0], cv); }, { passive: false });
+  cv.addEventListener('touchmove', e => { e.preventDefault(); _pMove(e.touches[0], cv); }, { passive: false });
+  cv.addEventListener('touchend', _pEnd, { passive: false });
+
+  document.querySelectorAll('#pathSwatches .color-swatch').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _pColor = btn.dataset.color; _pEraser = false;
+      document.querySelectorAll('#pathSwatches .color-swatch').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('path-eraser-btn').classList.remove('active');
+    });
+  });
+  document.getElementById('path-eraser-btn').addEventListener('click', (e) => {
+    _pEraser = true;
+    document.querySelectorAll('#pathSwatches .color-swatch').forEach(b => b.classList.remove('active'));
+    e.currentTarget.classList.add('active');
+  });
+  document.querySelectorAll('[data-thick]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _pThick = Number(btn.dataset.thick);
+      document.querySelectorAll('[data-thick]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+  document.getElementById('path-undo-btn').addEventListener('click', undoAutoPath);
+  document.getElementById('path-clear-btn').addEventListener('click', clearAutoPath);
+}
+
+function _pXY(e, cv) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * PATH_W / r.width, (e.clientY - r.top) * PATH_H / r.height];
+}
+function _pStart(e, cv) {
+  if (!_pCtx) return;
+  _pDrawing = true;
+  [_pLX, _pLY] = _pXY(e, cv);
+  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  if (_pUndo.length > 30) _pUndo.shift();
+}
+function _pMove(e, cv) {
+  if (!_pDrawing || !_pCtx) return;
+  const [x, y] = _pXY(e, cv);
+  _pCtx.beginPath();
+  _pCtx.moveTo(_pLX, _pLY);
+  _pCtx.lineTo(x, y);
+  _pCtx.strokeStyle = _pEraser ? PATH_BG : _pColor;
+  _pCtx.lineWidth = _pEraser ? 24 : _pThick;
+  _pCtx.lineCap = _pCtx.lineJoin = 'round';
+  _pCtx.stroke();
+  [_pLX, _pLY] = [x, y];
+}
+function _pEnd() { _pDrawing = false; }
+
+function undoAutoPath() {
+  if (!_pCtx || !_pUndo.length) return;
+  _pCtx.putImageData(_pUndo.pop(), 0, 0);
+}
+function clearAutoPath() {
+  if (!_pCtx) return;
+  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  if (_pUndo.length > 30) _pUndo.shift();
+  drawPathField();
+}
+
+// ── FIELD CONFIG ──
+// All positions in inches. Origin = TOP-LEFT inside corner of the perimeter,
+// x right, y down. Audience = bottom edge. Red wall = left (x=0), blue = right (x=144).
+// Per BIOBUZZ Competition Manual TU03 Section 9.
+const FIELD_IN = 144;
+const FIELD_CONFIG = {
+  loadingZones: [
+    { id: 'LZ-R', x: 0,   y: 24,  w: 11, h: 24, color: 'rgba(198,40,40,.35)' },
+    { id: 'LZ-B', x: 133, y: 96,  w: 11, h: 24, color: 'rgba(21,101,192,.35)' },
+  ],
+  gardens: [
+    { id: 'GARDEN-R', x: 0,   y: 142, w: 24, h: 2, color: 'rgba(198,40,40,.35)' },
+    { id: 'GARDEN-B', x: 120, y: 0,   w: 24, h: 2, color: 'rgba(21,101,192,.35)' },
+  ],
+  flowers: [
+    { id: 'FL-TOP',    cx: 48,  cy: 3,   d: 6 },
+    { id: 'FL-RIGHT',  cx: 141, cy: 48,  d: 6 },
+    { id: 'FL-LEFT',   cx: 3,   cy: 96,  d: 6 },
+    { id: 'FL-BOTTOM', cx: 96,  cy: 141, d: 6 },
+  ],
+  // Frame footprint ~49.5w x ~39d, centered on (72,72). Each HIVE = 2 stacked
+  // CELLS; approximate (manual's figure is a top-down view of a tilted HIVE).
+  hive: {
+    red:  { x: 48, w: 22, cells: [{ y: 50, h: 18 }, { y: 78, h: 18 }] },
+    blue: { x: 74, w: 22, cells: [{ y: 55, h: 18 }, { y: 83, h: 17 }] },
+  },
+  center: 72,
+};
+
+// 180°-rotation self-check: LZs, Gardens and Flowers must each map onto their
+// counterpart through (x,y) -> (144-x, 144-y). Runs once; logs to console only.
+function assertFieldSymmetry() {
+  const rot = (x, y) => [FIELD_IN - x, FIELD_IN - y];
+  const approxRect = (a, b) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.w - b.w) < 0.01 && Math.abs(a.h - b.h) < 0.01;
+  let ok = true;
+
+  const [lzX, lzY] = rot(FIELD_CONFIG.loadingZones[0].x + FIELD_CONFIG.loadingZones[0].w, FIELD_CONFIG.loadingZones[0].y + FIELD_CONFIG.loadingZones[0].h);
+  const lzRotated = { x: lzX, y: lzY, w: FIELD_CONFIG.loadingZones[0].w, h: FIELD_CONFIG.loadingZones[0].h };
+  if (!approxRect(lzRotated, FIELD_CONFIG.loadingZones[1])) { ok = false; console.warn('FIELD_CONFIG symmetry FAIL: loadingZones', lzRotated, FIELD_CONFIG.loadingZones[1]); }
+
+  const [gX, gY] = rot(FIELD_CONFIG.gardens[0].x + FIELD_CONFIG.gardens[0].w, FIELD_CONFIG.gardens[0].y + FIELD_CONFIG.gardens[0].h);
+  const gRotated = { x: gX, y: gY, w: FIELD_CONFIG.gardens[0].w, h: FIELD_CONFIG.gardens[0].h };
+  if (!approxRect(gRotated, FIELD_CONFIG.gardens[1])) { ok = false; console.warn('FIELD_CONFIG symmetry FAIL: gardens', gRotated, FIELD_CONFIG.gardens[1]); }
+
+  const flowerPairs = [[0, 3], [1, 2]]; // top<->bottom, right<->left
+  flowerPairs.forEach(([a, b]) => {
+    const fa = FIELD_CONFIG.flowers[a], fb = FIELD_CONFIG.flowers[b];
+    const [fx, fy] = rot(fa.cx, fa.cy);
+    if (Math.abs(fx - fb.cx) > 0.01 || Math.abs(fy - fb.cy) > 0.01) { ok = false; console.warn('FIELD_CONFIG symmetry FAIL: flowers', fa.id, fb.id); }
+  });
+
+  console.log(ok ? 'FIELD_CONFIG symmetry check: PASS' : 'FIELD_CONFIG symmetry check: FAIL (see warnings above)');
+  return ok;
+}
+
+// Field is 144 x 144 in. mapped to FIELD_PX px — IN = px per inch.
+// fx()/fy() place a field inch-coordinate into full canvas space, offset by
+// the label margin (FIELD_OX/FIELD_OY). Use fx/fy for ALL field-element
+// drawing; px() (scale only, no offset) is for widths/heights/radii.
+const IN = FIELD_PX / FIELD_IN;
+
+function drawPathField() {
+  if (!_pCtx) return;
+  const c = _pCtx, W = PATH_W, H = PATH_H;
+  const px = (v) => v * IN;
+  const fx = (v) => FIELD_OX + v * IN;
+  const fy = (v) => FIELD_OY + v * IN;
+
+  c.fillStyle = PATH_BG; c.fillRect(0, 0, W, H);
+
+  // 6x6 tile grid (24in tiles, seams at 24/48/72/96/120)
+  c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    const vx = fx(i * 24), vy = fy(i * 24);
+    c.beginPath(); c.moveTo(vx, fy(0)); c.lineTo(vx, fy(144)); c.stroke();
+    c.beginPath(); c.moveTo(fx(0), vy); c.lineTo(fx(144), vy); c.stroke();
+  }
+
+  // Alliance walls: red = left (x=0), blue = right (x=144); audience = bottom
+  c.fillStyle = '#c62828'; c.fillRect(fx(0), fy(0), 6, px(144));
+  c.fillStyle = '#1565c0'; c.fillRect(fx(144) - 6, fy(0), 6, px(144));
+  c.fillStyle = '#5a5f73'; c.fillRect(fx(0), fy(0), px(144), 4); c.fillRect(fx(0), fy(144) - 4, px(144), 4);
+
+  // Center line (x=72) — robots must start entirely on their own half
+  c.strokeStyle = 'rgba(255,255,255,.25)'; c.lineWidth = 1.5;
+  c.setLineDash([6, 5]);
+  c.beginPath(); c.moveTo(fx(FIELD_CONFIG.center), fy(0)); c.lineTo(fx(FIELD_CONFIG.center), fy(144)); c.stroke();
+  c.setLineDash([]);
+
+  // ── Hive frame footprint outline — reference only, drawn behind the cells
+  // and behind the scouts' ink (ink is painted over this static field art).
+  const fr = { x1: 47, y1: 52.5, x2: 97, y2: 91.5 };
+  c.strokeStyle = 'rgba(200,205,215,.5)'; c.lineWidth = 1.25;
+  c.strokeRect(fx(fr.x1), fy(fr.y1), px(fr.x2 - fr.x1), px(fr.y2 - fr.y1));
+  c.fillStyle = 'rgba(200,205,215,.5)';
+  const legSize = px(2);
+  [[fr.x1, fr.y1], [fr.x2, fr.y1], [fr.x1, fr.y2], [fr.x2, fr.y2]].forEach(([ix, iy]) => {
+    c.fillRect(fx(ix) - legSize / 2, fy(iy) - legSize / 2, legSize, legSize);
+  });
+
+  // LOADING ZONEs — label stays centered inside the (rotated-text) rect
+  function zoneRect(z) {
+    const x = fx(z.x), y = fy(z.y), w = px(z.w), h = px(z.h);
+    c.fillStyle = z.color; c.fillRect(x, y, w, h);
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '9px sans-serif'; c.textAlign = 'center';
+    c.save();
+    c.translate(x + w / 2, y + h / 2);
+    if (h > w) c.rotate(-Math.PI / 2); // rotate label upright on side-wall zones
+    c.fillText(z.id, 0, 3);
+    c.restore();
+  }
+  FIELD_CONFIG.loadingZones.forEach(zoneRect);
+
+  // GARDENs — thin strips; label sits just outside the strip (inside the
+  // field) so it never collides with the 2in-tall fill.
+  FIELD_CONFIG.gardens.forEach(g => {
+    const x = fx(g.x), y = fy(g.y), w = px(g.w), h = px(g.h);
+    c.fillStyle = g.color; c.fillRect(x, y, w, h);
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '9px sans-serif'; c.textAlign = 'center';
+    const labelY = g.y < FIELD_CONFIG.center ? (y + h + 10) : (y - 6); // below if on top wall, above if on bottom wall
+    c.fillText(g.id, x + w / 2, labelY);
+  });
+
+  // FLOWERs: ~6in-diameter circle, edge touching the wall, at a tile seam
+  FIELD_CONFIG.flowers.forEach(f => {
+    const x = fx(f.cx), y = fy(f.cy), r = px(f.d) / 2;
+    c.fillStyle = 'rgba(240,192,64,.9)';
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#16181f'; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = '#16181f'; c.font = '8px sans-serif'; c.textAlign = 'center';
+    c.fillText('FL', x, y + 3);
+  });
+
+  // HIVE: two HIVES (red + blue), each drawn as 2 stacked CELLS — on top of the frame outline
+  function drawHive(hive, fill) {
+    const x = fx(hive.x), w = px(hive.w);
+    c.fillStyle = fill;
+    hive.cells.forEach(cell => { c.fillRect(x, fy(cell.y), w, px(cell.h)); });
+    c.strokeStyle = '#16181f'; c.lineWidth = 1;
+    hive.cells.forEach(cell => { c.strokeRect(x, fy(cell.y), w, px(cell.h)); });
+  }
+  drawHive(FIELD_CONFIG.hive.red, '#7a2a2a');
+  drawHive(FIELD_CONFIG.hive.blue, '#2a4d7a');
+
+  // HIVE label — centered at x=72in, below the lowest HIVE cell, on a dark pill
+  {
+    const lx = fx(FIELD_CONFIG.center), ly = fy(104);
+    c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const textW = c.measureText('HIVE').width;
+    const padX = 6, padY = 3, pillW = textW + padX * 2, pillH = 13 + padY * 2;
+    c.fillStyle = 'rgba(10,11,15,.75)';
+    if (c.roundRect) { c.beginPath(); c.roundRect(lx - pillW / 2, ly - pillH / 2, pillW, pillH, 5); c.fill(); }
+    else { c.fillRect(lx - pillW / 2, ly - pillH / 2, pillW, pillH); }
+    c.fillStyle = '#e8eaf0';
+    c.fillText('HIVE', lx, ly + 1);
+    c.textBaseline = 'alphabetic';
+  }
+
+  // TILE coordinate labels, OUTSIDE the perimeter — columns A-F centered under
+  // each column below the bottom wall, rows 1-6 centered beside each row left
+  // of the red wall (row 1 = audience side), per Fig 9-5.
+  c.fillStyle = 'rgba(255,255,255,.5)'; c.font = '9px sans-serif';
+  const cols = ['A', 'B', 'C', 'D', 'E', 'F'];
+  c.textAlign = 'center';
+  cols.forEach((label, i) => { c.fillText(label, fx(i * 24 + 12), fy(144) + FIELD_PAD / 2 + 3); });
+  for (let row = 1; row <= 6; row++) {
+    const yIn = FIELD_IN - (row - 0.5) * 24; // row 1 at bottom/audience
+    c.fillText(String(row), FIELD_OX / 2, fy(yIn) + 3);
+  }
+}
+
+/* ══════════ ALLIANCE VIEW ══════════ */
+function allianceTotals(arr) {
+  const sum = (f) => arr.reduce((s, m) => s + (Number(f(m)) || 0), 0);
+  return {
+    tips: sum(m => (Number(m.autoHiveTips)||0) + (Number(m.teleopHiveTips)||0)),
+    pollenHive: sum(m => (Number(m.autoPollenHive)||0) + (Number(m.teleopPollenHive)||0)),
+    nectarHive: sum(m => Number(m.teleopNectarHive)||0),
+    flower: sum(m => (Number(m.pollenFlower)||0) + (Number(m.nectarFlower)||0)),
+    garden: sum(m => (Number(m.pollenGarden)||0) + (Number(m.nectarGarden)||0)),
+    est: sum(m => m.estPoints),
+  };
+}
+
+function renderAllianceMatchSelect() {
+  const sel = document.getElementById('allianceMatchSelect');
+  const nums = [...new Set(matches.map(m => m.matchNumber))].sort((a,b) => Number(a)-Number(b));
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Select a match...</option>' + nums.map(n => `<option value="${n}">Match ${n}</option>`).join('');
+  if (nums.includes(current)) sel.value = current;
+  sel.onchange = renderAllianceDetail;
+  renderAllianceDetail();
+}
+
+function robotCard(m) {
+  return `
+    <div class="mini-entry">
+      <div class="mt">#${m.teamNumber}${m.rating ? ' · ' + '★'.repeat(m.rating) : ''}</div>
+      <div>Leave: <b>${m.leave?'Y':'N'}</b> · Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b> · Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></div>
+      <div>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b> · Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b> · Est: <b>${m.estPoints}</b></div>
+    </div>`;
+}
+
+function renderAllianceDetail() {
+  const sel = document.getElementById('allianceMatchSelect');
+  const matchNum = sel.value;
+  const el = document.getElementById('allianceDetail');
+  if (!matchNum) { el.innerHTML = ''; return; }
+  const entries = matches.filter(m => m.matchNumber === matchNum);
+  const red = entries.filter(m => m.alliance === 'red');
+  const blue = entries.filter(m => m.alliance === 'blue');
+  const redT = allianceTotals(red), blueT = allianceTotals(blue);
+  const lead = redT.est === blueT.est ? ['TIED','tie'] : (redT.est > blueT.est ? ['RED LEADS','red'] : ['BLUE LEADS','blue']);
+
+  if (!red.length && !blue.length) { el.innerHTML = '<div class="empty-state">No scouted entries for this match yet.</div>'; return; }
+
+  el.innerHTML = `
+    <div class="alliance-badge ${lead[1]}">${lead[0]} · RED ${redT.est} — ${blueT.est} BLUE</div>
+    <div class="alliance-cols">
+      <div class="alliance-col">
+        <div class="mini-entry" style="border-color:var(--red)">
+          <div class="mt">RED Totals</div>
+          <div>Tips: <b>${redT.tips}</b> · Flower: <b>${redT.flower}</b> · Garden: <b>${redT.garden}</b></div>
+          <div>Est. Combined: <b>${redT.est}</b> pts</div>
+        </div>
+        ${red.length ? red.map(robotCard).join('') : '<div class="empty-state" style="padding:14px">No red entries</div>'}
+      </div>
+      <div class="alliance-col">
+        <div class="mini-entry" style="border-color:var(--blue)">
+          <div class="mt">BLUE Totals</div>
+          <div>Tips: <b>${blueT.tips}</b> · Flower: <b>${blueT.flower}</b> · Garden: <b>${blueT.garden}</b></div>
+          <div>Est. Combined: <b>${blueT.est}</b> pts</div>
+        </div>
+        ${blue.length ? blue.map(robotCard).join('') : '<div class="empty-state" style="padding:14px">No blue entries</div>'}
+      </div>
+    </div>
+  `;
+}
+
+/* ══════════ ALLIANCE PICKER ══════════ */
+let pickList = [];
+let pickerSortKey = 'est';
+
+document.querySelectorAll('#pickerSort button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    pickerSortKey = btn.dataset.sort;
+    document.querySelectorAll('#pickerSort button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderPicker();
+  });
+});
+
+function addToPick(team) {
+  if (pickList.length >= 3 || pickList.includes(team)) return;
+  pickList.push(team);
+  renderPicker();
+}
+function removeFromPick(team) {
+  pickList = pickList.filter(t => t !== team);
+  renderPicker();
+}
+
+function renderPicker() {
+  const rows = teamAverages();
+  const sortMap = { est: 'avgEst', tips: 'avgTips', leave: 'leavePct', park: 'parkPct' };
+  const key = sortMap[pickerSortKey];
+  const sorted = [...rows].sort((a,b) => b[key] - a[key]);
+
+  const poolEl = document.getElementById('pickerPool');
+  if (!sorted.length) { poolEl.innerHTML = '<div class="empty-state">No scouted teams yet.</div>'; }
+  else {
+    poolEl.innerHTML = sorted.map(r => `
+      <div class="pick-row">
+        <span>#${r.team} <span style="color:var(--text-dim)">· Est ${r.avgEst.toFixed(1)} · Tips ${r.avgTips.toFixed(1)}</span></span>
+        <button class="pick-btn add" data-add="${r.team}" ${pickList.includes(r.team) || pickList.length >= 3 ? 'disabled style="opacity:.3"' : ''}>+</button>
+      </div>
+    `).join('');
+    poolEl.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addToPick(b.dataset.add)));
+  }
+
+  const listEl = document.getElementById('pickListBox');
+  if (!pickList.length) {
+    listEl.innerHTML = '<div class="empty-state">No teams picked yet. Add teams from the pool below.</div>';
+  } else {
+    const picked = pickList.map(t => rows.find(r => r.team === t)).filter(Boolean);
+    listEl.innerHTML = picked.map(r => `
+      <div class="pick-row">
+        <span>#${r.team} <span style="color:var(--text-dim)">· Est ${r.avgEst.toFixed(1)} · Tips ${r.avgTips.toFixed(1)}</span></span>
+        <button class="pick-btn rm" data-rm="${r.team}">−</button>
+      </div>
+    `).join('');
+    listEl.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => removeFromPick(b.dataset.rm)));
+
+    const projLeaveParkPts = picked.reduce((s,r) => s + (r.leavePct/100*3) + (r.parkPct/100*10), 0);
+    const projTips = picked.reduce((s,r) => s + r.avgTips, 0);
+    const flagsEl = document.getElementById('pickRpFlags');
+    flagsEl.innerHTML = `
+      <span class="rp-flag ${projLeaveParkPts >= 16 ? 'hit' : ''}">SWARM RP · ${projLeaveParkPts.toFixed(1)}/16</span>
+      <span class="rp-flag ${projTips >= 4 ? 'hit' : ''}">POLLINATOR 1 · ${projTips.toFixed(1)}/4 tips</span>
+      <span class="rp-flag ${projTips >= 7 ? 'hit' : ''}">POLLINATOR 2 · ${projTips.toFixed(1)}/7 tips</span>
+    `;
+  }
+  if (!pickList.length) document.getElementById('pickRpFlags').innerHTML = '';
+}
+
+/* ══════════ IMAGE ZIP EXPORT ══════════ */
+function dataUrlToBytes(dataUrl) {
+  const base64 = dataUrl.split(',')[1];
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function crc32(data) {
+  if (!crc32.table) {
+    crc32.table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let j = 0; j < 8; j++) c = (c & 1) ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      crc32.table[i] = c;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) crc = crc32.table[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function buildZip(files) {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralDir = [];
+  let offset = 0;
+
+  files.forEach(({ name, data }) => {
+    const nameBytes = enc.encode(name);
+    const crc = crc32(data);
+    const size = data.length;
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lhv = new DataView(lh.buffer);
+    lhv.setUint32(0, 0x04034b50, true);
+    lhv.setUint16(4, 20, true);
+    lhv.setUint16(6, 0, true);
+    lhv.setUint16(8, 0, true);
+    lhv.setUint16(10, 0, true);
+    lhv.setUint16(12, 0, true);
+    lhv.setUint32(14, crc, true);
+    lhv.setUint32(18, size, true);
+    lhv.setUint32(22, size, true);
+    lhv.setUint16(26, nameBytes.length, true);
+    lhv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, data);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cdv = new DataView(cd.buffer);
+    cdv.setUint32(0, 0x02014b50, true);
+    cdv.setUint16(4, 20, true);
+    cdv.setUint16(6, 20, true);
+    cdv.setUint16(8, 0, true);
+    cdv.setUint16(10, 0, true);
+    cdv.setUint16(12, 0, true);
+    cdv.setUint16(14, 0, true);
+    cdv.setUint32(16, crc, true);
+    cdv.setUint32(20, size, true);
+    cdv.setUint32(24, size, true);
+    cdv.setUint16(28, nameBytes.length, true);
+    cdv.setUint16(30, 0, true);
+    cdv.setUint16(32, 0, true);
+    cdv.setUint16(34, 0, true);
+    cdv.setUint16(36, 0, true);
+    cdv.setUint32(38, 0, true);
+    cdv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+    centralDir.push(cd);
+    offset += 30 + nameBytes.length + size;
+  });
+
+  const cdSize = centralDir.reduce((s,d) => s+d.length, 0);
+  const eocd = new Uint8Array(22);
+  const eocdv = new DataView(eocd.buffer);
+  eocdv.setUint32(0, 0x06054b50, true);
+  eocdv.setUint16(4, 0, true);
+  eocdv.setUint16(6, 0, true);
+  eocdv.setUint16(8, files.length, true);
+  eocdv.setUint16(10, files.length, true);
+  eocdv.setUint32(12, cdSize, true);
+  eocdv.setUint32(16, offset, true);
+  eocdv.setUint16(20, 0, true);
+
+  const allParts = [...localParts, ...centralDir, eocd];
+  const totalSize = allParts.reduce((s,p) => s+p.length, 0);
+  const result = new Uint8Array(totalSize);
+  let pos = 0;
+  allParts.forEach(p => { result.set(p, pos); pos += p.length; });
+  return result;
+}
+
+document.getElementById('exportImagesZip').addEventListener('click', () => {
+  const files = [];
+  matches.forEach(m => {
+    if (m.autoPath) files.push({ name: `auto_paths/match${String(m.matchNumber).padStart(3,'0')}_team${m.teamNumber}.jpg`, dataUrl: m.autoPath });
+  });
+  pits.forEach(p => {
+    (p.photos || []).forEach((photo, i) => {
+      files.push({ name: `pit_photos/team${p.teamNumber}_photo${i+1}.jpg`, dataUrl: photo });
+    });
+  });
+  if (!files.length) { showToast('No images found to export', true); return; }
+  const zip = buildZip(files.map(f => ({ name: f.name, data: dataUrlToBytes(f.dataUrl) })));
+  downloadFile('biobuzz2026_images.zip', zip, 'application/zip');
+  showToast(`Downloaded ${files.length} image${files.length!==1?'s':''}`);
+});
+
+/* ══════════ MISC ══════════ */
+function showToast(msg, isError) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = isError ? 'var(--red)' : 'var(--green)';
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function updateNetDot() {
+  document.getElementById('netDot').classList.toggle('offline', !navigator.onLine);
+}
+window.addEventListener('online', updateNetDot);
+window.addEventListener('offline', updateNetDot);
+updateNetDot();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./biobuzz-sw.js').catch(() => {});
+}
+
+renderData();
+initAutoPathCanvas();
+assertFieldSymmetry();
+</script>
+</body>
+</html>
