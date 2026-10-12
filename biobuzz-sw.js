@@ -1,4 +1,4 @@
-const CACHE = 'biobuzz2026-v3';
+const CACHE = 'biobuzz2026-v4';
 const ASSETS = ['./biobuzz.html', './biobuzz-manifest.json', './itkaninstitute_logo.jpeg', './'];
 
 self.addEventListener('install', e => {

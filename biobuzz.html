@@ -1060,7 +1060,7 @@ function migrateV2ToV3(m) {
 // legacyRating (never deleted) rather than mapped onto one of the new ones,
 // since we don't know which aspect it was actually rating.
 function migrateV3ToV4(m) {
-  if (m.schemaVersion === 4) return false;
+  if (m.schemaVersion >= 4) return false;
   if (m.rating) m.legacyRating = m.rating;
   m.ratingDriver = m.ratingDriver || '';
   m.ratingDefense = m.ratingDefense || '';
@@ -1330,6 +1330,109 @@ function estBreakdownHtml(est) {
     <span>= <b>${est.total.toFixed(1)}</b> est. pts</span>
   </div>`;
 }
+
+/* ══════════ LAUNCH ACCURACY (task 1) ══════════ */
+function accuracyPct(made, missed) {
+  const m = Number(made) || 0, ms = Number(missed) || 0;
+  const att = m + ms;
+  if (att === 0) return null;
+  return m / att * 100;
+}
+function fmtAcc(p) { return p === null ? '—' : p.toFixed(0) + '%'; }
+
+/* ══════════ PRACTICE EXCLUSION + MATCH ORDERING (task 7) ══════════ */
+const LS_INCLUDE_PRACTICE = 'biobuzz2026_includepractice';
+let includePractice = (() => { try { return localStorage.getItem(LS_INCLUDE_PRACTICE) === '1'; } catch(e) { return false; } })();
+function rankableMatches() { return includePractice ? matches : matches.filter(m => m.matchType !== 'Practice'); }
+const MATCH_TYPE_ORDER = { Practice: 0, Qualification: 1, Playoff: 2 };
+function sortByMatchOrder(entries) {
+  return [...entries].sort((a, b) => {
+    const to = (MATCH_TYPE_ORDER[a.matchType] ?? 1) - (MATCH_TYPE_ORDER[b.matchType] ?? 1);
+    return to !== 0 ? to : Number(a.matchNumber) - Number(b.matchNumber);
+  });
+}
+
+/* ══════════ TEAM STATS (task 7): avg/min/max/stddev/last-3 per bucket,
+   accuracy %, average ratings (n/a excluded), breakdown-when distribution. ══════════ */
+function statBlock(arr) {
+  const n = arr.length;
+  if (!n) return { avg: 0, min: 0, max: 0, std: 0, last3: 0, n: 0 };
+  const avg = arr.reduce((s, v) => s + v, 0) / n;
+  const min = Math.min(...arr), max = Math.max(...arr);
+  const variance = arr.reduce((s, v) => s + (v - avg) ** 2, 0) / n;
+  const std = Math.sqrt(variance);
+  const last3arr = arr.slice(-3);
+  const last3 = last3arr.reduce((s, v) => s + v, 0) / last3arr.length;
+  return { avg, min, max, std, last3, n };
+}
+function aggAccuracy(entries, madeField, missedField) {
+  const made = entries.reduce((s, m) => s + (Number(m[madeField]) || 0), 0);
+  const missed = entries.reduce((s, m) => s + (Number(m[missedField]) || 0), 0);
+  const att = made + missed;
+  return att === 0 ? null : made / att * 100;
+}
+function avgRating(entries, field) {
+  const vals = entries.map(m => m[field]).filter(v => v !== '' && v !== null && v !== undefined).map(Number);
+  if (!vals.length) return null;
+  return vals.reduce((s, v) => s + v, 0) / vals.length;
+}
+
+// entriesRaw: this team's entries, ALREADY filtered for practice-exclusion
+// by the caller (teamAverages()/renderTeamDetail()) — computeEstimate still
+// uses the full `matches` array for alliance-share math regardless.
+function computeTeamStats(entriesRaw) {
+  const entries = sortByMatchOrder(entriesRaw);
+  const n = entries.length;
+  const estimates = entries.map(m => computeEstimate(matches, m));
+  const sum = (f) => entries.reduce((a, m) => a + (Number(f(m)) || 0), 0);
+
+  const teleopMade = sum(m => (Number(m.teleopPollenMade)||0) + (Number(m.teleopNectarMade)||0));
+  const teleopMissed = sum(m => (Number(m.teleopPollenMissed)||0) + (Number(m.teleopNectarMissed)||0));
+  const teleopAcc = (teleopMade + teleopMissed) === 0 ? null : teleopMade / (teleopMade + teleopMissed) * 100;
+
+  const brokeDownWhenCounts = {};
+  entries.forEach(m => { if (m.brokeDown && m.brokeDownWhen) brokeDownWhenCounts[m.brokeDownWhen] = (brokeDownWhenCounts[m.brokeDownWhen] || 0) + 1; });
+
+  return {
+    team: entries[0] ? entries[0].teamNumber : '',
+    matches: n,
+    entries,
+    total: statBlock(estimates.map(e => e.total)),
+    auto: statBlock(estimates.map(e => e.auto)),
+    teleop: statBlock(estimates.map(e => e.teleop)),
+    endgame: statBlock(estimates.map(e => e.endgame)),
+    penalties: statBlock(estimates.map(e => e.penalties)),
+    avgTotal: n ? estimates.reduce((s, e) => s + e.total, 0) / n : 0,
+    avgAuto: n ? estimates.reduce((s, e) => s + e.auto, 0) / n : 0,
+    avgTeleop: n ? estimates.reduce((s, e) => s + e.teleop, 0) / n : 0,
+    avgEndgame: n ? estimates.reduce((s, e) => s + e.endgame, 0) / n : 0,
+    avgPenalties: n ? estimates.reduce((s, e) => s + e.penalties, 0) / n : 0,
+    avgLeaveParkPts: n ? estimates.reduce((s, e) => s + e.leaveParkPts, 0) / n : 0,
+    avgTipShareCount: n ? estimates.reduce((s, e) => s + e.tipPts, 0) / n / 20 : 0,
+    leavePct: n ? sum(m => m.leave ? 1 : 0) / n * 100 : 0,
+    parkPct: n ? sum(m => (m.autoPark?1:0)+(m.teleopPark?1:0)) / (n*2) * 100 : 0,
+    avgFlower: n ? sum(m => (Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)) / n : 0,
+    avgGarden: n ? sum(m => Number(m.ownGarden)||0) / n : 0,
+    defensePct: n ? sum(m => m.defense ? 1 : 0) / n * 100 : 0,
+    brokeDownPct: n ? sum(m => m.brokeDown ? 1 : 0) / n * 100 : 0,
+    brokeDownWhenCounts,
+    autoPollenAcc: aggAccuracy(entries, 'autoPollenMade', 'autoPollenMissed'),
+    teleopPollenAcc: aggAccuracy(entries, 'teleopPollenMade', 'teleopPollenMissed'),
+    teleopNectarAcc: aggAccuracy(entries, 'teleopNectarMade', 'teleopNectarMissed'),
+    teleopAcc,
+    avgRatingDriver: avgRating(entries, 'ratingDriver'),
+    avgRatingDefense: avgRating(entries, 'ratingDefense'),
+    avgRatingHandlingDefense: avgRating(entries, 'ratingHandlingDefense'),
+  };
+}
+
+document.getElementById('includePracticeToggle').classList.toggle('on', includePractice);
+document.getElementById('includePracticeToggle').addEventListener('click', (e) => {
+  includePractice = !includePractice;
+  e.currentTarget.classList.toggle('on', includePractice);
+  try { localStorage.setItem(LS_INCLUDE_PRACTICE, includePractice ? '1' : '0'); } catch(err) {}
+  renderData();
+});
 
 /* ══════════ NAV ══════════ */
 document.querySelectorAll('nav button').forEach(btn => {
@@ -1918,10 +2021,13 @@ function renderMatchList() {
         <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
         <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}</span>
       </div>
-      <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.rating ? '· ' + '★'.repeat(safeRating(m.rating)) : ''}</div>
+      <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.legacyRating ? '· legacy rating ' + '★'.repeat(safeRating(m.legacyRating)) : ''}</div>
       <div class="entry-stats">
         <span>Leave: <b>${m.leave ? 'Y':'N'}</b></span>
         <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
+        <span>Start: <b>${esc(m.startTile || '—')}</b></span>
+        <span>Auto Acc: <b>${fmtAcc(accuracyPct(m.autoPollenMade, m.autoPollenMissed))}</b></span>
+        ${m.brokeDown ? `<span>Broke Down: <b>${esc(m.brokeDownWhen || '?')}</b></span>` : ''}
       </div>
       ${estBreakdownHtml(est)}
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
@@ -1932,68 +2038,52 @@ function renderMatchList() {
   el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(b.dataset.delmatch)));
 }
 
+// Practice matches are excluded from this (and therefore from Averages,
+// By-Team stats, and the Picker, which all consume this) unless the
+// "Include Practice" toggle on the Data page is on.
 function teamAverages() {
+  const pool = rankableMatches();
   const byTeam = {};
-  matches.forEach(m => {
-    const t = m.teamNumber;
-    if (!byTeam[t]) byTeam[t] = [];
-    byTeam[t].push(m);
-  });
-  return Object.entries(byTeam).map(([team, entries]) => {
-    const n = entries.length;
-    const estimates = entries.map(m => computeEstimate(matches, m));
-    const avg = (f) => estimates.reduce((s,e) => s + f(e), 0) / n;
-    const sum = (f) => entries.reduce((a,m) => a + (Number(f(m))||0), 0);
-    return {
-      team,
-      matches: n,
-      avgTotal: avg(e => e.total),
-      avgAuto: avg(e => e.auto),
-      avgTeleop: avg(e => e.teleop),
-      avgEndgame: avg(e => e.endgame),
-      avgPenalties: avg(e => e.penalties),
-      avgLeaveParkPts: avg(e => e.leaveParkPts),      // for SWARM RP projection
-      avgTipShareCount: avg(e => e.tipPts) / 20,      // for POLLINATOR RP projection
-      leavePct: sum(m => m.leave ? 1 : 0) / n * 100,
-      parkPct: sum(m => (m.autoPark?1:0)+(m.teleopPark?1:0)) / (n*2) * 100,
-      avgFlower: sum(m => (Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)) / n,
-      avgGarden: sum(m => Number(m.ownGarden)||0) / n,
-      defensePct: sum(m => m.defense ? 1 : 0) / n * 100,
-      brokeDownPct: sum(m => m.brokeDown ? 1 : 0) / n * 100,
-    };
-  });
+  pool.forEach(m => { (byTeam[m.teamNumber] = byTeam[m.teamNumber] || []).push(m); });
+  return Object.values(byTeam).map(entries => computeTeamStats(entries));
 }
 
-let avgSortKey = 'est';
-document.querySelectorAll('#avgSort button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    avgSortKey = btn.dataset.sort;
-    document.querySelectorAll('#avgSort button').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    renderAverages();
-  });
-});
+const AVG_COLUMNS = [
+  { key: 'team',              label: 'Team',      fmt: r => '#' + esc(r.team) },
+  { key: 'matches',           label: 'Matches',   fmt: r => r.matches },
+  { key: 'avgTotal',          label: 'Avg Total', fmt: r => r.avgTotal.toFixed(1) },
+  { key: 'avgAuto',           label: 'Auto',      fmt: r => r.avgAuto.toFixed(1) },
+  { key: 'avgTeleop',         label: 'Teleop',    fmt: r => r.avgTeleop.toFixed(1) },
+  { key: 'avgEndgame',        label: 'Endgame',   fmt: r => r.avgEndgame.toFixed(1) },
+  { key: 'totalStd',          label: 'Std Dev',   fmt: r => r.total.std.toFixed(1), val: r => r.total.std },
+  { key: 'totalLast3',        label: 'Last-3',    fmt: r => r.total.last3.toFixed(1), val: r => r.total.last3 },
+  { key: 'teleopAcc',         label: 'Tel.Acc%',  fmt: r => fmtAcc(r.teleopAcc), val: r => r.teleopAcc === null ? -1 : r.teleopAcc },
+  { key: 'avgTipShareCount',  label: 'Tip Share', fmt: r => r.avgTipShareCount.toFixed(1) },
+  { key: 'leavePct',          label: 'Leave%',    fmt: r => r.leavePct.toFixed(0) + '%' },
+  { key: 'parkPct',           label: 'Park%',     fmt: r => r.parkPct.toFixed(0) + '%' },
+  { key: 'brokeDownPct',      label: 'Broke%',    fmt: r => r.brokeDownPct.toFixed(0) + '%' },
+  { key: 'avgRatingDriver',   label: 'Driver',    fmt: r => r.avgRatingDriver === null ? '—' : r.avgRatingDriver.toFixed(1), val: r => r.avgRatingDriver === null ? -1 : r.avgRatingDriver },
+];
+let avgSortKey = 'avgTotal', avgSortDir = -1;
 
 function renderAverages() {
   const table = document.getElementById('avgTable');
   let rows = teamAverages();
-  const sortMap = { est: 'avgTotal', tips: 'avgTipShareCount', leave: 'leavePct', park: 'parkPct', matches: 'matches' };
-  const key = sortMap[avgSortKey];
-  rows.sort((a,b) => b[key] - a[key]);
   if (!rows.length) { table.innerHTML = '<tr><td class="empty-state" style="border:none;">No data yet.</td></tr>'; return; }
+  const col = AVG_COLUMNS.find(c => c.key === avgSortKey) || AVG_COLUMNS[2];
+  const valOf = col.val || (r => Number(r[col.key]) || 0);
+  rows.sort((a, b) => (valOf(a) - valOf(b)) * avgSortDir);
   table.innerHTML = `
-    <tr><th>Team</th><th class="num">Matches</th><th class="num">Est Pts</th><th class="num">Tip Share</th><th class="num">Leave%</th><th class="num">Park%</th></tr>
-    ${rows.map(r => `
-      <tr>
-        <td><b>#${esc(r.team)}</b></td>
-        <td class="num">${r.matches}</td>
-        <td class="num">${r.avgTotal.toFixed(1)}</td>
-        <td class="num">${r.avgTipShareCount.toFixed(1)}</td>
-        <td class="num">${r.leavePct.toFixed(0)}%</td>
-        <td class="num">${r.parkPct.toFixed(0)}%</td>
-      </tr>
-    `).join('')}
+    <tr>${AVG_COLUMNS.map(c => `<th data-sortkey="${c.key}">${c.label}${avgSortKey === c.key ? `<span class="arrow">${avgSortDir === 1 ? '▲' : '▼'}</span>` : ''}</th>`).join('')}</tr>
+    ${rows.map(r => `<tr>${AVG_COLUMNS.map(c => `<td${c.key === 'team' ? '' : ' class="num"'}>${c.fmt(r)}</td>`).join('')}</tr>`).join('')}
   `;
+  table.querySelectorAll('th[data-sortkey]').forEach(th => {
+    th.addEventListener('click', () => {
+      const k = th.dataset.sortkey;
+      if (avgSortKey === k) avgSortDir *= -1; else { avgSortKey = k; avgSortDir = -1; }
+      renderAverages();
+    });
+  });
 }
 
 function renderTeamSelect() {
@@ -2006,34 +2096,59 @@ function renderTeamSelect() {
   renderTeamDetail();
 }
 
+let teamOverlayFilter = 'All';   // 'All' | 'Qualification' | 'Playoff'
+let teamOverlayIsolated = null;  // matchKeyOf() string to isolate, or null = show all
+
 function renderTeamDetail() {
   const sel = document.getElementById('teamSelect');
   const team = sel.value;
   const el = document.getElementById('teamDetail');
   if (!team) { el.innerHTML = ''; return; }
-  const entries = matches.filter(m => m.teamNumber === team).sort((a,b) => Number(a.matchNumber)-Number(b.matchNumber));
-  const avg = teamAverages().find(r => r.team === team);
+  const allEntries = matches.filter(m => m.teamNumber === team);
+  const stats = computeTeamStats(rankableMatches().filter(m => m.teamNumber === team));
   const pitEntry = pits.filter(p => p.teamNumber === team).slice(-1)[0];
+  const breakdownWhenHtml = Object.keys(stats.brokeDownWhenCounts).length
+    ? Object.entries(stats.brokeDownWhenCounts).map(([k,v]) => `${esc(k)}: ${v}`).join(', ')
+    : '—';
+  const pointRow = (label, key) => `
+    <div class="est-breakdown">
+      <span style="min-width:62px;display:inline-block;">${label}</span>
+      <span>avg <b>${stats[key].avg.toFixed(1)}</b></span>
+      <span>min <b>${stats[key].min.toFixed(1)}</b></span>
+      <span>max <b>${stats[key].max.toFixed(1)}</b></span>
+      <span>std <b>${stats[key].std.toFixed(1)}</b></span>
+      <span>last-3 <b>${stats[key].last3.toFixed(1)}</b></span>
+    </div>`;
   el.innerHTML = `
     <div class="card">
-      <div class="card-title">Team #${esc(team)} Summary</div>
+      <div class="card-title">Team #${esc(team)} Summary${includePractice ? '' : ' (excl. Practice)'}</div>
       <div class="entry-stats" style="font-size:13px;">
-        <span>Matches: <b>${avg.matches}</b></span>
-        <span>Avg Est Pts: <b>${avg.avgTotal.toFixed(1)}</b></span>
-        <span>Avg Tip Share: <b>${avg.avgTipShareCount.toFixed(1)}</b></span>
-        <span>Leave: <b>${avg.leavePct.toFixed(0)}%</b></span>
-        <span>Park: <b>${avg.parkPct.toFixed(0)}%</b></span>
-        <span>Avg Flower: <b>${avg.avgFlower.toFixed(1)}</b></span>
-        <span>Avg Own Garden: <b>${avg.avgGarden.toFixed(1)}</b></span>
-        <span>Defense: <b>${avg.defensePct.toFixed(0)}%</b></span>
-        <span>Broke Down: <b>${avg.brokeDownPct.toFixed(0)}%</b></span>
+        <span>Matches: <b>${stats.matches}</b></span>
+        <span>Leave: <b>${stats.leavePct.toFixed(0)}%</b></span>
+        <span>Park: <b>${stats.parkPct.toFixed(0)}%</b></span>
+        <span>Avg Flower: <b>${stats.avgFlower.toFixed(1)}</b></span>
+        <span>Avg Own Garden: <b>${stats.avgGarden.toFixed(1)}</b></span>
+        <span>Defense Played: <b>${stats.defensePct.toFixed(0)}%</b></span>
+        <span>Broke Down: <b>${stats.brokeDownPct.toFixed(0)}%</b> (${breakdownWhenHtml})</span>
       </div>
-      <div class="est-breakdown" style="margin-top:8px;">
-        <span>Avg Auto <b>${avg.avgAuto.toFixed(1)}</b></span>
-        <span>Avg Teleop <b>${avg.avgTeleop.toFixed(1)}</b></span>
-        <span>Avg Endgame <b>${avg.avgEndgame.toFixed(1)}</b></span>
-        <span>Avg Penalties <b>${avg.avgPenalties.toFixed(1)}</b></span>
+      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Accuracy</h2>
+      <div class="entry-stats" style="font-size:13px;">
+        <span>Auto Pollen: <b>${fmtAcc(stats.autoPollenAcc)}</b></span>
+        <span>Teleop Pollen: <b>${fmtAcc(stats.teleopPollenAcc)}</b></span>
+        <span>Teleop Nectar: <b>${fmtAcc(stats.teleopNectarAcc)}</b></span>
       </div>
+      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Ratings (N/A excluded)</h2>
+      <div class="entry-stats" style="font-size:13px;">
+        <span>Driver Skill: <b>${stats.avgRatingDriver === null ? '—' : stats.avgRatingDriver.toFixed(1)}</b></span>
+        <span>Defense Played: <b>${stats.avgRatingDefense === null ? '—' : stats.avgRatingDefense.toFixed(1)}</b></span>
+        <span>Handling Defense: <b>${stats.avgRatingHandlingDefense === null ? '—' : stats.avgRatingHandlingDefense.toFixed(1)}</b></span>
+      </div>
+      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Point Breakdown (avg / min / max / std / last-3)</h2>
+      ${pointRow('Total', 'total')}
+      ${pointRow('Auto', 'auto')}
+      ${pointRow('Teleop', 'teleop')}
+      ${pointRow('Endgame', 'endgame')}
+      ${pointRow('Penalties', 'penalties')}
     </div>
     ${pitEntry ? `
     <div class="card">
@@ -2049,20 +2164,115 @@ function renderTeamDetail() {
       ${pitEntry.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(pitEntry.notes)}"</div>` : ''}
       ${(pitEntry.photoIds||[]).length ? `<div class="photo-grid">${pitEntry.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
     </div>` : ''}
+    <div class="card">
+      <div class="card-title">Auto Paths &amp; Start Positions</div>
+      <div class="sort-row" id="overlayFilterRow">
+        <button data-filter="All" class="${teamOverlayFilter==='All'?'active':''}">All</button>
+        <button data-filter="Qualification" class="${teamOverlayFilter==='Qualification'?'active':''}">Qualification</button>
+        <button data-filter="Playoff" class="${teamOverlayFilter==='Playoff'?'active':''}">Playoff</button>
+      </div>
+      <div id="overlayContainer"></div>
+    </div>
     <h2 class="section-title">Match History</h2>
-    ${entries.map(m => {
+    ${sortByMatchOrder(allEntries).map(m => {
       const est = computeEstimate(matches, m);
+      const ratingsText = [
+        (m.ratingDriver !== '' && m.ratingDriver != null) ? `Driver ${m.ratingDriver}★` : null,
+        (m.ratingDefense !== '' && m.ratingDefense != null) ? `Defense Played ${m.ratingDefense}★` : null,
+        (m.ratingHandlingDefense !== '' && m.ratingHandlingDefense != null) ? `Handling Defense ${m.ratingHandlingDefense}★` : null,
+        m.legacyRating ? `legacy rating ${m.legacyRating}★` : null,
+      ].filter(Boolean).join(' · ');
       return `
       <div class="entry">
         <div class="entry-top"><span class="team ${esc(m.alliance)}">${esc(matchLabelOf(m))}${m.legacy ? ' · legacy' : ''}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree">⚠</span>' : ''}</span></div>
         <div class="entry-stats">
           <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
           <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
+          <span>Start: <b>${esc(m.startTile || '—')}</b></span>
+          ${m.brokeDown ? `<span>Broke Down: <b>${esc(m.brokeDownWhen || '?')}</b></span>` : ''}
         </div>
+        ${ratingsText ? `<div class="entry-meta" style="margin-top:4px;">${ratingsText}</div>` : ''}
         ${estBreakdownHtml(est)}
       </div>
     `; }).join('')}
   `;
+  document.querySelectorAll('#overlayFilterRow button').forEach(b => {
+    b.addEventListener('click', () => {
+      teamOverlayFilter = b.dataset.filter;
+      teamOverlayIsolated = null;
+      renderTeamDetail();
+    });
+  });
+  renderTeamOverlay(team);
+}
+
+// Task 4: Team Auto Overlay. Each match's strokes replay onto their OWN
+// offscreen canvas first — so a match's erase strokes only ever erase
+// that match's own ink — then the result is composited semi-transparently
+// onto one shared canvas, color-coded per match via the legend.
+const OVERLAY_COLORS = ['#e74c3c','#3498db','#2ecc71','#f0c040','#9b59b6','#1abc9c','#e67e22','#ff6b9d'];
+
+function renderTeamOverlay(team) {
+  const container = document.getElementById('overlayContainer');
+  if (!container) return;
+  let entries = matches.filter(m => m.teamNumber === team);
+  if (teamOverlayFilter !== 'All') entries = entries.filter(m => m.matchType === teamOverlayFilter);
+  entries = sortByMatchOrder(entries);
+  if (!entries.length) { container.innerHTML = '<div class="empty-state">No matches for this filter.</div>'; return; }
+
+  const withStrokes = entries.filter(m => Array.isArray(m.autoPathStrokes) && m.autoPathStrokes.length);
+  const legacyOnly = entries.filter(m => !(Array.isArray(m.autoPathStrokes) && m.autoPathStrokes.length));
+
+  let html = '';
+  if (withStrokes.length) {
+    html += `<div class="overlay-wrap"><canvas id="teamOverlayCanvas" width="${PATH_W}" height="${PATH_H}"></canvas></div>`;
+    html += `<div class="overlay-legend" id="overlayLegend">`;
+    html += withStrokes.map((m, i) => `
+      <button data-legend="${esc(matchKeyOf(m))}" class="${teamOverlayIsolated === matchKeyOf(m) ? 'isolated' : ''}">
+        <span class="swatch" style="background:${OVERLAY_COLORS[i % OVERLAY_COLORS.length]}"></span>${esc(matchLabelOf(m))}
+      </button>`).join('');
+    if (teamOverlayIsolated) html += `<button data-legend="__all__">Show All</button>`;
+    html += `</div>`;
+  }
+  if (legacyOnly.length) {
+    html += `<div class="hint" style="margin-top:10px;">${withStrokes.length ? 'Older (legacy) matches without stroke data — shown as saved images:' : 'No stroke data for these matches — showing saved images:'}</div>`;
+    html += `<div class="overlay-thumbs">`;
+    legacyOnly.forEach(m => {
+      const url = m.autoPathId ? cachedImg(m.autoPathId) : '';
+      html += `<div>${url ? `<img src="${esc(url)}">` : '<div class="empty-state" style="font-size:11px;padding:8px;">No image</div>'}<div class="ot-label">${esc(matchLabelOf(m))}</div></div>`;
+    });
+    html += `</div>`;
+  }
+  container.innerHTML = html;
+
+  if (withStrokes.length) {
+    const cv = document.getElementById('teamOverlayCanvas');
+    const ctx = cv.getContext('2d');
+    drawFieldArt(ctx);
+    withStrokes.forEach((m, i) => {
+      const key = matchKeyOf(m);
+      if (teamOverlayIsolated && teamOverlayIsolated !== key) return;
+      const color = OVERLAY_COLORS[i % OVERLAY_COLORS.length];
+      const off = document.createElement('canvas');
+      off.width = PATH_W; off.height = PATH_H;
+      const octx = off.getContext('2d');
+      replayStrokes(octx, m.autoPathStrokes, color);
+      if (m.startX !== null && m.startX !== undefined && m.startY !== null && m.startY !== undefined) {
+        drawStartSquare(octx, m.startX, m.startY, m.alliance);
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      ctx.drawImage(off, 0, 0);
+      ctx.restore();
+    });
+    document.querySelectorAll('#overlayLegend button').forEach(b => {
+      b.addEventListener('click', () => {
+        const k = b.dataset.legend;
+        teamOverlayIsolated = (k === '__all__' || teamOverlayIsolated === k) ? null : k;
+        renderTeamOverlay(team);
+      });
+    });
+  }
 }
 
 function renderPitList() {
@@ -2107,6 +2317,7 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
   const headers = [
     'matchType','matchNumber','teamNumber','alliance','scouter',
     'leave','autoPark','teleopPark',
+    'startTile','startX','startY',
     'autoPollenMade','autoPollenMissed',
     'teleopPollenMade','teleopPollenMissed','teleopNectarMade','teleopNectarMissed',
     'autoTips','teleopTips','cellElementsEnd',
@@ -2115,21 +2326,74 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
     'flowerLeft_owner','flowerLeft_bottomNectar','flowerLeft_count',
     'flowerBottom_owner','flowerBottom_bottomNectar','flowerBottom_count',
     'pollenFlower','nectarFlower','ownGarden','opponentGarden',
-    'minorFouls','majorFouls','defense','brokeDown','rating','notes',
-    'legacy','schemaVersion','ts',
+    'minorFouls','majorFouls','defense',
+    'brokeDown','brokeDownWhen',
+    'ratingDriver','ratingDefense','ratingHandlingDefense','legacyRating',
+    'notes','legacy','schemaVersion','ts',
     'est_auto','est_teleop','est_endgame','est_penalties','est_total',
+    'acc_autoPollen','acc_teleopPollen','acc_teleopNectar',
   ];
   const rows = matches.map(m => {
     const est = computeEstimate(matches, m);
+    const fmtA = (v) => v === null ? '' : v.toFixed(1);
     return {
       ...m,
       est_auto: est.auto.toFixed(2), est_teleop: est.teleop.toFixed(2),
       est_endgame: est.endgame.toFixed(2), est_penalties: est.penalties.toFixed(2),
       est_total: est.total.toFixed(2),
+      acc_autoPollen: fmtA(accuracyPct(m.autoPollenMade, m.autoPollenMissed)),
+      acc_teleopPollen: fmtA(accuracyPct(m.teleopPollenMade, m.teleopPollenMissed)),
+      acc_teleopNectar: fmtA(accuracyPct(m.teleopNectarMade, m.teleopNectarMissed)),
     };
   });
   downloadFile(`biobuzz2026_matches_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
   showToast('Match CSV downloaded');
+});
+
+// One row per match+alliance: reconciled alliance-level fields and the
+// points they're worth, plus which teams were scouted and a disagreement flag.
+document.getElementById('exportAllianceCsv').addEventListener('click', () => {
+  if (!matches.length) return showToast('No match data to export', true);
+  const headers = [
+    'matchType','matchNumber','alliance','teamsScoutedCount','teamNumbers',
+    'autoTips','teleopTips','cellElementsEnd',
+    'flowerTop_owner','flowerTop_bottomNectar','flowerTop_count',
+    'flowerRight_owner','flowerRight_bottomNectar','flowerRight_count',
+    'flowerLeft_owner','flowerLeft_bottomNectar','flowerLeft_count',
+    'flowerBottom_owner','flowerBottom_bottomNectar','flowerBottom_count',
+    'autoTipPts','teleopTipPts','cellPts','flowerPts','disagree',
+  ];
+  const seen = new Set();
+  const rows = [];
+  matches.forEach(m => {
+    const key = matchKeyOf(m) + '|' + m.alliance;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const recon = reconcileAlliance(matches, m);
+    const distinctTeams = distinctTeamEntries(allianceEntriesFor(matches, m)).map(e => e.teamNumber);
+    let flowerPts = 0;
+    FLOWER_NAMES.forEach(name => {
+      const f = recon.flowers[name];
+      if (f.owner.value === m.alliance) flowerPts += 2 * (Number(f.count.value) || 0);
+      if (f.bottomNectar.value === m.alliance) flowerPts += 5;
+    });
+    const row = {
+      matchType: m.matchType || 'Qualification', matchNumber: m.matchNumber, alliance: m.alliance,
+      teamsScoutedCount: distinctTeams.length, teamNumbers: distinctTeams.join('; '),
+      autoTips: recon.autoTips.value, teleopTips: recon.teleopTips.value, cellElementsEnd: recon.cellElementsEnd.value,
+      autoTipPts: (recon.autoTips.value * 20).toFixed(1), teleopTipPts: (recon.teleopTips.value * 20).toFixed(1),
+      cellPts: (recon.cellElementsEnd.value * 2).toFixed(1), flowerPts: flowerPts.toFixed(1),
+      disagree: recon.disagree ? 'Y' : 'N',
+    };
+    FLOWER_NAMES.forEach(name => {
+      row[`flower${name}_owner`] = recon.flowers[name].owner.value;
+      row[`flower${name}_bottomNectar`] = recon.flowers[name].bottomNectar.value;
+      row[`flower${name}_count`] = recon.flowers[name].count.value;
+    });
+    rows.push(row);
+  });
+  downloadFile(`biobuzz2026_alliances_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
+  showToast('Alliance CSV downloaded');
 });
 
 document.getElementById('exportPitCsv').addEventListener('click', () => {
@@ -3376,6 +3640,97 @@ async function runSelfTests() {
       const pass = flagsHtml.includes('Set your team') && !flagsHtml.includes('SWARM RP');
       record('RP projection shows fallback when our team # is unset', pass);
     } catch (err) { record('RP projection shows fallback when our team # is unset', false, err.message); }
+
+    /* ── Phase 3 tests ── */
+
+    // Douglas-Peucker: a straight line simplifies down to its two endpoints.
+    try {
+      const line = [];
+      for (let i = 0; i < 100; i++) line.push([i, 0]);
+      const simplified = douglasPeucker(line, 0.5);
+      const pass = simplified.length === 2 &&
+        simplified[0][0] === 0 && simplified[0][1] === 0 &&
+        simplified[1][0] === 99 && simplified[1][1] === 0;
+      record('Douglas-Peucker: straight line -> 2 points', pass, JSON.stringify(simplified));
+    } catch (err) { record('Douglas-Peucker: straight line -> 2 points', false, err.message); }
+
+    // Douglas-Peucker: a right-angle path keeps the corner point.
+    try {
+      const path = [];
+      for (let i = 0; i <= 50; i++) path.push([i, 0]);
+      for (let i = 1; i <= 50; i++) path.push([50, i]);
+      const simplified = douglasPeucker(path, 1);
+      const pass = simplified.length >= 3 && simplified.some(p => Math.abs(p[0]-50) < 0.01 && Math.abs(p[1]-0) < 0.01);
+      record('Douglas-Peucker: right angle keeps corner', pass, JSON.stringify(simplified));
+    } catch (err) { record('Douglas-Peucker: right angle keeps corner', false, err.message); }
+
+    // Stroke round-trip: a normal stroke then an erase stroke over part of
+    // it leaves the un-erased part opaque and the erased part transparent.
+    try {
+      const testCv = document.createElement('canvas');
+      testCv.width = PATH_W; testCv.height = PATH_H;
+      const tctx = testCv.getContext('2d');
+      const strokes = [
+        { color: '#ff0000', width: 4, erase: false, pts: [[20, 20], [100, 20]] },
+        { color: '#ff0000', width: 12, erase: true, pts: [[50, 20], [70, 20]] },
+      ];
+      replayStrokes(tctx, strokes);
+      const untouched = tctx.getImageData(fieldXToPx(30), fieldYToPx(20), 1, 1).data;
+      const erased = tctx.getImageData(fieldXToPx(60), fieldYToPx(20), 1, 1).data;
+      const pass = untouched[3] > 0 && erased[3] === 0;
+      record('Stroke round-trip: erase stroke clears only its own region', pass, `untouchedAlpha=${untouched[3]} erasedAlpha=${erased[3]}`);
+    } catch (err) { record('Stroke round-trip: erase stroke clears only its own region', false, err.message); }
+
+    // Start legality: 1 legal placement + 4 illegal cases (wrong half x2,
+    // loading zone overlap, flower overlap).
+    try {
+      const legal = checkStartLegality(36, 72, 'red');
+      const wrongHalfRed = checkStartLegality(100, 72, 'red');
+      const wrongHalfBlue = checkStartLegality(40, 72, 'blue');
+      const lzOverlap = checkStartLegality(15, 36, 'red');
+      const flowerOverlap = checkStartLegality(48, 10, 'red');
+      const pass = legal.length === 0 &&
+        wrongHalfRed.length === 1 && /RED half/.test(wrongHalfRed[0]) &&
+        wrongHalfBlue.length === 1 && /BLUE half/.test(wrongHalfBlue[0]) &&
+        lzOverlap.length === 1 && /LOADING ZONE/.test(lzOverlap[0]) &&
+        flowerOverlap.length === 1 && /FLOWER/.test(flowerOverlap[0]);
+      record('Start legality: 1 legal + 4 illegal cases', pass,
+        `legal=${JSON.stringify(legal)} wrongHalfRed=${JSON.stringify(wrongHalfRed)} wrongHalfBlue=${JSON.stringify(wrongHalfBlue)} lz=${JSON.stringify(lzOverlap)} flower=${JSON.stringify(flowerOverlap)}`);
+    } catch (err) { record('Start legality: 1 legal + 4 illegal cases', false, err.message); }
+
+    // statBlock(): avg/min/max/std/last-3 on a known series [1,2,3,4,5].
+    try {
+      const s = statBlock([1, 2, 3, 4, 5]);
+      const pass = s.avg === 3 && s.min === 1 && s.max === 5 &&
+        Math.abs(s.std - Math.sqrt(2)) < 0.0001 && s.last3 === 4;
+      record('statBlock: avg/min/max/std/last-3 on [1,2,3,4,5]', pass, JSON.stringify(s));
+    } catch (err) { record('statBlock: avg/min/max/std/last-3 on [1,2,3,4,5]', false, err.message); }
+
+    // computeTeamStats(): accuracy%, avg rating (N/A excluded), breakdown-when distribution.
+    try {
+      const t1 = blankEst({ id: 'ct_stat1', teamNumber: 'STAT1', matchNumber: '940', autoPollenMade: 4, autoPollenMissed: 1, ratingDriver: 3 });
+      const t2 = blankEst({ id: 'ct_stat2', teamNumber: 'STAT1', matchNumber: '941', autoPollenMade: 2, autoPollenMissed: 3, ratingDriver: 5, brokeDown: true, brokeDownWhen: 'Auto' });
+      const t3 = blankEst({ id: 'ct_stat3', teamNumber: 'STAT1', matchNumber: '942', autoPollenMade: 0, autoPollenMissed: 0, ratingDriver: '' });
+      matches.push(t1, t2, t3);
+      const stats = computeTeamStats([t1, t2, t3]);
+      const pass = Math.abs(stats.autoPollenAcc - 60) < 0.01 &&
+        stats.avgRatingDriver === 4 &&
+        Math.abs(stats.brokeDownPct - (100/3)) < 0.01 &&
+        stats.brokeDownWhenCounts.Auto === 1;
+      record('computeTeamStats: accuracy%, avg rating (N/A excluded), breakdown-when', pass,
+        JSON.stringify({ acc: stats.autoPollenAcc, rating: stats.avgRatingDriver, broke: stats.brokeDownPct, counts: stats.brokeDownWhenCounts }));
+    } catch (err) { record('computeTeamStats: accuracy%, avg rating (N/A excluded), breakdown-when', false, err.message); }
+
+    // v3 -> v4 migration: legacy rating preserved, new fields defaulted, old fields kept.
+    try {
+      const v3Entry = { id: 'ct_v3', schemaVersion: 3, matchNumber: '1', teamNumber: '1', alliance: 'red', rating: 4 };
+      migrateV3ToV4(v3Entry);
+      const pass = v3Entry.schemaVersion === 4 && v3Entry.legacyRating === 4 && v3Entry.rating === 4 &&
+        v3Entry.ratingDriver === '' && v3Entry.brokeDownWhen === '' &&
+        v3Entry.startX === null && v3Entry.startY === null &&
+        Array.isArray(v3Entry.autoPathStrokes) && v3Entry.autoPathStrokes.length === 0;
+      record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', pass, JSON.stringify(v3Entry));
+    } catch (err) { record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', false, err.message); }
 
   } finally {
     // Restore real state exactly as it was before any test ran.
