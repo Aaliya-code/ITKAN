@@ -1,5 +1,5 @@
-const CACHE = 'biobuzz2026-v1';
-const ASSETS = ['./biobuzz.html', './itkaninstitute_logo.jpeg', './'];
+const CACHE = 'biobuzz2026-v2';
+const ASSETS = ['./biobuzz.html', './biobuzz-manifest.json', './itkaninstitute_logo.jpeg', './'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
