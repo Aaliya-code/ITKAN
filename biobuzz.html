@@ -147,6 +147,7 @@
   .alliance-row { display: flex; gap: 8px; }
   .alliance-row button {
     flex: 1;
+    min-height: 44px;
     padding: 12px;
     border-radius: 8px;
     border: 2px solid var(--border);
@@ -165,6 +166,10 @@
   .toggle-row .tname { font-size: 14px; font-weight: 600; }
   .toggle-row .tpoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
   .switch { position: relative; width: 48px; height: 28px; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; cursor: pointer; flex-shrink: 0; }
+  /* Invisible 44x44 hit area centered on the pill — the toggle keeps its
+     normal visual size (changing that would look broken) but the tappable
+     region meets the 44px minimum. */
+  .switch::before { content: ''; position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
   .switch::after { content: ''; position: absolute; width: 22px; height: 22px; background: var(--text-dim); border-radius: 50%; top: 2px; left: 2px; transition: all .15s; }
   .switch.on { background: var(--green); border-color: var(--green); }
   .switch.on::after { left: 23px; background: #fff; }
@@ -176,7 +181,7 @@
   .stepper-row .spoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
   .stepper { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .stepper button {
-    width: 32px; height: 32px;
+    width: 44px; height: 44px;
     border-radius: 50%;
     border: 1px solid var(--border);
     background: var(--surface2);
@@ -190,8 +195,11 @@
   .stepper .val { width: 24px; text-align: center; font-size: 16px; font-weight: 700; }
 
   /* ── STAR RATING ── */
-  .stars { display: flex; gap: 6px; }
-  .stars button { background: none; border: none; font-size: 28px; color: var(--border); cursor: pointer; }
+  .stars { display: flex; gap: 2px; }
+  .stars button {
+    background: none; border: none; font-size: 28px; color: var(--border); cursor: pointer;
+    min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  }
   .stars button.on { color: var(--yellow); }
 
   /* ── BUTTONS ── */
@@ -209,7 +217,7 @@
   .btn-primary { background: var(--yellow); color: #16181f; }
   .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
   .btn-danger { background: var(--red-dim); color: #fff; }
-  .btn-sm { padding: 8px 12px; font-size: 12px; width: auto; display: inline-block; }
+  .btn-sm { padding: 8px 12px; font-size: 12px; width: auto; display: inline-block; min-height: 44px; }
   .btn-row { display: flex; gap: 8px; margin-top: 8px; }
   .btn-row .btn { flex: 1; margin-top: 0; }
 
@@ -272,7 +280,7 @@
   h2.section-title:first-child { margin-top: 0; }
 
   /* ── AUTO PATH CANVAS ── */
-  .color-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
+  .color-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
   .color-swatch.active { border-color: #fff; transform: scale(1.1); }
   .path-tool-btn { background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
   .path-tool-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
@@ -328,13 +336,13 @@
   /* ── SEGMENTED CONTROL (match type, flower owner/bottom-nectar) ── */
   .seg-row { display: flex; gap: 6px; }
   .seg-row button {
-    flex: 1; padding: 10px 6px; border-radius: 8px; border: 2px solid var(--border);
+    flex: 1; min-height: 44px; padding: 10px 6px; border-radius: 8px; border: 2px solid var(--border);
     background: var(--surface2); color: var(--text-dim); font-weight: 700; font-size: 12px; cursor: pointer;
   }
   .seg-row button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
   .seg-row button.active.red { background: var(--red-dim); border-color: var(--red); color: #fff; }
   .seg-row button.active.blue { background: var(--blue-dim); border-color: var(--blue); color: #fff; }
-  .seg-row.sm button { padding: 7px 4px; font-size: 11px; border-radius: 6px; border-width: 1.5px; }
+  .seg-row.sm button { min-height: 44px; padding: 7px 4px; font-size: 11px; border-radius: 6px; border-width: 1.5px; }
 
   /* ── FLOWER GRID ── */
   .flower-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
@@ -360,8 +368,43 @@
   .na-btn {
     background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
     border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    min-height: 44px; display: inline-flex; align-items: center;
   }
   .na-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+
+  /* ── PHASE 4: review screen ── */
+  .review-overlay {
+    position: fixed; inset: 0; background: var(--bg); z-index: 300;
+    overflow-y: auto; padding: 16px; padding-bottom: 110px;
+  }
+  .review-overlay .card-title { color: var(--yellow); }
+  .review-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .review-row:last-child { border-bottom: none; }
+  .review-row .k { color: var(--text-dim); }
+  .review-actions {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 10px; z-index: 301;
+  }
+  .review-actions .btn { flex: 1; min-height: 48px; }
+
+  /* ── PHASE 4: editing bar, schedule-fill tags, warnings ── */
+  .editing-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(240,192,64,.15); border: 1px solid var(--yellow); border-radius: var(--radius);
+    padding: 10px 14px; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--yellow);
+  }
+  .tag-fromschedule {
+    font-size: 10px; font-weight: 600; color: var(--yellow); background: rgba(240,192,64,.15);
+    border: 1px solid var(--yellow); border-radius: 20px; padding: 2px 8px; margin-left: 6px; vertical-align: middle;
+  }
+  .setup-warning {
+    font-size: 12px; color: var(--yellow); background: rgba(240,192,64,.1); border: 1px solid var(--yellow);
+    border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+  }
+
+  /* ── TEAM STATS GRID (task 9, Phase 4) ── */
+  table.stats-grid { white-space: nowrap; font-size: 12px; }
+  table.stats-grid .stat-label { font-weight: 700; color: var(--text); }
 
   /* ── SORTABLE / STICKY TABLE (Averages) ── */
   .table-scroll-card { padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -426,10 +469,18 @@
 
     <!-- STEP: SETUP -->
     <div id="step-setup" class="step active">
+      <div class="editing-bar" id="editingBar" style="display:none;">
+        <span id="editingBarLabel"></span>
+        <button class="btn btn-secondary btn-sm" id="editingCancelBtn">Cancel</button>
+      </div>
+      <div class="editing-bar" id="postSaveQrBanner" style="display:none;background:rgba(62,207,142,.15);border-color:var(--green);color:var(--green);">
+        <span>Match saved.</span>
+        <button class="btn btn-primary btn-sm" id="postSaveQrBtn">Show QR</button>
+      </div>
       <div class="card">
         <div class="card-title">Match Info</div>
         <div class="field">
-          <label>Match Type</label>
+          <label>Match Type <span class="tag-fromschedule" id="tag-matchType" style="display:none;">from schedule</span></label>
           <div class="seg-row" id="matchTypeRow">
             <button data-matchtype="Practice">Practice</button>
             <button data-matchtype="Qualification">Qual</button>
@@ -437,15 +488,15 @@
           </div>
         </div>
         <div class="field">
-          <label>Match Number</label>
+          <label>Match Number <span class="tag-fromschedule" id="tag-matchNumber" style="display:none;">from schedule</span></label>
           <input type="number" id="f-matchNumber" inputmode="numeric" placeholder="e.g. 12" />
         </div>
         <div class="field">
-          <label>Team Number</label>
+          <label>Team Number <span class="tag-fromschedule" id="tag-teamNumber" style="display:none;">from schedule</span></label>
           <input type="number" id="f-teamNumber" inputmode="numeric" placeholder="e.g. 12345" />
         </div>
         <div class="field">
-          <label>Alliance</label>
+          <label>Alliance <span class="tag-fromschedule" id="tag-alliance" style="display:none;">from schedule</span></label>
           <div class="alliance-row">
             <button class="red" data-alliance="red">RED</button>
             <button class="blue" data-alliance="blue">BLUE</button>
@@ -455,6 +506,7 @@
           <label>Scouter Name</label>
           <input type="text" id="f-scouter" placeholder="Your name" />
         </div>
+        <div id="setupWarnings"></div>
       </div>
     </div>
 
@@ -483,14 +535,10 @@
       <div class="card" style="padding:12px">
         <div class="card-title">Auto Path — Draw on Field</div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <div style="display:flex;gap:5px;align-items:center" id="pathSwatches">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap" id="pathSwatches">
             <button class="color-swatch active" style="background:#ffffff" data-color="#ffffff"></button>
-            <button class="color-swatch" style="background:#e74c3c" data-color="#e74c3c"></button>
-            <button class="color-swatch" style="background:#3498db" data-color="#3498db"></button>
-            <button class="color-swatch" style="background:#2ecc71" data-color="#2ecc71"></button>
             <button class="color-swatch" style="background:#f0c040" data-color="#f0c040"></button>
-            <button class="color-swatch" style="background:#e67e22" data-color="#e67e22"></button>
-            <button class="color-swatch" style="background:#9b59b6" data-color="#9b59b6"></button>
+            <button class="color-swatch" style="background:#00e5ff" data-color="#00e5ff"></button>
           </div>
           <button class="path-tool-btn" id="path-eraser-btn">⌫ Erase</button>
         </div>
@@ -648,6 +696,10 @@
 
   <!-- ══════════ PIT PAGE ══════════ -->
   <section id="page-pit" class="page">
+    <div class="editing-bar" id="pitEditingBar" style="display:none;">
+      <span id="pitEditingBarLabel"></span>
+      <button class="btn btn-secondary btn-sm" id="pitEditingCancelBtn">Cancel</button>
+    </div>
     <div class="card">
       <div class="card-title">Pit Scouting</div>
       <div class="field">
@@ -745,21 +797,7 @@
     </div>
 
     <div id="dstep-picker" class="step">
-      <div class="card">
-        <div class="card-title">Our Team</div>
-        <div class="field">
-          <label>Our Team Number</label>
-          <input type="number" id="ourTeamNumber" inputmode="numeric" placeholder="e.g. 12345" />
-        </div>
-        <div class="hint">Projections below are OUR team's averages + the picked partners' averages.</div>
-      </div>
-      <div class="card">
-        <div class="card-title">Alliance Size</div>
-        <div class="seg-row" id="allianceSizeRow">
-          <button data-size="2">2 Robots (default)</button>
-          <button data-size="3">3 Robots (Championship)</button>
-        </div>
-      </div>
+      <div class="hint" style="margin-bottom:12px;">Our team # and alliance size now live in Export &gt; Settings.</div>
       <div class="card">
         <div class="card-title">Pick List (<span id="pickListMaxLabel">max 1</span>)</div>
         <div id="pickListBox"><div class="empty-state">No teams picked yet. Add teams from the pool below.</div></div>
@@ -785,6 +823,63 @@
   <!-- ══════════ EXPORT PAGE ══════════ -->
   <section id="page-export" class="page">
     <div class="card">
+      <div class="card-title">Settings</div>
+      <div class="field">
+        <label>Scouter Name</label>
+        <input type="text" id="s-scouterName" placeholder="Your name" />
+      </div>
+      <div class="field">
+        <label>Station</label>
+        <div class="seg-row" id="stationRow">
+          <button data-station="Red 1">Red 1</button>
+          <button data-station="Red 2">Red 2</button>
+          <button data-station="Blue 1">Blue 1</button>
+          <button data-station="Blue 2">Blue 2</button>
+          <button data-station="">None</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Our Team Number</label>
+        <input type="number" id="ourTeamNumber" inputmode="numeric" placeholder="e.g. 12345" />
+      </div>
+      <div class="hint">Used for Picker RP projections and schedule auto-fill.</div>
+      <div class="field" style="margin-top:10px;">
+        <label>Alliance Size</label>
+        <div class="seg-row" id="allianceSizeRow">
+          <button data-size="2">2 Robots (default)</button>
+          <button data-size="3">3 Robots (Championship)</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Match Schedule</div>
+      <div class="hint">Paste or upload a CSV: <code>type,match,red1,red2,blue1,blue2</code>. When a station is set above, Setup auto-fills from this.</div>
+      <textarea id="scheduleCsvInput" rows="4" placeholder="type,match,red1,red2,blue1,blue2&#10;Q,1,101,102,201,202"></textarea>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="scheduleImportBtn">Import Pasted CSV</button>
+        <button class="btn btn-secondary" id="scheduleUploadBtn">Upload CSV File</button>
+      </div>
+      <input type="file" id="scheduleFileInput" accept=".csv,text/csv" style="display:none" />
+      <div id="scheduleStatus" class="hint"></div>
+      <div id="schedulePreviewWrap" class="table-scroll-card" style="display:none;margin-top:8px;">
+        <table id="schedulePreviewTable" class="sortable-table"></table>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-danger" id="scheduleClearBtn">Clear Schedule</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">QR Sync</div>
+      <div class="hint" id="unsentCountHint">0 unsent entries</div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="showUnsentQrBtn">Show All Unsent as QR</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="scanQrBtn">Scan QR</button>
+      </div>
+      <div id="qrScanStatus" class="hint"></div>
+    </div>
+    <div class="card">
       <div class="card-title">Device Storage</div>
       <div class="hint" id="storageUsage">Checking storage usage…</div>
       <div class="hint" id="storagePersist">Checking storage persistence…</div>
@@ -807,7 +902,7 @@
         <button class="btn btn-secondary" id="importJsonBtn">Restore From Backup</button>
       </div>
       <input type="file" id="importJsonInput" accept="application/json" style="display:none" />
-      <div class="hint">Restoring merges with existing data. Entries already present (matched by id) are skipped automatically; a different entry for the same match # + team is kept but flagged with ⚠ in Data &gt; Matches for you to review.</div>
+      <div class="hint">Restoring merges with existing data by id: the more recently edited version wins, older ones are skipped. A different entry for the same match # + team is kept but flagged with ⚠ in Data &gt; Matches for you to review.</div>
     </div>
     <div class="card">
       <div class="card-title">Danger Zone</div>
@@ -826,6 +921,43 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="review-overlay" id="reviewOverlay" style="display:none;">
+  <h2 class="section-title">Review Match Entry</h2>
+  <div id="reviewContent"></div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="reviewBackBtn">Back to Edit</button>
+    <button class="btn btn-primary" id="reviewConfirmBtn">Confirm &amp; Save</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="qrOverlay" style="display:none;">
+  <h2 class="section-title">Show QR to Receiving Device</h2>
+  <div class="card" style="text-align:center;">
+    <img id="qrImage" style="width:100%;max-width:320px;border-radius:8px;background:#fff;padding:12px;" />
+    <div class="hint" id="qrPartLabel" style="margin-top:8px;"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn btn-secondary" id="qrPrevBtn">◀ Prev</button>
+    <button class="btn btn-secondary" id="qrNextBtn">Next ▶</button>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="qrCloseBtn">Close</button>
+    <button class="btn btn-primary" id="qrMarkSentBtn">Mark as Sent</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="scannerOverlay" style="display:none;">
+  <h2 class="section-title">Scan QR</h2>
+  <video id="scannerVideo" playsinline muted style="width:100%;border-radius:8px;background:#000;"></video>
+  <canvas id="scannerCanvas" style="display:none;"></canvas>
+  <div class="hint" id="scannerStatus" style="margin-top:8px;"></div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="scannerCloseBtn">Close</button>
+  </div>
+</div>
+
+<script src="vendor/qrcode-generator.js"></script>
+<script src="vendor/jsQR.js"></script>
 <script>
 const LS_MATCHES = 'biobuzz2026';
 const LS_PIT = 'biobuzz2026_pit';
@@ -833,6 +965,9 @@ const LS_DRAFT = 'biobuzz2026_draft';
 const LS_PITDRAFT = 'biobuzz2026_pitdraft';
 const LS_ALLIANCE_SIZE = 'biobuzz2026_alliancesize';
 const LS_OUR_TEAM = 'biobuzz2026_ourteam';
+const LS_SCOUTER = 'biobuzz2026_scouter';
+const LS_STATION = 'biobuzz2026_station';
+const LS_SCHEDULE = 'biobuzz2026_schedule';
 
 /* ══════════ ESCAPING ══════════ */
 function esc(s) {
@@ -841,6 +976,10 @@ function esc(s) {
 // Clamp a rating to 0-5 so '★'.repeat(...) can never throw (or render junk)
 // on a malformed/imported value.
 function safeRating(r) { return Math.max(0, Math.min(5, Math.round(Number(r)) || 0)); }
+
+// Short haptic tick on stepper/toggle taps (task 7, Phase 4). No-op where
+// unsupported (all of iOS Safari) — never throws either way.
+function vib() { try { if (navigator.vibrate) navigator.vibrate(10); } catch(e) {} }
 
 /* ══════════ PERSISTENT SAVE-ERROR BANNER ══════════ */
 function showSaveError(msg) {
@@ -1074,7 +1213,18 @@ function migrateV3ToV4(m) {
   return true;
 }
 
-// Full v1->v2->v3->v4 pipeline for one match entry — used by both the
+// v4 -> v5: multi-device sync bookkeeping. updatedAt starts at the entry's
+// original ts (so an un-edited legacy entry doesn't look freshly touched);
+// sent tracks whether this device has shown it as a QR yet.
+function migrateV4ToV5(m) {
+  if (m.schemaVersion >= 5) return false;
+  if (m.updatedAt === undefined) m.updatedAt = m.ts || new Date().toISOString();
+  if (m.sent === undefined) m.sent = false;
+  m.schemaVersion = 5;
+  return true;
+}
+
+// Full v1->v2->v3->v4->v5 pipeline for one match entry — used by both the
 // on-load migration and backup import (so an old backup gets upgraded the
 // same way).
 async function migrateEntryFull(m) {
@@ -1082,6 +1232,7 @@ async function migrateEntryFull(m) {
   if (await migrateMatchEntry(m)) changed = true;
   if (migrateV2ToV3(m)) changed = true;
   if (migrateV3ToV4(m)) changed = true;
+  if (migrateV4ToV5(m)) changed = true;
   return changed;
 }
 
@@ -1471,25 +1622,35 @@ document.querySelectorAll('#matchTypeRow button').forEach(btn => {
     draft.matchType = btn.dataset.matchtype;
     document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+    clearAutoFillTag('matchType');
+    renderSetupWarnings();
     saveDraftAutosave();
   });
 });
 
-document.getElementById('f-matchNumber').addEventListener('input', e => { draft.matchNumber = e.target.value; saveDraftAutosave(); });
-document.getElementById('f-teamNumber').addEventListener('input', e => { draft.teamNumber = e.target.value; saveDraftAutosave(); });
-document.getElementById('f-scouter').addEventListener('input', e => { draft.scouter = e.target.value; saveDraftAutosave(); });
+document.getElementById('f-matchNumber').addEventListener('input', e => { draft.matchNumber = e.target.value; clearAutoFillTag('matchNumber'); renderSetupWarnings(); saveDraftAutosave(); });
+document.getElementById('f-teamNumber').addEventListener('input', e => { draft.teamNumber = e.target.value; clearAutoFillTag('teamNumber'); renderSetupWarnings(); saveDraftAutosave(); });
+document.getElementById('f-scouter').addEventListener('input', e => {
+  draft.scouter = e.target.value;
+  persistedScouter = e.target.value;
+  try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch(err) {}
+  saveDraftAutosave();
+});
 
 document.querySelectorAll('.alliance-row button').forEach(btn => {
   btn.addEventListener('click', () => {
     draft.alliance = btn.dataset.alliance;
     document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+    clearAutoFillTag('alliance');
+    renderSetupWarnings();
     saveDraftAutosave();
   });
 });
 
 document.querySelectorAll('[data-toggle]').forEach(el => {
   el.addEventListener('click', () => {
+    vib();
     const key = el.dataset.toggle;
     draft[key] = !draft[key];
     el.classList.toggle('on', draft[key]);
@@ -1517,6 +1678,7 @@ document.querySelectorAll('[data-stepper]').forEach(el => {
   const key = el.dataset.stepper;
   el.querySelectorAll('button').forEach(btn => {
     btn.addEventListener('click', () => {
+      vib();
       const d = Number(btn.dataset.d);
       draft[key] = Math.max(0, (Number(draft[key])||0) + d);
       el.querySelector('.val').textContent = draft[key];
@@ -1632,10 +1794,12 @@ function restoreFlowerGridUI() {
 }
 
 function resetScoutForm() {
+  document.getElementById('postSaveQrBanner').style.display = 'none';
   draft = blankDraft();
+  draft.scouter = persistedScouter;
   document.getElementById('f-matchNumber').value = '';
   document.getElementById('f-teamNumber').value = '';
-  document.getElementById('f-scouter').value = '';
+  document.getElementById('f-scouter').value = persistedScouter;
   document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('[data-toggle]').forEach(el => el.classList.remove('on'));
@@ -1655,6 +1819,7 @@ function resetScoutForm() {
   if (setStartBtn) setStartBtn.classList.remove('active');
   clearAutoPath();
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+  maybeAutoFillSetup();
 }
 
 /* Composite the bg field layer + the scout's ink layer into one image for
@@ -1666,8 +1831,8 @@ async function captureAutoPathImage() {
   const off = document.createElement('canvas');
   off.width = PATH_W; off.height = PATH_H;
   const octx = off.getContext('2d');
-  octx.drawImage(bg, 0, 0);
-  octx.drawImage(ink, 0, 0);
+  octx.drawImage(bg, 0, 0, PATH_W, PATH_H); // explicit dest size: bg/ink backing buffers are DPR-scaled, off is not
+  octx.drawImage(ink, 0, 0, PATH_W, PATH_H);
   const dataUrl = off.toDataURL('image/jpeg', 0.6);
   const id = newImageId();
   await idbPutImage(id, dataUrl);
@@ -1675,9 +1840,114 @@ async function captureAutoPathImage() {
   return id;
 }
 
-document.getElementById('saveMatchBtn').addEventListener('click', async () => {
+/* ══════════ REVIEW BEFORE SAVE (task 4, Phase 4) ══════════
+   "Save Match Entry" validates then opens a read-only summary; the actual
+   write only happens from Confirm & Save. Back to Edit just closes it —
+   nothing in `draft` is touched either way. */
+function openReviewScreen() {
+  renderReviewScreen();
+  document.getElementById('reviewOverlay').style.display = 'block';
+  window.scrollTo({ top: 0 });
+}
+function closeReviewScreen() {
+  document.getElementById('reviewOverlay').style.display = 'none';
+}
+function renderReviewScreen() {
+  const tempEntry = { ...draft, id: editingId || '__review__', ts: new Date().toISOString() };
+  const poolMatches = editingId
+    ? matches.map(m => String(m.id) === String(editingId) ? tempEntry : m)
+    : [...matches, tempEntry];
+  const est = computeEstimate(poolMatches, tempEntry);
+  const ratingsText = [
+    (draft.ratingDriver !== '' && draft.ratingDriver != null) ? `Driver ${draft.ratingDriver}★` : null,
+    (draft.ratingDefense !== '' && draft.ratingDefense != null) ? `Defense Played ${draft.ratingDefense}★` : null,
+    (draft.ratingHandlingDefense !== '' && draft.ratingHandlingDefense != null) ? `Handling Defense ${draft.ratingHandlingDefense}★` : null,
+  ].filter(Boolean).join(' · ') || 'None set';
+  const flowerLines = FLOWER_NAMES.map(name => {
+    const owner = draft[`flower${name}_owner`], bn = draft[`flower${name}_bottomNectar`], cnt = draft[`flower${name}_count`];
+    if (!owner && !bn && !Number(cnt)) return '';
+    return `<div class="review-row"><span class="k">${esc(name)} Flower</span><span>owner ${esc(owner || '—')} · bottom ${esc(bn || '—')} · ${Number(cnt) || 0} elements</span></div>`;
+  }).join('');
+  const warningsHtml = document.getElementById('setupWarnings').innerHTML;
+  document.getElementById('reviewContent').innerHTML = `
+    <div class="card">
+      <div class="card-title">${esc(matchLabelOf(draft))} · #${esc(draft.teamNumber)}</div>
+      <div class="review-row"><span class="k">Alliance</span><span>${esc(String(draft.alliance).toUpperCase())}</span></div>
+      <div class="review-row"><span class="k">Scouter</span><span>${esc(draft.scouter || '—')}</span></div>
+      <div class="review-row"><span class="k">Start Tile</span><span>${esc(draft.startTile || '—')}</span></div>
+      <div class="review-row"><span class="k">Leave / Park</span><span>${draft.leave ? 'Y' : 'N'} / ${(draft.autoPark?1:0)+(draft.teleopPark?1:0)}/2</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Key Counts</div>
+      <div class="review-row"><span class="k">Auto Pollen</span><span>${Number(draft.autoPollenMade)||0} made / ${Number(draft.autoPollenMissed)||0} missed</span></div>
+      <div class="review-row"><span class="k">Teleop Pollen</span><span>${Number(draft.teleopPollenMade)||0} made / ${Number(draft.teleopPollenMissed)||0} missed</span></div>
+      <div class="review-row"><span class="k">Teleop Nectar</span><span>${Number(draft.teleopNectarMade)||0} made / ${Number(draft.teleopNectarMissed)||0} missed</span></div>
+      <div class="review-row"><span class="k">Alliance Tips (auto/teleop)</span><span>${Number(draft.autoTips)||0} / ${Number(draft.teleopTips)||0}</span></div>
+      <div class="review-row"><span class="k">Cell Elements (end)</span><span>${Number(draft.cellElementsEnd)||0}</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Flower Grid</div>
+      ${flowerLines || '<div class="hint">Nothing placed.</div>'}
+    </div>
+    <div class="card">
+      <div class="card-title">Fouls, Defense &amp; Breakdown</div>
+      <div class="review-row"><span class="k">Minor / Major Fouls</span><span>${Number(draft.minorFouls)||0} / ${Number(draft.majorFouls)||0}</span></div>
+      <div class="review-row"><span class="k">Played Defense</span><span>${draft.defense ? 'Y' : 'N'}</span></div>
+      <div class="review-row"><span class="k">Broke Down</span><span>${draft.brokeDown ? ('Y — ' + esc(draft.brokeDownWhen || '?')) : 'N'}</span></div>
+      <div class="review-row"><span class="k">Ratings</span><span>${ratingsText}</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Estimated Points</div>
+      ${estBreakdownHtml(est)}
+    </div>
+    ${warningsHtml ? `<div class="card">${warningsHtml}</div>` : ''}
+  `;
+}
+document.getElementById('reviewBackBtn').addEventListener('click', closeReviewScreen);
+document.getElementById('reviewConfirmBtn').addEventListener('click', performActualSave);
+
+/* ══════════ EDIT SAVED MATCH ENTRIES (task 5, Phase 4) ══════════
+   Loads a saved entry back into the scout form — including its vector
+   strokes and start square — for correction. Saving writes back to the
+   SAME id (performActualSave branches on editingId). */
+function startEditMatch(id) {
+  const entry = matches.find(m => String(m.id) === String(id));
+  if (!entry) return;
+  editingId = id;
+  draft = { ...blankDraft(), ...JSON.parse(JSON.stringify(entry)) };
+  restoreDraftFieldsUI();
+  // Reconstruct ink from the stored vector strokes (Phase 3) rather than
+  // the saved bg+ink composite JPEG, which can't be cleanly un-merged.
+  if (_pCtx) {
+    _pCtx.clearRect(0, 0, PATH_W, PATH_H);
+    replayStrokes(_pCtx, draft.autoPathStrokes || []);
+  }
+  document.getElementById('editingBarLabel').textContent = `Editing ${matchLabelOf(draft)} / #${draft.teamNumber}`;
+  document.getElementById('editingBar').style.display = 'flex';
+  document.querySelector('nav button[data-page="scout"]').click();
+  document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+  autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+  renderAutoFillTags();
+  renderSetupWarnings();
+  showToast('Loaded for editing');
+}
+function exitEditMode() {
+  editingId = null;
+  document.getElementById('editingBar').style.display = 'none';
+}
+document.getElementById('editingCancelBtn').addEventListener('click', () => {
+  exitEditMode();
+  resetScoutForm();
+});
+
+document.getElementById('saveMatchBtn').addEventListener('click', () => {
   if (!draft.matchType || !draft.matchNumber || !draft.teamNumber || !draft.alliance) {
     showToast('Match Type, Match #, Team #, and Alliance are required', true);
+    document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+    return;
+  }
+  if (!/^\d{1,5}$/.test(String(draft.teamNumber))) {
+    showToast('Team # must be 1-5 digits', true);
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
     return;
   }
@@ -1686,23 +1956,46 @@ document.getElementById('saveMatchBtn').addEventListener('click', async () => {
     document.querySelector('#page-scout .step-nav button[data-step="endgame"]').click();
     return;
   }
+  openReviewScreen();
+});
+
+// The only place a match entry is actually written — new or edited.
+async function performActualSave() {
   try {
+    const oldEntry = editingId ? matches.find(m => String(m.id) === String(editingId)) : null;
     const autoPathId = await captureAutoPathImage();
-    const entry = { ...draft, legacy: false, autoPathId, schemaVersion: 4, id: newEntryId(), ts: new Date().toISOString() };
-    const next = [...matches, entry];
+    const now = new Date().toISOString();
+    let savedEntry, next;
+    if (editingId) {
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 5, id: editingId, ts: oldEntry ? oldEntry.ts : now, updatedAt: now, sent: false };
+      next = matches.map(m => String(m.id) === String(editingId) ? savedEntry : m);
+    } else {
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 5, id: newEntryId(), ts: now, updatedAt: now, sent: false };
+      next = [...matches, savedEntry];
+    }
     const ok = save(LS_MATCHES, next);
     if (!ok) { showToast('Save failed — see banner above', true); return; } // draft untouched, nothing reset
     matches = next;
+    if (oldEntry && oldEntry.autoPathId && oldEntry.autoPathId !== autoPathId) {
+      try { await idbDeleteImage(oldEntry.autoPathId); imgCache.delete(oldEntry.autoPathId); }
+      catch (err) { console.error('Failed to delete old auto-path image', err); }
+    }
     clearSaveError();
-    showToast('Match entry saved ✓');
+    showToast(editingId ? 'Match entry updated ✓' : 'Match entry saved ✓');
     clearDraftAutosave();
+    closeReviewScreen();
+    exitEditMode();
     resetScoutForm();
+    renderData();
+    lastSavedMatchId = savedEntry.id;
+    document.getElementById('postSaveQrBanner').style.display = 'flex';
+    updateUnsentCount();
   } catch (err) {
     console.error('Save match failed', err);
     showSaveError();
     showToast('Save failed — see banner above', true);
   }
-});
+}
 
 /* ══════════ DRAFT AUTOSAVE (match) ══════════ */
 const DRAFT_INK_ID = '__draft_ink__';
@@ -1754,9 +2047,11 @@ function showDraftBanner(snap) {
     banner.style.display = 'none';
   };
 }
-async function applyDraftSnapshot(snap) {
-  draft = { ...blankDraft(), ...snap };
-  delete draft._savedAt;
+// Syncs every Setup/Auto/Teleop/Endgame form control to the current
+// `draft` object. Shared by draft-restore (applyDraftSnapshot) and Edit
+// (startEditMatch) — the only difference between them is how the ink
+// layer gets repopulated, which each caller handles itself afterward.
+function restoreDraftFieldsUI() {
   document.getElementById('f-matchNumber').value = draft.matchNumber || '';
   document.getElementById('f-teamNumber').value = draft.teamNumber || '';
   document.getElementById('f-scouter').value = draft.scouter || '';
@@ -1780,6 +2075,12 @@ async function applyDraftSnapshot(snap) {
   });
   document.getElementById('f-notes').value = draft.notes || '';
   restoreStartPositionUI();
+}
+
+async function applyDraftSnapshot(snap) {
+  draft = { ...blankDraft(), ...snap };
+  delete draft._savedAt;
+  restoreDraftFieldsUI();
   try {
     const inkUrl = await idbGetImage(DRAFT_INK_ID);
     if (inkUrl && _pCtx) {
@@ -1811,6 +2112,7 @@ document.getElementById('p-notes').addEventListener('input', e => { pitDraft.not
 
 document.querySelectorAll('[data-ptoggle]').forEach(el => {
   el.addEventListener('click', () => {
+    vib();
     const key = el.dataset.ptoggle;
     pitDraft[key] = !pitDraft[key];
     el.classList.toggle('on', pitDraft[key]);
@@ -1928,26 +2230,63 @@ function restorePitDraftIfAny() {
   renderPitPhotoGrid();
 }
 
+let editingPitId = null;
 document.getElementById('savePitBtn').addEventListener('click', async () => {
   if (!pitDraft.teamNumber) {
     showToast('Team # is required', true);
     return;
   }
   try {
-    const entry = { ...pitDraft, schemaVersion: 2, id: newEntryId(), ts: new Date().toISOString() };
-    const next = [...pits, entry];
+    const now = new Date().toISOString();
+    let entry, next;
+    if (editingPitId) {
+      const old = pits.find(p => String(p.id) === String(editingPitId));
+      entry = { ...pitDraft, schemaVersion: 2, id: editingPitId, ts: old ? old.ts : now, updatedAt: now };
+      next = pits.map(p => String(p.id) === String(editingPitId) ? entry : p);
+    } else {
+      entry = { ...pitDraft, schemaVersion: 2, id: newEntryId(), ts: now, updatedAt: now };
+      next = [...pits, entry];
+    }
     const ok = save(LS_PIT, next);
     if (!ok) { showToast('Save failed — see banner above', true); return; }
     pits = next;
     clearSaveError();
-    showToast('Pit entry saved ✓');
+    showToast(editingPitId ? 'Pit entry updated ✓' : 'Pit entry saved ✓');
     clearPitDraftAutosave();
+    exitEditPitMode();
     resetPitForm();
+    renderData();
   } catch (err) {
     console.error('Save pit failed', err);
     showSaveError();
     showToast('Save failed — see banner above', true);
   }
+});
+
+function startEditPit(id) {
+  const entry = pits.find(p => String(p.id) === String(id));
+  if (!entry) return;
+  editingPitId = id;
+  pitDraft = { ...blankPit(), ...JSON.parse(JSON.stringify(entry)) };
+  document.getElementById('p-teamNumber').value = pitDraft.teamNumber || '';
+  document.getElementById('p-teamName').value = pitDraft.teamName || '';
+  document.getElementById('p-drivetrain').value = pitDraft.drivetrain || '';
+  document.getElementById('p-lang').value = pitDraft.lang || '';
+  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.toggle('on', !!pitDraft[el.dataset.ptoggle]));
+  document.getElementById('p-notes').value = pitDraft.notes || '';
+  renderPitPhotoGrid();
+  document.getElementById('pitEditingBarLabel').textContent = `Editing Pit #${pitDraft.teamNumber}`;
+  document.getElementById('pitEditingBar').style.display = 'flex';
+  document.querySelector('nav button[data-page="pit"]').click();
+  showToast('Loaded for editing');
+}
+function exitEditPitMode() {
+  editingPitId = null;
+  document.getElementById('pitEditingBar').style.display = 'none';
+}
+document.getElementById('pitEditingCancelBtn').addEventListener('click', () => {
+  exitEditPitMode();
+  resetPitForm();
 });
 
 /* ══════════ DATA RENDERING ══════════ */
@@ -1958,6 +2297,7 @@ function renderData() {
   renderPitList();
   renderAllianceMatchSelect();
   renderPicker();
+  updateUnsentCount();
 }
 
 // Ids are compared as strings throughout — entries may carry old numeric
@@ -2019,7 +2359,7 @@ function renderMatchList() {
     <div class="entry">
       <div class="entry-top">
         <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
-        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}</span>
+        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}</span>
       </div>
       <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.legacyRating ? '· legacy rating ' + '★'.repeat(safeRating(m.legacyRating)) : ''}</div>
       <div class="entry-stats">
@@ -2031,10 +2371,19 @@ function renderMatchList() {
       </div>
       ${estBreakdownHtml(est)}
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
-      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button></div>
+      <div class="entry-actions">
+        <button class="btn btn-secondary btn-sm" data-editmatch="${esc(m.id)}">Edit</button>
+        <button class="btn btn-secondary btn-sm" data-qrmatch="${esc(m.id)}">Show QR</button>
+        <button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button>
+      </div>
     </div>
   `;
   }).join('');
+  el.querySelectorAll('[data-editmatch]').forEach(b => b.addEventListener('click', () => startEditMatch(b.dataset.editmatch)));
+  el.querySelectorAll('[data-qrmatch]').forEach(b => b.addEventListener('click', () => {
+    const entry = matches.find(m => String(m.id) === String(b.dataset.qrmatch));
+    if (entry) openQrForEntries([entry]);
+  }));
   el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(b.dataset.delmatch)));
 }
 
@@ -2110,15 +2459,23 @@ function renderTeamDetail() {
   const breakdownWhenHtml = Object.keys(stats.brokeDownWhenCounts).length
     ? Object.entries(stats.brokeDownWhenCounts).map(([k,v]) => `${esc(k)}: ${v}`).join(', ')
     : '—';
-  const pointRow = (label, key) => `
-    <div class="est-breakdown">
-      <span style="min-width:62px;display:inline-block;">${label}</span>
-      <span>avg <b>${stats[key].avg.toFixed(1)}</b></span>
-      <span>min <b>${stats[key].min.toFixed(1)}</b></span>
-      <span>max <b>${stats[key].max.toFixed(1)}</b></span>
-      <span>std <b>${stats[key].std.toFixed(1)}</b></span>
-      <span>last-3 <b>${stats[key].last3.toFixed(1)}</b></span>
-    </div>`;
+  // Task 9, Phase 4: a real grid instead of flex-wrap spans — on a narrow
+  // phone the old layout wrapped mid-row ("last-3" landing under "Total"
+  // with no label of its own). A table never wraps a cell mid-row.
+  const pointStatsTable = `
+    <table class="stats-grid">
+      <tr><th></th><th class="num">Avg</th><th class="num">Min</th><th class="num">Max</th><th class="num">Std</th><th class="num">Last-3</th></tr>
+      ${['total','auto','teleop','endgame','penalties'].map(key => `
+        <tr>
+          <td class="stat-label">${key.charAt(0).toUpperCase() + key.slice(1)}</td>
+          <td class="num">${stats[key].avg.toFixed(1)}</td>
+          <td class="num">${stats[key].min.toFixed(1)}</td>
+          <td class="num">${stats[key].max.toFixed(1)}</td>
+          <td class="num">${stats[key].std.toFixed(1)}</td>
+          <td class="num">${stats[key].last3.toFixed(1)}</td>
+        </tr>
+      `).join('')}
+    </table>`;
   el.innerHTML = `
     <div class="card">
       <div class="card-title">Team #${esc(team)} Summary${includePractice ? '' : ' (excl. Practice)'}</div>
@@ -2143,12 +2500,8 @@ function renderTeamDetail() {
         <span>Defense Played: <b>${stats.avgRatingDefense === null ? '—' : stats.avgRatingDefense.toFixed(1)}</b></span>
         <span>Handling Defense: <b>${stats.avgRatingHandlingDefense === null ? '—' : stats.avgRatingHandlingDefense.toFixed(1)}</b></span>
       </div>
-      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Point Breakdown (avg / min / max / std / last-3)</h2>
-      ${pointRow('Total', 'total')}
-      ${pointRow('Auto', 'auto')}
-      ${pointRow('Teleop', 'teleop')}
-      ${pointRow('Endgame', 'endgame')}
-      ${pointRow('Penalties', 'penalties')}
+      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Point Breakdown</h2>
+      <div class="table-scroll-card" style="margin:0 -14px -14px;">${pointStatsTable}</div>
     </div>
     ${pitEntry ? `
     <div class="card">
@@ -2247,22 +2600,21 @@ function renderTeamOverlay(team) {
 
   if (withStrokes.length) {
     const cv = document.getElementById('teamOverlayCanvas');
-    const ctx = cv.getContext('2d');
-    drawFieldArt(ctx);
+    const ctx = hidpi(cv);
+    drawFieldArt(ctx, cv);
     withStrokes.forEach((m, i) => {
       const key = matchKeyOf(m);
       if (teamOverlayIsolated && teamOverlayIsolated !== key) return;
       const color = OVERLAY_COLORS[i % OVERLAY_COLORS.length];
       const off = document.createElement('canvas');
-      off.width = PATH_W; off.height = PATH_H;
-      const octx = off.getContext('2d');
+      const octx = hidpi(off);
       replayStrokes(octx, m.autoPathStrokes, color);
       if (m.startX !== null && m.startX !== undefined && m.startY !== null && m.startY !== undefined) {
         drawStartSquare(octx, m.startX, m.startY, m.alliance);
       }
       ctx.save();
       ctx.globalAlpha = 0.6;
-      ctx.drawImage(off, 0, 0);
+      ctx.drawImage(off, 0, 0, PATH_W, PATH_H); // explicit dest size: off's backing buffer is DPR-scaled, not PATH_W-natural
       ctx.restore();
     });
     document.querySelectorAll('#overlayLegend button').forEach(b => {
@@ -2289,9 +2641,13 @@ function renderPitList() {
       </div>
       ${p.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(p.notes)}"</div>` : ''}
       ${(p.photoIds||[]).length ? `<div class="photo-grid">${p.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
-      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delpit="${esc(p.id)}">Delete</button></div>
+      <div class="entry-actions">
+        <button class="btn btn-secondary btn-sm" data-editpit="${esc(p.id)}">Edit</button>
+        <button class="btn btn-danger btn-sm" data-delpit="${esc(p.id)}">Delete</button>
+      </div>
     </div>
   `).join('');
+  el.querySelectorAll('[data-editpit]').forEach(b => b.addEventListener('click', () => startEditPit(b.dataset.editpit)));
   el.querySelectorAll('[data-delpit]').forEach(b => b.addEventListener('click', () => deletePit(b.dataset.delpit)));
 }
 
@@ -2430,8 +2786,32 @@ document.getElementById('exportJson').addEventListener('click', async () => {
 
 // Shared by the real import handler and the ?test=1 self-test. Ids are
 // compared as strings so e.g. 123 and "123" dedupe as the same entry.
+// Shared updatedAt-based merge (task 6, Phase 4): when an incoming entry's
+// id already exists, the one with the newer updatedAt (falling back to ts)
+// wins; ids are compared as strings. ISO timestamps sort correctly as
+// plain strings, so no Date parsing is needed. Used by both backup restore
+// and QR import.
+function mergeEntriesByUpdatedAt(existing, incoming) {
+  const byId = new Map(existing.map(e => [String(e.id), e]));
+  let added = 0, updated = 0, skipped = 0;
+  for (const inc of incoming) {
+    const key = String(inc.id);
+    const cur = byId.get(key);
+    if (!cur) {
+      byId.set(key, inc);
+      added++;
+    } else {
+      const curStamp = cur.updatedAt || cur.ts || '';
+      const incStamp = inc.updatedAt || inc.ts || '';
+      if (incStamp > curStamp) { byId.set(key, inc); updated++; }
+      else skipped++;
+    }
+  }
+  return { merged: [...byId.values()], added, updated, skipped };
+}
+
 async function mergeImportedData(data) {
-  let newM = 0, dupM = 0, newP = 0, dupP = 0;
+  let newM = 0, updM = 0, dupM = 0, newP = 0, updP = 0, dupP = 0;
 
   if (data.images && typeof data.images === 'object') {
     for (const [id, dataUrl] of Object.entries(data.images)) {
@@ -2441,27 +2821,19 @@ async function mergeImportedData(data) {
   }
 
   if (Array.isArray(data.matches)) {
-    const existingIds = new Set(matches.map(m => String(m.id)));
-    for (const m of data.matches) {
-      if (existingIds.has(String(m.id))) { dupM++; continue; }
-      await migrateEntryFull(m); // handles legacy (v1/v2) backups too
-      matches.push(m);
-      existingIds.add(String(m.id));
-      newM++;
-    }
+    for (const m of data.matches) await migrateEntryFull(m); // handles legacy (v1-v4) backups too, and stamps updatedAt
+    const r = mergeEntriesByUpdatedAt(matches, data.matches);
+    matches = r.merged;
+    newM = r.added; updM = r.updated; dupM = r.skipped;
   }
   if (Array.isArray(data.pits)) {
-    const existingIds = new Set(pits.map(p => String(p.id)));
-    for (const p of data.pits) {
-      if (existingIds.has(String(p.id))) { dupP++; continue; }
-      await migratePitEntry(p);
-      pits.push(p);
-      existingIds.add(String(p.id));
-      newP++;
-    }
+    for (const p of data.pits) await migratePitEntry(p);
+    const r = mergeEntriesByUpdatedAt(pits, data.pits);
+    pits = r.merged;
+    newP = r.added; updP = r.updated; dupP = r.skipped;
   }
 
-  return { newM, dupM, newP, dupP };
+  return { newM, updM, dupM, newP, updP, dupP };
 }
 
 document.getElementById('importJsonBtn').addEventListener('click', () => document.getElementById('importJsonInput').click());
@@ -2472,12 +2844,12 @@ document.getElementById('importJsonInput').addEventListener('change', async (e) 
   try {
     const text = await file.text();
     const data = JSON.parse(text);
-    const { newM, dupM, newP, dupP } = await mergeImportedData(data);
+    const { newM, updM, dupM, newP, updP, dupP } = await mergeImportedData(data);
     const okM = save(LS_MATCHES, matches);
     const okP = save(LS_PIT, pits);
     if (!okM || !okP) { showToast('Import partially failed — see banner above', true); renderData(); return; }
     clearSaveError();
-    showToast(`Imported ${newM + newP} new, skipped ${dupM + dupP} duplicates`);
+    showToast(`Imported: ${newM + newP} new, ${updM + updP} updated, ${dupM + dupP} already up to date`);
     renderData();
   } catch (err) {
     console.error('Import failed', err);
@@ -2543,6 +2915,27 @@ async function renderStorageUsage() {
    only at save time (captureAutoPathImage). */
 const FIELD_PX = 700, FIELD_PAD = 22;
 const PATH_W = FIELD_PX + FIELD_PAD, PATH_H = FIELD_PX + FIELD_PAD, PATH_BG = '#464c63';
+
+// ── HI-DPI CANVAS (task 8, Phase 4) ──
+// PATH_W/PATH_H stay the LOGICAL field size everywhere (pointer mapping,
+// fieldXToPx/pxToFieldX, stroke storage, drawFieldArt — none of that
+// changes). Only the backing pixel buffer of a displayed canvas gets
+// multiplied by DPR, with the context scaled to match, so existing drawing
+// code keeps working in logical units while rendering sharply. The one
+// place this leaks through is raw buffer access (getImageData/putImageData
+// bypass the transform) — those call sites multiply by DPR explicitly.
+const DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+function hidpi(canvas) {
+  canvas.width = Math.round(PATH_W * DPR);
+  canvas.height = Math.round(PATH_H * DPR);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  return ctx;
+}
+// getImageData/putImageData ignore the canvas transform and always address
+// the raw backing buffer, so a full-canvas snapshot must ask for the
+// DPR-scaled buffer size, not the logical PATH_W/PATH_H.
+function inkFullSnapshot() { return _pCtx.getImageData(0, 0, Math.round(PATH_W * DPR), Math.round(PATH_H * DPR)); }
 const FIELD_OX = FIELD_PAD, FIELD_OY = 0;
 let _bgCtx = null;
 let _pCtx = null, _pDrawing = false, _pLX = 0, _pLY = 0, _pColor = '#ffffff', _pThick = 2, _pEraser = false, _pUndo = [];
@@ -2558,8 +2951,8 @@ function initAutoPathCanvas() {
   const bg = document.getElementById('auto-path-bg-canvas');
   const cv = document.getElementById('auto-path-canvas');
   if (!bg || !cv || _pCtx) return;
-  _bgCtx = bg.getContext('2d');
-  _pCtx = cv.getContext('2d');
+  _bgCtx = hidpi(bg);
+  _pCtx = hidpi(cv);
   drawPathField(); // draws onto the bg layer only; ink layer stays transparent
   cv.addEventListener('mousedown', e => _pStart(e, cv));
   cv.addEventListener('mousemove', e => _pMove(e, cv));
@@ -2609,7 +3002,7 @@ function _pStart(e, cv) {
   _inkTouched = true;
   _pLX = x; _pLY = y;
   _currentStrokePts = [[x, y]];
-  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  _pUndo.push(inkFullSnapshot());
   _strokeUndo.push(JSON.parse(JSON.stringify(draft.autoPathStrokes)));
   if (_pUndo.length > 30) _pUndo.shift();
   if (_strokeUndo.length > 30) _strokeUndo.shift();
@@ -2658,7 +3051,7 @@ function undoAutoPath() {
 }
 function clearAutoPath() {
   if (!_pCtx) return;
-  _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  _pUndo.push(inkFullSnapshot());
   _strokeUndo.push(JSON.parse(JSON.stringify(draft.autoPathStrokes)));
   if (_pUndo.length > 30) _pUndo.shift();
   if (_strokeUndo.length > 30) _strokeUndo.shift();
@@ -2788,11 +3181,23 @@ const IN = FIELD_PX / FIELD_IN;
 // reused for the Team Auto Overlay canvas (Data > By Team) as well as the
 // scouting canvas's background layer. Geometry/appearance unchanged from
 // Phase 1 — this is a structural extraction only.
-function drawFieldArt(c) {
+// canvasEl (optional): the displayed <canvas> DOM element, used only to
+// compute how much to scale text. Canvas drawing happens in LOGICAL
+// field-pixel units (PATH_W wide), but the element is displayed at
+// whatever CSS width its card allows (e.g. ~350px on a 390px phone) — a
+// literal "9px" canvas font would render under 5 CSS px there. Every font
+// size below is named for its target ON-SCREEN size and scaled up by the
+// logical:displayed ratio so it actually reads that size, regardless of
+// viewport. Falls back to a 350px assumption for an unattached/off-screen
+// canvas (e.g. the export composite), which just reproduces the old sizes.
+function drawFieldArt(c, canvasEl) {
   const W = PATH_W, H = PATH_H;
   const px = (v) => v * IN;
   const fx = (v) => FIELD_OX + v * IN;
   const fy = (v) => FIELD_OY + v * IN;
+  const displayedW = (canvasEl && canvasEl.getBoundingClientRect().width) || 350;
+  const textScale = W / displayedW;
+  const fz = (cssPx) => Math.round(cssPx * textScale);
 
   c.fillStyle = PATH_BG; c.fillRect(0, 0, W, H);
 
@@ -2830,7 +3235,7 @@ function drawFieldArt(c) {
   function zoneRect(z) {
     const x = fx(z.x), y = fy(z.y), w = px(z.w), h = px(z.h);
     c.fillStyle = z.color; c.fillRect(x, y, w, h);
-    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '9px sans-serif'; c.textAlign = 'center';
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = fz(11) + 'px sans-serif'; c.textAlign = 'center';
     c.save();
     c.translate(x + w / 2, y + h / 2);
     if (h > w) c.rotate(-Math.PI / 2); // rotate label upright on side-wall zones
@@ -2844,7 +3249,7 @@ function drawFieldArt(c) {
   FIELD_CONFIG.gardens.forEach(g => {
     const x = fx(g.x), y = fy(g.y), w = px(g.w), h = px(g.h);
     c.fillStyle = g.color; c.fillRect(x, y, w, h);
-    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '9px sans-serif'; c.textAlign = 'center';
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = fz(11) + 'px sans-serif'; c.textAlign = 'center';
     const labelY = g.y < FIELD_CONFIG.center ? (y + h + 10) : (y - 6); // below if on top wall, above if on bottom wall
     c.fillText(g.id, x + w / 2, labelY);
   });
@@ -2855,7 +3260,7 @@ function drawFieldArt(c) {
     c.fillStyle = 'rgba(240,192,64,.9)';
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#16181f'; c.lineWidth = 1.5; c.stroke();
-    c.fillStyle = '#16181f'; c.font = '8px sans-serif'; c.textAlign = 'center';
+    c.fillStyle = '#16181f'; c.font = fz(11) + 'px sans-serif'; c.textAlign = 'center';
     c.fillText('FL', x, y + 3);
   });
 
@@ -2873,9 +3278,10 @@ function drawFieldArt(c) {
   // HIVE label — centered at x=72in, below the lowest HIVE cell, on a dark pill
   {
     const lx = fx(FIELD_CONFIG.center), ly = fy(104);
-    c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const hiveFontPx = fz(13);
+    c.font = 'bold ' + hiveFontPx + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     const textW = c.measureText('HIVE').width;
-    const padX = 6, padY = 3, pillW = textW + padX * 2, pillH = 13 + padY * 2;
+    const padX = 6, padY = 4, pillW = textW + padX * 2, pillH = hiveFontPx + padY * 2;
     c.fillStyle = 'rgba(10,11,15,.75)';
     if (c.roundRect) { c.beginPath(); c.roundRect(lx - pillW / 2, ly - pillH / 2, pillW, pillH, 5); c.fill(); }
     else { c.fillRect(lx - pillW / 2, ly - pillH / 2, pillW, pillH); }
@@ -2887,7 +3293,7 @@ function drawFieldArt(c) {
   // TILE coordinate labels, OUTSIDE the perimeter — columns A-F centered under
   // each column below the bottom wall, rows 1-6 centered beside each row left
   // of the red wall (row 1 = audience side), per Fig 9-5.
-  c.fillStyle = 'rgba(255,255,255,.5)'; c.font = '9px sans-serif';
+  c.fillStyle = 'rgba(255,255,255,.5)'; c.font = fz(11) + 'px sans-serif';
   const cols = ['A', 'B', 'C', 'D', 'E', 'F'];
   c.textAlign = 'center';
   cols.forEach((label, i) => { c.fillText(label, fx(i * 24 + 12), fy(144) + FIELD_PAD / 2 + 3); });
@@ -2902,7 +3308,7 @@ function drawFieldArt(c) {
 // never touched by Erase/Undo/Clear, which only affect the ink layer.
 function drawPathField() {
   if (!_bgCtx) return;
-  drawFieldArt(_bgCtx);
+  drawFieldArt(_bgCtx, document.getElementById('auto-path-bg-canvas'));
   if (draft.startX !== null && draft.startY !== null) drawStartSquare(_bgCtx, draft.startX, draft.startY, draft.alliance);
 }
 
@@ -3113,6 +3519,475 @@ function renderAllianceSizeUI() {
   document.getElementById('pickListMaxLabel').textContent = `max ${allianceSize - 1}`;
 }
 renderAllianceSizeUI();
+
+/* ══════════ SETTINGS: scouter name + station (task 1, Phase 4) ══════════
+   Persisted defaults that carry forward between matches. The Setup step's
+   own scouter field reads/writes the same localStorage key so editing it
+   there updates the default too — "keep it in sync" without extra state. */
+let persistedScouter = (() => { try { return localStorage.getItem(LS_SCOUTER) || ''; } catch(e) { return ''; } })();
+let station = (() => { try { return localStorage.getItem(LS_STATION) || ''; } catch(e) { return ''; } })();
+document.getElementById('s-scouterName').value = persistedScouter;
+document.getElementById('s-scouterName').addEventListener('input', e => {
+  persistedScouter = e.target.value;
+  try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch(err) {}
+});
+document.querySelectorAll('#stationRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    station = btn.dataset.station;
+    try { localStorage.setItem(LS_STATION, station); } catch(e) {}
+    renderStationUI();
+    maybeAutoFillSetup();
+  });
+});
+function renderStationUI() {
+  document.querySelectorAll('#stationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
+}
+renderStationUI();
+
+// 'Red 1' -> { alliance: 'red', col: 'red1' }, '' -> null.
+function stationToSlot(st) {
+  if (!st) return null;
+  const [color, num] = st.split(' ');
+  return { alliance: color.toLowerCase(), col: color.toLowerCase() + num };
+}
+
+/* ══════════ MATCH SCHEDULE IMPORT (task 2, Phase 4) ══════════
+   Tolerant CSV parser: accepts Q/P shorthand or full words for match type,
+   trims whitespace, skips blank lines, tolerates (and skips) a header row,
+   and reports each bad row by line number instead of failing the whole
+   import. */
+function normalizeMatchType(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'q' || s.startsWith('qual')) return 'Qualification';
+  if (s === 'p' || s.startsWith('playoff') || s.startsWith('elim')) return 'Playoff';
+  if (s.startsWith('prac')) return 'Practice';
+  return null;
+}
+function parseScheduleCsv(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const rows = [];
+  const errors = [];
+  let headerSeen = false;
+  lines.forEach((rawLine, i) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    const parts = line.split(',').map(s => s.trim());
+    if (!headerSeen && /^type$/i.test(parts[0])) { headerSeen = true; return; }
+    headerSeen = true;
+    if (parts.length < 6) { errors.push(`Line ${i + 1}: expected 6 columns, got ${parts.length}`); return; }
+    const [typeRaw, match, red1, red2, blue1, blue2] = parts;
+    const type = normalizeMatchType(typeRaw);
+    if (!type) { errors.push(`Line ${i + 1}: unrecognized match type "${typeRaw}"`); return; }
+    if (!match || !/^\d+$/.test(match)) { errors.push(`Line ${i + 1}: bad match number "${match}"`); return; }
+    if (!red1 || !red2 || !blue1 || !blue2) { errors.push(`Line ${i + 1}: missing a team number`); return; }
+    rows.push({ type, match, red1, red2, blue1, blue2 });
+  });
+  return { rows, errors };
+}
+
+let schedule = (() => { try { return JSON.parse(localStorage.getItem(LS_SCHEDULE)) || []; } catch(e) { return []; } })();
+
+function renderSchedulePreview() {
+  const wrap = document.getElementById('schedulePreviewWrap');
+  const table = document.getElementById('schedulePreviewTable');
+  if (!schedule.length) { wrap.style.display = 'none'; table.innerHTML = ''; return; }
+  wrap.style.display = '';
+  const sorted = [...schedule].sort((a,b) => (MATCH_TYPE_ORDER[a.type]??1) - (MATCH_TYPE_ORDER[b.type]??1) || Number(a.match) - Number(b.match));
+  table.innerHTML = `
+    <tr><th>Type</th><th>Match</th><th>Red 1</th><th>Red 2</th><th>Blue 1</th><th>Blue 2</th></tr>
+    ${sorted.map(r => `<tr><td>${esc(r.type)}</td><td>${esc(r.match)}</td><td>${esc(r.red1)}</td><td>${esc(r.red2)}</td><td>${esc(r.blue1)}</td><td>${esc(r.blue2)}</td></tr>`).join('')}
+  `;
+}
+function applyScheduleImport(text) {
+  const { rows, errors } = parseScheduleCsv(text);
+  if (!rows.length) {
+    document.getElementById('scheduleStatus').innerHTML = `<span style="color:var(--red)">No valid rows found.${errors.length ? ' ' + esc(errors[0]) : ''}</span>`;
+    return;
+  }
+  schedule = rows;
+  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+  renderSchedulePreview();
+  const errHtml = errors.length ? ` — ${errors.length} row(s) skipped: ${esc(errors.slice(0,3).join('; '))}${errors.length>3?'…':''}` : '';
+  document.getElementById('scheduleStatus').innerHTML = `Imported ${rows.length} matches${errHtml}`;
+  maybeAutoFillSetup();
+}
+document.getElementById('scheduleImportBtn').addEventListener('click', () => {
+  applyScheduleImport(document.getElementById('scheduleCsvInput').value);
+});
+document.getElementById('scheduleUploadBtn').addEventListener('click', () => document.getElementById('scheduleFileInput').click());
+document.getElementById('scheduleFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  document.getElementById('scheduleCsvInput').value = text;
+  applyScheduleImport(text);
+  e.target.value = '';
+});
+document.getElementById('scheduleClearBtn').addEventListener('click', () => {
+  if (!confirm('Clear the imported match schedule?')) return;
+  schedule = [];
+  try { localStorage.removeItem(LS_SCHEDULE); } catch(e) {}
+  document.getElementById('scheduleCsvInput').value = '';
+  document.getElementById('scheduleStatus').textContent = 'Schedule cleared.';
+  renderSchedulePreview();
+});
+renderSchedulePreview();
+
+/* ══════════ QR TRANSFER (tasks 10-11, Phase 4) ══════════
+   Payload: match entries only (not pit), short keys, no images, strokes
+   included, gzip via CompressionStream when available. Split into ≤700
+   char URLs of the form biobuzz.html#import=<sessionId>.<part>.<total>.<data>,
+   where sessionId is prefixed 'g'/'r' to record whether the payload is
+   gzipped (keeps exactly the 4 dot-separated fields the spec asked for,
+   instead of adding a 5th). */
+
+// Long key -> short key, in a fixed order so both sides agree without
+// transmitting the map itself. Per-entry `sent` is deliberately NOT
+// included — it's local bookkeeping for the SENDING device, meaningless
+// on the receiver, which always starts an incoming entry as unsent.
+const QR_KEY_MAP = [
+  ['id','i'], ['matchType','mt'], ['matchNumber','mn'], ['teamNumber','tn'], ['alliance','al'],
+  ['scouter','sc'], ['ts','ts'], ['updatedAt','u'], ['legacy','lg'], ['schemaVersion','sv'],
+  ['leave','lv'], ['autoPark','ap'], ['teleopPark','tp'],
+  ['startX','sx'], ['startY','sy'], ['startTile','st'],
+  ['autoPollenMade','apm'], ['autoPollenMissed','apx'],
+  ['teleopPollenMade','tpm'], ['teleopPollenMissed','tpx'],
+  ['teleopNectarMade','tnm'], ['teleopNectarMissed','tnx'],
+  ['autoTips','at'], ['teleopTips','tt'], ['cellElementsEnd','ce'],
+  ['flowerTop_owner','fto'], ['flowerTop_bottomNectar','ftb'], ['flowerTop_count','ftc'],
+  ['flowerRight_owner','fro'], ['flowerRight_bottomNectar','frb'], ['flowerRight_count','frc'],
+  ['flowerLeft_owner','flo'], ['flowerLeft_bottomNectar','flb'], ['flowerLeft_count','flc'],
+  ['flowerBottom_owner','fbo'], ['flowerBottom_bottomNectar','fbb'], ['flowerBottom_count','fbc'],
+  ['pollenFlower','pf'], ['nectarFlower','nf'], ['ownGarden','og'], ['opponentGarden','opg'],
+  ['minorFouls','mf'], ['majorFouls','mj'], ['defense','df'],
+  ['brokeDown','bd'], ['brokeDownWhen','bw'],
+  ['ratingDriver','rd'], ['ratingDefense','rdf'], ['ratingHandlingDefense','rhd'], ['legacyRating','lr'],
+  ['notes','no'],
+];
+const QR_STROKE_KEY_MAP = [['color','c'], ['width','w'], ['erase','e'], ['pts','p']];
+function shortenEntry(m) {
+  const out = {};
+  QR_KEY_MAP.forEach(([long, short]) => { if (m[long] !== undefined) out[short] = m[long]; });
+  out.aps = (Array.isArray(m.autoPathStrokes) ? m.autoPathStrokes : []).map(st => {
+    const s = {};
+    QR_STROKE_KEY_MAP.forEach(([long, short]) => { if (st[long] !== undefined) s[short] = st[long]; });
+    return s;
+  });
+  return out;
+}
+function expandEntry(s) {
+  const out = {};
+  QR_KEY_MAP.forEach(([long, short]) => { if (s[short] !== undefined) out[long] = s[short]; });
+  out.autoPathStrokes = (Array.isArray(s.aps) ? s.aps : []).map(st => {
+    const o = {};
+    QR_STROKE_KEY_MAP.forEach(([long, short]) => { if (st[short] !== undefined) o[long] = st[short]; });
+    return o;
+  });
+  out.sent = false; // always unsent on arrival — this device hasn't transmitted it onward
+  out.autoPathId = null; // images never travel over QR; sweepOrphanImages leaves this alone (null, not a dangling id)
+  return out;
+}
+
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function base64UrlToBytes(str) {
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (str.length % 4) str += '=';
+  const bin = atob(str);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+async function gzipBytes(bytes) {
+  const cs = new CompressionStream('gzip');
+  const writer = cs.writable.getWriter();
+  writer.write(bytes); writer.close();
+  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+}
+async function gunzipBytes(bytes) {
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes); writer.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+async function encodeEntriesForQr(entries) {
+  const json = JSON.stringify(entries.map(shortenEntry));
+  let bytes = new TextEncoder().encode(json);
+  let compressed = false;
+  if (typeof CompressionStream !== 'undefined') {
+    try { bytes = await gzipBytes(bytes); compressed = true; } catch (err) { compressed = false; }
+  }
+  return { b64url: bytesToBase64Url(bytes), compressed };
+}
+const QR_CHUNK_CHARS = 600; // data chars per part; + url/session overhead keeps the full URL under ~700
+function buildQrUrls(sessionId, b64url) {
+  const dataParts = [];
+  for (let i = 0; i < b64url.length; i += QR_CHUNK_CHARS) dataParts.push(b64url.slice(i, i + QR_CHUNK_CHARS));
+  const total = dataParts.length || 1;
+  const origin = location.origin + location.pathname;
+  return dataParts.length ? dataParts.map((p, idx) => `${origin}#import=${sessionId}.${idx + 1}.${total}.${p}`)
+                           : [`${origin}#import=${sessionId}.1.1.`];
+}
+
+let qrState = { urls: [], index: 0, entryIds: [] };
+async function openQrForEntries(entries) {
+  if (!entries.length) { showToast('Nothing to show', true); return; }
+  const { b64url, compressed } = await encodeEntriesForQr(entries);
+  const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
+  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: entries.map(e => String(e.id)) };
+  renderQrPart();
+  document.getElementById('qrOverlay').style.display = 'block';
+}
+function renderQrPart() {
+  const url = qrState.urls[qrState.index];
+  const qr = qrcode(0, 'L');
+  qr.addData(url);
+  qr.make();
+  document.getElementById('qrImage').src = qr.createDataURL(4, 8);
+  document.getElementById('qrPartLabel').textContent = `Part ${qrState.index + 1} of ${qrState.urls.length}`;
+  document.getElementById('qrPrevBtn').disabled = qrState.index === 0;
+  document.getElementById('qrNextBtn').disabled = qrState.index === qrState.urls.length - 1;
+}
+document.getElementById('qrPrevBtn').addEventListener('click', () => { if (qrState.index > 0) { qrState.index--; renderQrPart(); } });
+document.getElementById('qrNextBtn').addEventListener('click', () => { if (qrState.index < qrState.urls.length - 1) { qrState.index++; renderQrPart(); } });
+document.getElementById('qrCloseBtn').addEventListener('click', () => { document.getElementById('qrOverlay').style.display = 'none'; });
+document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
+  const ids = new Set(qrState.entryIds);
+  matches = matches.map(m => ids.has(String(m.id)) ? { ...m, sent: true } : m);
+  save(LS_MATCHES, matches);
+  showToast('Marked as sent');
+  document.getElementById('qrOverlay').style.display = 'none';
+  renderData();
+  updateUnsentCount();
+});
+
+function updateUnsentCount() {
+  const el = document.getElementById('unsentCountHint');
+  if (el) el.textContent = `${matches.filter(m => !m.sent).length} unsent entries`;
+}
+document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent)));
+
+let lastSavedMatchId = null;
+document.getElementById('postSaveQrBtn').addEventListener('click', () => {
+  const entry = matches.find(m => String(m.id) === String(lastSavedMatchId));
+  if (entry) openQrForEntries([entry]);
+  document.getElementById('postSaveQrBanner').style.display = 'none';
+});
+
+/* ══════════ QR / #import= RECEIVING (task 11, Phase 4) ══════════
+   Shared by both receive paths: the in-app scanner and the #import= URL
+   hash (e.g. after the iPad Camera app scans a code). Parts can arrive in
+   any order and across separate page loads — a session's parts persist in
+   localStorage until all of them are in, then merge via the same
+   updatedAt-wins rule as backup restore (task 6). */
+const LS_QR_BUFFER = 'biobuzz2026_qrbuffer';
+function loadQrBuffer() { try { return JSON.parse(localStorage.getItem(LS_QR_BUFFER)) || {}; } catch(e) { return {}; } }
+function saveQrBuffer(buf) { try { localStorage.setItem(LS_QR_BUFFER, JSON.stringify(buf)); } catch(e) {} }
+
+async function handleImportPart(sessionId, partNum, total, dataChunk) {
+  const buf = loadQrBuffer();
+  if (!buf[sessionId]) buf[sessionId] = { total, parts: {} };
+  buf[sessionId].parts[partNum] = dataChunk;
+  const receivedCount = Object.keys(buf[sessionId].parts).length;
+  if (receivedCount < buf[sessionId].total) {
+    saveQrBuffer(buf);
+    return { complete: false, received: receivedCount, total: buf[sessionId].total };
+  }
+  let full = '';
+  for (let i = 1; i <= buf[sessionId].total; i++) full += buf[sessionId].parts[i] || '';
+  delete buf[sessionId];
+  saveQrBuffer(buf);
+  const compressed = sessionId.startsWith('g');
+  let bytes = base64UrlToBytes(full);
+  if (compressed) { try { bytes = await gunzipBytes(bytes); } catch (err) { return { complete: true, error: 'Decompression failed' }; } }
+  let shortEntries;
+  try { shortEntries = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
+  const fullEntries = shortEntries.map(expandEntry);
+  for (const e of fullEntries) await migrateEntryFull(e);
+  const r = mergeEntriesByUpdatedAt(matches, fullEntries);
+  matches = r.merged;
+  save(LS_MATCHES, matches);
+  renderData();
+  updateUnsentCount();
+  return { complete: true, added: r.added, updated: r.updated, skipped: r.skipped };
+}
+
+// #import=<sessionId>.<part>.<total>.<data> on load (e.g. the iPad Camera
+// app scanned a code and opened this URL). Clears the hash immediately so
+// a reload never reprocesses the same part.
+async function checkImportHash() {
+  const hash = location.hash;
+  if (!hash.startsWith('#import=')) return;
+  const raw = hash.slice('#import='.length);
+  const firstDot = raw.indexOf('.');
+  const secondDot = raw.indexOf('.', firstDot + 1);
+  const thirdDot = raw.indexOf('.', secondDot + 1);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (firstDot < 0 || secondDot < 0 || thirdDot < 0) return;
+  const sessionId = raw.slice(0, firstDot);
+  const partNum = Number(raw.slice(firstDot + 1, secondDot));
+  const total = Number(raw.slice(secondDot + 1, thirdDot));
+  const data = raw.slice(thirdDot + 1);
+  if (!sessionId || !partNum || !total) return;
+  const result = await handleImportPart(sessionId, partNum, total, data);
+  if (result.complete) {
+    showToast(result.error || `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`, !!result.error);
+  } else {
+    showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
+  }
+}
+
+/* ══════════ IN-APP SCANNER (task 11b, Phase 4) ══════════
+   getUserMedia + jsQR. Camera access needs https or localhost — this is
+   meant for the lead scout's Mac at http://localhost:8081/biobuzz.html.
+   Elsewhere (plain http on the LAN IP/.local address) getUserMedia is
+   unavailable and we show the fallback message instead of failing silently. */
+let scannerStream = null, scannerRAF = null, lastScannedText = null;
+async function startQrScanner() {
+  const statusEl = document.getElementById('qrScanStatus');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    statusEl.textContent = 'Camera scanning needs this page opened at localhost on the server Mac — or scan with the iPad Camera app instead.';
+    return;
+  }
+  try {
+    scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch (err) {
+    statusEl.textContent = 'Camera access denied or unavailable.';
+    return;
+  }
+  lastScannedText = null;
+  document.getElementById('scannerStatus').textContent = 'Point the camera at a QR code…';
+  document.getElementById('scannerOverlay').style.display = 'block';
+  const video = document.getElementById('scannerVideo');
+  video.srcObject = scannerStream;
+  await video.play();
+  const canvas = document.getElementById('scannerCanvas');
+  const ctx = canvas.getContext('2d');
+  const scanFrame = () => {
+    if (!scannerStream) return;
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, imageData.width, imageData.height);
+      if (code && code.data) handleScannedUrl(code.data);
+    }
+    scannerRAF = requestAnimationFrame(scanFrame);
+  };
+  scanFrame();
+}
+function stopQrScanner() {
+  if (scannerRAF) cancelAnimationFrame(scannerRAF);
+  scannerRAF = null;
+  if (scannerStream) { scannerStream.getTracks().forEach(t => t.stop()); scannerStream = null; }
+  document.getElementById('scannerOverlay').style.display = 'none';
+}
+async function handleScannedUrl(text) {
+  if (text === lastScannedText) return; // same code still in frame — don't reprocess every tick
+  lastScannedText = text;
+  let u;
+  try { u = new URL(text); } catch (err) { return; }
+  if (!u.hash.startsWith('#import=')) return;
+  const raw = u.hash.slice('#import='.length);
+  const bits = raw.split('.');
+  if (bits.length < 4) return;
+  const sessionId = bits[0], partNum = Number(bits[1]), total = Number(bits[2]), data = bits.slice(3).join('.');
+  if (!sessionId || !partNum || !total) return;
+  const result = await handleImportPart(sessionId, partNum, total, data);
+  document.getElementById('scannerStatus').textContent = result.complete
+    ? (result.error || `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`)
+    : `${result.received} of ${result.total} received — keep scanning`;
+  if (result.complete) setTimeout(stopQrScanner, 1500);
+}
+document.getElementById('scanQrBtn').addEventListener('click', startQrScanner);
+document.getElementById('scannerCloseBtn').addEventListener('click', stopQrScanner);
+
+/* ══════════ SETUP AUTO-FILL + ADVANCE + VALIDATION (task 3, Phase 4) ══════════ */
+let editingId = null; // set by Edit (task 5); auto-fill never touches an edit in progress
+let autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+function renderAutoFillTags() {
+  Object.keys(autoFillTags).forEach(k => {
+    const el = document.getElementById('tag-' + k);
+    if (el) el.style.display = autoFillTags[k] ? 'inline-block' : 'none';
+  });
+}
+function clearAutoFillTag(key) {
+  if (autoFillTags[key]) { autoFillTags[key] = false; renderAutoFillTags(); }
+}
+
+// Scans the schedule for the next match (of a given type) at our station
+// whose team doesn't already have a saved entry on this device.
+function nextScheduledEntry(matchType) {
+  const slot = stationToSlot(station);
+  if (!slot || !schedule.length) return null;
+  const rows = schedule.filter(r => r.type === matchType).sort((a, b) => Number(a.match) - Number(b.match));
+  for (const r of rows) {
+    const team = r[slot.col];
+    if (!team) continue;
+    const already = matches.some(m => m.matchType === matchType && String(m.matchNumber) === String(r.match) && String(m.teamNumber) === String(team));
+    if (!already) return { matchType, matchNumber: r.match, teamNumber: team, alliance: slot.alliance };
+  }
+  return null;
+}
+function pickAutoFillMatch() {
+  for (const t of ['Qualification', 'Playoff', 'Practice']) {
+    const e = nextScheduledEntry(t);
+    if (e) return e;
+  }
+  return null;
+}
+// Only fills a genuinely blank draft — never overwrites an in-progress or
+// edit-mode entry. Called after reset, station change, and schedule import.
+function maybeAutoFillSetup() {
+  autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+  if (editingId || draft.matchType || draft.matchNumber || draft.teamNumber || draft.alliance) {
+    renderAutoFillTags();
+    renderSetupWarnings();
+    return;
+  }
+  const fill = pickAutoFillMatch();
+  if (!fill) { renderAutoFillTags(); renderSetupWarnings(); return; }
+  draft.matchType = fill.matchType;
+  draft.matchNumber = String(fill.matchNumber);
+  draft.teamNumber = String(fill.teamNumber);
+  draft.alliance = fill.alliance;
+  document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.toggle('active', b.dataset.matchtype === draft.matchType));
+  document.getElementById('f-matchNumber').value = draft.matchNumber;
+  document.getElementById('f-teamNumber').value = draft.teamNumber;
+  document.querySelectorAll('.alliance-row button').forEach(b => b.classList.toggle('active', b.dataset.alliance === draft.alliance));
+  autoFillTags = { matchType: true, matchNumber: true, teamNumber: true, alliance: true };
+  renderAutoFillTags();
+  renderSetupWarnings();
+  saveDraftAutosave();
+}
+// Non-blocking: schedule mismatch for our station, or a duplicate match+team
+// entry already on this device (excluding the entry currently being edited).
+function renderSetupWarnings() {
+  const el = document.getElementById('setupWarnings');
+  if (!el) return;
+  const warnings = [];
+  const slot = stationToSlot(station);
+  if (slot && draft.matchType && draft.matchNumber) {
+    const row = schedule.find(r => r.type === draft.matchType && String(r.match) === String(draft.matchNumber));
+    if (row) {
+      const scheduled = row[slot.col];
+      if (scheduled && draft.teamNumber && String(scheduled) !== String(draft.teamNumber)) {
+        warnings.push(`Schedule says #${esc(scheduled)} for ${esc(station)} on this match, not #${esc(draft.teamNumber)}.`);
+      }
+    }
+  }
+  if (draft.matchType && draft.matchNumber && draft.teamNumber) {
+    const dup = matches.some(m => (!editingId || String(m.id) !== String(editingId)) &&
+      m.matchType === draft.matchType && String(m.matchNumber) === String(draft.matchNumber) && String(m.teamNumber) === String(draft.teamNumber));
+    if (dup) warnings.push(`This device already has an entry for ${esc(draft.matchType)} ${esc(draft.matchNumber)} / team #${esc(draft.teamNumber)}.`);
+  }
+  el.innerHTML = warnings.map(w => `<div class="setup-warning">⚠ ${w}</div>`).join('');
+}
+maybeAutoFillSetup();
 
 document.querySelectorAll('#pickerSort button').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -3337,13 +4212,24 @@ async function runSelfTests() {
     draftInk: await idbGetImage(DRAFT_INK_ID).catch(() => null),
     matches: JSON.parse(JSON.stringify(matches)),
     pits: JSON.parse(JSON.stringify(pits)),
-    inkCanvasData: (_pCtx ? _pCtx.getImageData(0, 0, PATH_W, PATH_H) : null),
+    inkCanvasData: (_pCtx ? inkFullSnapshot() : null),
     inkTouched: _inkTouched,
     draftBannerDisplay: document.getElementById('draftBanner').style.display,
     pickList: pickList.slice(),
     allianceSize,
     ourTeamNumber,
     matchesLoadFailed: _matchesLoadFailed,
+    draft: JSON.parse(JSON.stringify(draft)),
+    pitDraft: JSON.parse(JSON.stringify(pitDraft)),
+    schedule: JSON.parse(JSON.stringify(schedule)),
+    station,
+    persistedScouter,
+    editingId,
+    editingPitId,
+    lsSchedule: (() => { try { return localStorage.getItem(LS_SCHEDULE); } catch(e) { return null; } })(),
+    lsQrBuffer: (() => { try { return localStorage.getItem(LS_QR_BUFFER); } catch(e) { return null; } })(),
+    editingBarDisplay: document.getElementById('editingBar').style.display,
+    postSaveQrBannerDisplay: document.getElementById('postSaveQrBanner').style.display,
   };
 
   try {
@@ -3409,12 +4295,16 @@ async function runSelfTests() {
       if (matches.length > beforeLen) matches.pop();
     } catch (err) { record('import dedupe (skip existing id, count new)', false, err.message); }
 
-    // 6. mixed numeric/string id dedupe (task 11a) — 123 and "123" are the same entry
+    // 6. mixed numeric/string id dedupe (task 11a) — 123 and "123" are the same entry.
+    // Both copies share one explicit updatedAt so the merge-recency rule
+    // (task 6, Phase 4) is a tie and the import is skipped as a true
+    // duplicate, isolating what this test actually checks: id-type coercion.
     try {
-      const existing = { id: 918273, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'red', schemaVersion: 3 };
+      const sameStamp = '2026-01-01T00:00:00.000Z';
+      const existing = { id: 918273, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'red', schemaVersion: 3, ts: sameStamp, updatedAt: sameStamp };
       matches.push(existing);
       const { newM, dupM } = await mergeImportedData({ matches: [{ ...existing, id: '918273' }], pits: [] });
-      const pass = dupM === 1 && newM === 0;
+      const pass = dupM === 1 && newM === 0 && matches.filter(m => String(m.id) === '918273').length === 1;
       record('import dedupe treats numeric and string ids as the same entry', pass, `newM=${newM} dupM=${dupM}`);
       matches = matches.filter(m => m.id !== 918273);
     } catch (err) { record('import dedupe treats numeric and string ids as the same entry', false, err.message); }
@@ -3422,18 +4312,22 @@ async function runSelfTests() {
     // 7. eraser leaves field (bg) pixels untouched
     try {
       if (_pCtx && _bgCtx) {
-        const bgPixelBefore = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
+        // getImageData is raw-buffer-space and ignores the DPR transform,
+        // so sample coordinates must be scaled by DPR to land on the same
+        // logical point the drawing calls (which DO go through the
+        // transform, so stay in logical units) actually painted.
+        const bgPixelBefore = _bgCtx.getImageData(Math.round((FIELD_OX + 3) * DPR), Math.round(10 * DPR), 1, 1).data.join(',');
         _pCtx.clearRect(0, 0, PATH_W, PATH_H);
         _pCtx.globalCompositeOperation = 'source-over';
         _pCtx.strokeStyle = '#ffffff'; _pCtx.lineWidth = 10;
         _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
-        const inkBefore = _pCtx.getImageData(125, 125, 1, 1).data[3];
+        const inkBefore = _pCtx.getImageData(Math.round(125 * DPR), Math.round(125 * DPR), 1, 1).data[3];
         _pCtx.globalCompositeOperation = 'destination-out';
         _pCtx.strokeStyle = 'rgba(0,0,0,1)'; _pCtx.lineWidth = 24;
         _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
         _pCtx.globalCompositeOperation = 'source-over';
-        const inkAfter = _pCtx.getImageData(125, 125, 1, 1).data[3];
-        const bgPixelAfter = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
+        const inkAfter = _pCtx.getImageData(Math.round(125 * DPR), Math.round(125 * DPR), 1, 1).data[3];
+        const bgPixelAfter = _bgCtx.getImageData(Math.round((FIELD_OX + 3) * DPR), Math.round(10 * DPR), 1, 1).data.join(',');
         const pass = inkBefore > 0 && inkAfter === 0 && bgPixelBefore === bgPixelAfter;
         record('eraser clears ink only, field layer untouched', pass, `inkBefore=${inkBefore} inkAfter=${inkAfter}`);
       } else {
@@ -3732,6 +4626,249 @@ async function runSelfTests() {
       record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', pass, JSON.stringify(v3Entry));
     } catch (err) { record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', false, err.message); }
 
+    /* ── Phase 4 tests ── */
+
+    // Schedule CSV: good file, Q/P shorthand, messy whitespace, bad row reported.
+    try {
+      const good = 'type,match,red1,red2,blue1,blue2\nQ,1,101,102,201,202\nP,2,301,302,401,402';
+      const r1 = parseScheduleCsv(good);
+      const shorthand = 'q,1,101,102,201,202\np,2,301,302,401,402\nprac,3,1,2,3,4';
+      const r2 = parseScheduleCsv(shorthand);
+      const messy = '  Q , 1 , 101 , 102 , 201 , 202  \n\n\nQ,2,103,104,203,204\n';
+      const r3 = parseScheduleCsv(messy);
+      const bad = 'Q,1,101,102,201,202\nX,2,bad\nQ,3,105,106,205,206';
+      const r4 = parseScheduleCsv(bad);
+      const pass = r1.rows.length === 2 && r1.rows[0].type === 'Qualification' && r1.rows[1].type === 'Playoff' &&
+        r2.rows.length === 3 && r2.rows[2].type === 'Practice' &&
+        r3.rows.length === 2 && r3.rows[0].red1 === '101' &&
+        r4.rows.length === 2 && r4.errors.length === 1;
+      record('Schedule CSV: good file, Q/P shorthand, messy whitespace, bad row reported', pass,
+        JSON.stringify({ r1: r1.rows.length, r2: r2.rows.length, r3: r3.rows.length, r4rows: r4.rows.length, r4errs: r4.errors.length }));
+    } catch (err) { record('Schedule CSV: good file, Q/P shorthand, messy whitespace, bad row reported', false, err.message); }
+
+    // Auto-fill resolves the correct team+alliance for each station.
+    try {
+      const savedSchedule = schedule, savedStation = station;
+      schedule = [{ type: 'Qualification', match: '601', red1: '8001', red2: '8002', blue1: '8003', blue2: '8004' }];
+      const got = {};
+      [['Red 1','8001','red'], ['Red 2','8002','red'], ['Blue 1','8003','blue'], ['Blue 2','8004','blue']].forEach(([st, team, alliance]) => {
+        station = st;
+        const e = nextScheduledEntry('Qualification');
+        got[st] = !!(e && e.teamNumber === team && e.alliance === alliance);
+      });
+      const pass = got['Red 1'] && got['Red 2'] && got['Blue 1'] && got['Blue 2'];
+      record('Auto-fill resolves the correct team+alliance for each station', pass, JSON.stringify(got));
+      schedule = savedSchedule; station = savedStation;
+    } catch (err) { record('Auto-fill resolves the correct team+alliance for each station', false, err.message); }
+
+    // Auto-fill advances to the next scheduled match once the current one is saved.
+    try {
+      const savedSchedule = schedule, savedStation = station;
+      schedule = [
+        { type: 'Qualification', match: '501', red1: '9001', red2: '9002', blue1: '9003', blue2: '9004' },
+        { type: 'Qualification', match: '502', red1: '9005', red2: '9002', blue1: '9003', blue2: '9004' },
+      ];
+      station = 'Red 1';
+      const before = nextScheduledEntry('Qualification');
+      matches.push({ id: 'ct_adv1', matchType: 'Qualification', matchNumber: '501', teamNumber: '9001', alliance: 'red', schemaVersion: 5 });
+      const after = nextScheduledEntry('Qualification');
+      matches = matches.filter(m => m.id !== 'ct_adv1');
+      const pass = before && before.matchNumber === '501' && before.teamNumber === '9001' &&
+        after && after.matchNumber === '502' && after.teamNumber === '9005';
+      record('Auto-fill advances to next scheduled match after a save', pass, JSON.stringify({ before, after }));
+      schedule = savedSchedule; station = savedStation;
+    } catch (err) { record('Auto-fill advances to next scheduled match after a save', false, err.message); }
+
+    // Non-blocking schedule-mismatch warning.
+    try {
+      const savedSchedule = schedule, savedStation = station, savedDraft = draft;
+      schedule = [{ type: 'Qualification', match: '701', red1: '7001', red2: '7002', blue1: '7003', blue2: '7004' }];
+      station = 'Red 1';
+      draft = { ...blankDraft(), matchType: 'Qualification', matchNumber: '701', teamNumber: '9999', alliance: 'red' };
+      renderSetupWarnings();
+      const html = document.getElementById('setupWarnings').innerHTML;
+      const pass = html.includes('Schedule says') && html.includes('7001');
+      record('Setup shows a non-blocking schedule-mismatch warning', pass, html.replace(/\s+/g, ' ').slice(0, 200));
+      schedule = savedSchedule; station = savedStation; draft = savedDraft;
+      renderSetupWarnings();
+    } catch (err) { record('Setup shows a non-blocking schedule-mismatch warning', false, err.message); }
+
+    // Edit round trip: same id, newer updatedAt, old image deleted, strokes intact.
+    try {
+      const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const oldImgId = newImageId();
+      await idbPutImage(oldImgId, onePxPng);
+      imgCache.set(oldImgId, onePxPng);
+      const origTs = new Date(Date.now() - 100000).toISOString();
+      const entry = {
+        id: 'ct_edit1', schemaVersion: 5, matchType: 'Qualification', matchNumber: '801', teamNumber: '8801', alliance: 'red',
+        ts: origTs, updatedAt: origTs, sent: true, autoPathId: oldImgId,
+        autoPathStrokes: [{ color: '#ffffff', width: 1, erase: false, pts: [[1, 1], [2, 2]] }],
+        leave: false, autoPark: false, teleopPark: false, scouter: '', notes: '',
+        startX: null, startY: null, startTile: '',
+        autoPollenMade: 0, autoPollenMissed: 0, teleopPollenMade: 0, teleopPollenMissed: 0,
+        teleopNectarMade: 0, teleopNectarMissed: 0, autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
+        pollenFlower: 0, nectarFlower: 0, ownGarden: 0, opponentGarden: 0, minorFouls: 0, majorFouls: 0,
+        defense: false, brokeDown: false, brokeDownWhen: '', ratingDriver: '', ratingDefense: '', ratingHandlingDefense: '',
+      };
+      matches.push(entry);
+      startEditMatch('ct_edit1');
+      const strokesIntactAfterLoad = JSON.stringify(draft.autoPathStrokes) === JSON.stringify(entry.autoPathStrokes);
+      draft.leave = true;
+      await performActualSave();
+      const saved = matches.find(m => m.id === 'ct_edit1');
+      const imageStillExists = await idbGetImage(oldImgId);
+      const pass = strokesIntactAfterLoad && !!saved && saved.id === 'ct_edit1' && saved.ts === origTs &&
+        saved.updatedAt > origTs && saved.sent === false && saved.leave === true && !imageStillExists;
+      record('Edit round trip: same id, newer updatedAt, old image deleted, strokes intact', pass, JSON.stringify({
+        strokesIntactAfterLoad, savedId: saved && saved.id, tsKept: saved && saved.ts === origTs,
+        updatedAtNewer: saved && saved.updatedAt > origTs, sentReset: saved && saved.sent, imageDeleted: !imageStillExists,
+      }));
+      if (saved && saved.autoPathId) { try { await idbDeleteImage(saved.autoPathId); imgCache.delete(saved.autoPathId); } catch (e) {} }
+      matches = matches.filter(m => m.id !== 'ct_edit1');
+      exitEditMode();
+    } catch (err) { record('Edit round trip: same id, newer updatedAt, old image deleted, strokes intact', false, err.message); }
+
+    // Merge: newer updatedAt replaces, older is skipped, counts correct.
+    try {
+      const existing = [
+        { id: 'cm1', updatedAt: '2026-01-01T00:00:00.000Z', val: 'old' },
+        { id: 'cm2', updatedAt: '2026-01-01T00:00:00.000Z', val: 'keep' },
+      ];
+      const incoming = [
+        { id: 'cm1', updatedAt: '2026-01-02T00:00:00.000Z', val: 'new' },
+        { id: 'cm2', updatedAt: '2025-12-31T00:00:00.000Z', val: 'stale' },
+        { id: 'cm3', updatedAt: '2026-01-01T00:00:00.000Z', val: 'brand new' },
+      ];
+      const r = mergeEntriesByUpdatedAt(existing, incoming);
+      const m1 = r.merged.find(e => e.id === 'cm1'), m2 = r.merged.find(e => e.id === 'cm2'), m3 = r.merged.find(e => e.id === 'cm3');
+      const pass = r.added === 1 && r.updated === 1 && r.skipped === 1 && r.merged.length === 3 &&
+        m1.val === 'new' && m2.val === 'keep' && m3.val === 'brand new';
+      record('Merge: newer updatedAt replaces, older skipped, counts correct', pass,
+        JSON.stringify(r.merged.map(e => ({ id: e.id, val: e.val }))) + ` added=${r.added} updated=${r.updated} skipped=${r.skipped}`);
+    } catch (err) { record('Merge: newer updatedAt replaces, older skipped, counts correct', false, err.message); }
+
+    // QR: shorten/expand round trip, then the full encode -> split -> shuffle -> reassemble -> decode pipeline.
+    try {
+      const original = {
+        id: 'ct_qr1', schemaVersion: 5, matchType: 'Qualification', matchNumber: '901', teamNumber: '9101', alliance: 'blue',
+        scouter: 'Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, legacy: false,
+        leave: true, autoPark: false, teleopPark: true,
+        startX: 36, startY: 72, startTile: 'A3',
+        autoPollenMade: 3, autoPollenMissed: 1, teleopPollenMade: 2, teleopPollenMissed: 0,
+        teleopNectarMade: 1, teleopNectarMissed: 1, autoTips: 1, teleopTips: 2, cellElementsEnd: 3,
+        flowerTop_owner: 'blue', flowerTop_bottomNectar: '', flowerTop_count: 2,
+        flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
+        flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
+        flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
+        pollenFlower: 1, nectarFlower: 1, ownGarden: 1, opponentGarden: 0,
+        minorFouls: 0, majorFouls: 0, defense: false, brokeDown: false, brokeDownWhen: '',
+        ratingDriver: 4, ratingDefense: '', ratingHandlingDefense: 3, legacyRating: null,
+        notes: 'test note',
+        autoPathStrokes: [
+          { color: '#ffffff', width: 2, erase: false, pts: [[10, 10], [20, 20], [30, 15]] },
+          { color: '#f0c040', width: 24, erase: true, pts: [[15, 15], [25, 25]] },
+        ],
+      };
+      const expandedDirect = expandEntry(shortenEntry(original));
+      const fieldsMatch = QR_KEY_MAP.every(([long]) => JSON.stringify(expandedDirect[long]) === JSON.stringify(original[long]));
+      const strokesMatch = JSON.stringify(expandedDirect.autoPathStrokes) === JSON.stringify(original.autoPathStrokes);
+
+      const { b64url, compressed } = await encodeEntriesForQr([original]);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr1';
+      const urls = buildQrUrls(sessionId, b64url);
+      const partsInfo = urls.map(u => {
+        const bits = u.split('#import=')[1].split('.');
+        return { sessionId: bits[0], part: Number(bits[1]), total: Number(bits[2]), data: bits.slice(3).join('.') };
+      });
+      const shuffled = [...partsInfo].sort(() => Math.random() - 0.5);
+      let lastResult;
+      for (const p of shuffled) lastResult = await handleImportPart(p.sessionId, p.part, p.total, p.data);
+      const decoded = matches.find(m => m.id === 'ct_qr1');
+      const pass = fieldsMatch && strokesMatch && !!lastResult && lastResult.complete && lastResult.added === 1 &&
+        !!decoded && decoded.matchNumber === '901' && decoded.teamNumber === '9101' && decoded.sent === false &&
+        JSON.stringify(decoded.autoPathStrokes) === JSON.stringify(original.autoPathStrokes);
+      record('QR: encode -> split -> shuffle -> reassemble -> decode equals original', pass, JSON.stringify({
+        fieldsMatch, strokesMatch, complete: lastResult && lastResult.complete, added: lastResult && lastResult.added, compressed, urlCount: urls.length,
+      }));
+      matches = matches.filter(m => m.id !== 'ct_qr1');
+    } catch (err) { record('QR: encode -> split -> shuffle -> reassemble -> decode equals original', false, err.message); }
+
+    // QR: same pipeline with CompressionStream unavailable (uncompressed fallback).
+    try {
+      const realCS = window.CompressionStream;
+      window.CompressionStream = undefined;
+      const original2 = {
+        id: 'ct_qr2', schemaVersion: 5, matchType: 'Practice', matchNumber: '902', teamNumber: '9102', alliance: 'red',
+        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [],
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([original2]);
+      window.CompressionStream = realCS;
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr2';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const decoded = matches.find(m => m.id === 'ct_qr2');
+      const pass = compressed === false && !!decoded && decoded.matchNumber === '902' && decoded.teamNumber === '9102';
+      record('QR: round trip without CompressionStream (uncompressed fallback)', pass, JSON.stringify({ compressed, found: !!decoded }));
+      matches = matches.filter(m => m.id !== 'ct_qr2');
+    } catch (err) { record('QR: round trip without CompressionStream (uncompressed fallback)', false, err.message); }
+
+    // #import= hash path: parts simulated as arriving across separate calls (one per "page load") reassemble correctly, in order.
+    try {
+      const filler = Array.from({ length: 500 }, () => Math.random().toString(36).slice(2)).join(''); // incompressible-ish, forces multiple QR parts
+      const original3 = {
+        id: 'ct_qr3', schemaVersion: 5, matchType: 'Qualification', matchNumber: '903', teamNumber: '9103', alliance: 'blue',
+        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [], notes: filler,
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([original3]);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr3';
+      const urls = buildQrUrls(sessionId, b64url);
+      const hasMultipleParts = urls.length >= 2;
+      const results = [];
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        results.push(await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.')));
+      }
+      const allButLastIncomplete = results.slice(0, -1).every(r => !r.complete);
+      const lastComplete = results.length > 0 && results[results.length - 1].complete;
+      const decoded = matches.find(m => m.id === 'ct_qr3');
+      const pass = hasMultipleParts && allButLastIncomplete && lastComplete && !!decoded && decoded.notes === filler;
+      record('#import= hash path: parts arriving across separate calls reassemble correctly', pass,
+        JSON.stringify({ parts: urls.length, allButLastIncomplete, lastComplete, found: !!decoded }));
+      matches = matches.filter(m => m.id !== 'ct_qr3');
+    } catch (err) { record('#import= hash path: parts arriving across separate calls reassemble correctly', false, err.message); }
+
+    // Hi-DPI canvas: ink layer's backing buffer is PATH_W/H * DPR.
+    try {
+      const pass = !!_pCtx && _pCtx.canvas.width === Math.round(PATH_W * DPR) && _pCtx.canvas.height === Math.round(PATH_H * DPR);
+      record('Hi-DPI canvas: ink layer backing buffer is PATH_W/H * DPR', pass,
+        `canvas=${_pCtx && _pCtx.canvas.width}x${_pCtx && _pCtx.canvas.height} expected=${Math.round(PATH_W * DPR)}x${Math.round(PATH_H * DPR)}`);
+    } catch (err) { record('Hi-DPI canvas: ink layer backing buffer is PATH_W/H * DPR', false, err.message); }
+
+    // Pointer mapping is DPR-independent by construction: fieldXToPx/pxToFieldX
+    // work in logical units only (DPR only resizes the backing buffer + a
+    // ctx transform — see hidpi()), so a round trip lands within 0.5in
+    // regardless of what devicePixelRatio the device reports.
+    try {
+      const samples = [[10, 10], [72, 72], [140, 5], [3, 140]];
+      let allGood = true;
+      const details = [];
+      [1, 2, 3].forEach(dprLabel => {
+        samples.forEach(([fx0, fy0]) => {
+          const px = fieldXToPx(fx0), py = fieldYToPx(fy0);
+          const rx = pxToFieldX(px), ry = pxToFieldY(py);
+          const within = Math.abs(rx - fx0) < 0.5 && Math.abs(ry - fy0) < 0.5;
+          if (!within) allGood = false;
+          details.push({ dprLabel, fx0, fy0, rx, ry, within });
+        });
+      });
+      record('Pointer mapping round-trips within 0.5in regardless of DPR (1/2/3)', allGood, JSON.stringify({ DPR_current: DPR, sampleCount: details.length, allGood }));
+    } catch (err) { record('Pointer mapping round-trips within 0.5in regardless of DPR (1/2/3)', false, err.message); }
+
   } finally {
     // Restore real state exactly as it was before any test ran.
     matches = snapshot.matches;
@@ -3756,6 +4893,20 @@ async function runSelfTests() {
     renderAllianceSizeUI();
     imgCache.clear();
     await preloadAllImages();
+    draft = snapshot.draft;
+    pitDraft = snapshot.pitDraft;
+    schedule = snapshot.schedule;
+    station = snapshot.station;
+    persistedScouter = snapshot.persistedScouter;
+    editingId = snapshot.editingId;
+    editingPitId = snapshot.editingPitId;
+    try { if (snapshot.lsSchedule !== null) localStorage.setItem(LS_SCHEDULE, snapshot.lsSchedule); else localStorage.removeItem(LS_SCHEDULE); } catch(e) {}
+    try { if (snapshot.lsQrBuffer !== null) localStorage.setItem(LS_QR_BUFFER, snapshot.lsQrBuffer); else localStorage.removeItem(LS_QR_BUFFER); } catch(e) {}
+    renderStationUI();
+    renderSchedulePreview();
+    restoreDraftFieldsUI();
+    document.getElementById('editingBar').style.display = snapshot.editingBarDisplay;
+    document.getElementById('postSaveQrBanner').style.display = snapshot.postSaveQrBannerDisplay;
     renderData();
     document.getElementById('draftBanner').style.display = snapshot.draftBannerDisplay;
   }
@@ -3775,7 +4926,9 @@ async function runSelfTests() {
   initAutoPathCanvas();
   assertFieldSymmetry();
   await checkDraftRestore();
+  maybeAutoFillSetup(); // re-run after migration/draft-restore settle so it sees final state
   restorePitDraftIfAny();
+  await checkImportHash();
   if (new URLSearchParams(location.search).get('test') === '1') {
     await runSelfTests();
   }

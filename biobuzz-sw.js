@@ -1,5 +1,8 @@
-const CACHE = 'biobuzz2026-v4';
-const ASSETS = ['./biobuzz.html', './biobuzz-manifest.json', './itkaninstitute_logo.jpeg', './'];
+const CACHE = 'biobuzz2026-v5';
+const ASSETS = [
+  './biobuzz.html', './biobuzz-manifest.json', './itkaninstitute_logo.jpeg', './',
+  './vendor/qrcode-generator.js', './vendor/jsQR.js',
+];
 
 self.addEventListener('install', e => {
   e.waitUntil(
