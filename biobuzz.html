@@ -324,6 +324,35 @@
   .path-canvas-wrap { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
   #auto-path-bg-canvas { position: absolute; top: 0; left: 0; width: 100%; height: auto; display: block; pointer-events: none; }
   #auto-path-canvas { position: relative; width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; background: transparent; }
+
+  /* ── SEGMENTED CONTROL (match type, flower owner/bottom-nectar) ── */
+  .seg-row { display: flex; gap: 6px; }
+  .seg-row button {
+    flex: 1; padding: 10px 6px; border-radius: 8px; border: 2px solid var(--border);
+    background: var(--surface2); color: var(--text-dim); font-weight: 700; font-size: 12px; cursor: pointer;
+  }
+  .seg-row button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  .seg-row button.active.red { background: var(--red-dim); border-color: var(--red); color: #fff; }
+  .seg-row button.active.blue { background: var(--blue-dim); border-color: var(--blue); color: #fff; }
+  .seg-row.sm button { padding: 7px 4px; font-size: 11px; border-radius: 6px; border-width: 1.5px; }
+
+  /* ── FLOWER GRID ── */
+  .flower-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .flower-card:last-child { margin-bottom: 0; }
+  .flower-card .fc-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--yellow); }
+  .flower-card .fc-field { margin-bottom: 8px; }
+  .flower-card .fc-field:last-child { margin-bottom: 0; }
+  .flower-card .fc-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
+  .flower-card .stepper-row { padding: 0; border-bottom: none; }
+
+  /* ── ALLIANCE-SIZE SETTING ── */
+  .size-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .size-row label { margin-bottom: 0; flex-shrink: 0; }
+
+  /* ── ESTIMATE BREAKDOWN ── */
+  .est-breakdown { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+  .est-breakdown b { color: var(--text); }
+  .disagree-flag { color: var(--yellow); font-size: 13px; margin-left: 4px; cursor: help; }
 </style>
 </head>
 <body>
@@ -364,6 +393,14 @@
       <div class="card">
         <div class="card-title">Match Info</div>
         <div class="field">
+          <label>Match Type</label>
+          <div class="seg-row" id="matchTypeRow">
+            <button data-matchtype="Practice">Practice</button>
+            <button data-matchtype="Qualification">Qual</button>
+            <button data-matchtype="Playoff">Playoff</button>
+          </div>
+        </div>
+        <div class="field">
           <label>Match Number</label>
           <input type="number" id="f-matchNumber" inputmode="numeric" placeholder="e.g. 12" />
         </div>
@@ -398,13 +435,14 @@
           <div class="switch" data-toggle="autoPark"></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive</span><span class="spoints">pollen launched into a cell</span></div>
-          <div class="stepper" data-stepper="autoPollenHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Pollen → Hive: Made</span></div>
+          <div class="stepper" data-stepper="autoPollenMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Hive Tips</span><span class="spoints">tips completed before Teleop starts · 20 pts ea.</span></div>
-          <div class="stepper" data-stepper="autoHiveTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Pollen → Hive: Missed</span></div>
+          <div class="stepper" data-stepper="autoPollenMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
+        <div class="hint">Alliance-level AUTO TIPS are logged on the Teleop tab's Alliance card.</div>
       </div>
       <div class="card" style="padding:12px">
         <div class="card-title">Auto Path — Draw on Field</div>
@@ -442,46 +480,74 @@
       <div class="card">
         <div class="card-title">Teleop — Hive (2:00)</div>
         <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive</span><span class="spoints">pollen launched into a cell</span></div>
-          <div class="stepper" data-stepper="teleopPollenHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Pollen → Hive: Made</span></div>
+          <div class="stepper" data-stepper="teleopPollenMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Nectar → Hive</span><span class="spoints">nectar launched into a cell</span></div>
-          <div class="stepper" data-stepper="teleopNectarHive"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Pollen → Hive: Missed</span></div>
+          <div class="stepper" data-stepper="teleopPollenMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Hive Tips</span><span class="spoints">tips completed during Teleop · 20 pts ea.</span></div>
-          <div class="stepper" data-stepper="teleopHiveTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-title">Teleop — Flower &amp; Garden</div>
-        <div class="hint" style="margin-bottom:10px;">Flower scoring only opens with 1:00 left in the match.</div>
-        <div class="stepper-row">
-          <div><span class="sname">Pollen → Flower</span><span class="spoints">2 pts ea. if Flower is owned</span></div>
-          <div class="stepper" data-stepper="pollenFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Nectar → Hive: Made</span></div>
+          <div class="stepper" data-stepper="teleopNectarMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Nectar → Flower</span><span class="spoints">2 pts ea. if owned · bottom NECTAR = +5</span></div>
-          <div class="stepper" data-stepper="nectarFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Pollen → Garden</span><span class="spoints">1 pt ea.</span></div>
-          <div class="stepper" data-stepper="pollenGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Nectar → Garden</span><span class="spoints">1 pt ea.</span></div>
-          <div class="stepper" data-stepper="nectarGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Nectar → Hive: Missed</span></div>
+          <div class="stepper" data-stepper="teleopNectarMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="toggle-row">
           <div><span class="tname">Teleop Park</span><span class="tpoints">parked in Loading Zone at match end · 5 pts</span></div>
           <div class="switch" data-toggle="teleopPark"></div>
         </div>
       </div>
+      <div class="card">
+        <div class="card-title">Alliance — Hive Tips &amp; Cell</div>
+        <div class="hint" style="margin-bottom:10px;">For your WHOLE alliance, not just this robot — both scouters on your alliance should fill this the same way; if you disagree, the app uses the higher value and flags the match.</div>
+        <div class="stepper-row">
+          <div><span class="sname">Auto Tips</span><span class="spoints">HIVE tips completed during Auto · 20 pts ea.</span></div>
+          <div class="stepper" data-stepper="autoTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Teleop Tips</span><span class="spoints">HIVE tips completed during Teleop · 20 pts ea.</span></div>
+          <div class="stepper" data-stepper="teleopTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Elements Left in Cell</span><span class="spoints">in the upward-facing CELL at match end · 2 pts ea.</span></div>
+          <div class="stepper" data-stepper="cellElementsEnd"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
     </div>
 
     <!-- STEP: ENDGAME / NOTES -->
     <div id="step-endgame" class="step">
+      <div class="card">
+        <div class="card-title">Flower Grid</div>
+        <div class="hint" style="margin-bottom:10px;">Alliance-level — same for both your robots. Owner = whose own-color NECTAR is top-most; Bottom Nectar = whose own-color NECTAR is bottom-most.</div>
+        <div id="flowerGrid"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Your Flower Placements</div>
+        <div class="hint" style="margin-bottom:10px;">What THIS robot placed into any flower (owned or not).</div>
+        <div class="stepper-row">
+          <div><span class="sname">Pollen → Flower</span></div>
+          <div class="stepper" data-stepper="pollenFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Nectar → Flower</span></div>
+          <div class="stepper" data-stepper="nectarFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Garden</div>
+        <div class="stepper-row">
+          <div><span class="sname">Placed in Own Garden</span><span class="spoints">1 pt ea.</span></div>
+          <div class="stepper" data-stepper="ownGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Placed in Opponent Garden</span><span class="spoints">1 pt ea. for them</span></div>
+          <div class="stepper" data-stepper="opponentGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
       <div class="card">
         <div class="card-title">Performance</div>
         <div class="toggle-row">
@@ -493,8 +559,12 @@
           <div class="switch" data-toggle="brokeDown"></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Fouls Committed</span></div>
-          <div class="stepper" data-stepper="fouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Minor Fouls</span><span class="spoints">5 pts to opponent ea.</span></div>
+          <div class="stepper" data-stepper="minorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+        <div class="stepper-row">
+          <div><span class="sname">Major Fouls</span><span class="spoints">20 pts to opponent ea.</span></div>
+          <div class="stepper" data-stepper="majorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="field" style="margin-top:14px;">
           <label>Star Rating</label>
@@ -614,7 +684,14 @@
 
     <div id="dstep-picker" class="step">
       <div class="card">
-        <div class="card-title">Pick List (max 3)</div>
+        <div class="card-title">Alliance Size</div>
+        <div class="seg-row" id="allianceSizeRow">
+          <button data-size="2">2 Robots (default)</button>
+          <button data-size="3">3 Robots (Championship)</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Pick List (<span id="pickListMaxLabel">max 1</span>)</div>
         <div id="pickListBox"><div class="empty-state">No teams picked yet. Add teams from the pool below.</div></div>
         <div class="rp-flags" id="pickRpFlags"></div>
       </div>
@@ -683,6 +760,7 @@ const LS_MATCHES = 'biobuzz2026';
 const LS_PIT = 'biobuzz2026_pit';
 const LS_DRAFT = 'biobuzz2026_draft';
 const LS_PITDRAFT = 'biobuzz2026_pitdraft';
+const LS_ALLIANCE_SIZE = 'biobuzz2026_alliancesize';
 
 /* ══════════ ESCAPING ══════════ */
 function esc(s) {
@@ -703,8 +781,23 @@ function clearSaveError() {
   document.getElementById('saveError').style.display = 'none';
 }
 
-/* ══════════ localStorage (wrapped — every write can fail on quota) ══════════ */
-function load(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; } }
+/* ══════════ localStorage (wrapped — every write can fail on quota) ══════════
+   load() flags a parse failure via onFail() so callers (notably the orphan
+   image sweep) can tell "no data" apart from "data failed to parse" — the
+   latter must never be treated as "nothing is referenced". */
+let _matchesLoadFailed = false, _pitsLoadFailed = false;
+function load(key, onFail) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error('Failed to parse ' + key, err);
+    if (onFail) onFail();
+    return [];
+  }
+}
 function save(key, data) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
@@ -716,8 +809,8 @@ function save(key, data) {
   }
 }
 
-let matches = load(LS_MATCHES);
-let pits = load(LS_PIT);
+let matches = load(LS_MATCHES, () => { _matchesLoadFailed = true; });
+let pits = load(LS_PIT, () => { _pitsLoadFailed = true; });
 
 /* ══════════ INDEXEDDB (images live here, not localStorage) ══════════ */
 const IDB_NAME = 'biobuzz2026-images';
@@ -787,10 +880,33 @@ function newEntryId() {
   return t + '-' + r;
 }
 
+// In-memory cache of id -> dataURL so rendering can stay synchronous after
+// the initial preload. Populated by preloadAllImages() and updated eagerly
+// whenever a new image is captured.
+const imgCache = new Map();
+function cachedImg(id) { return id ? (imgCache.get(id) || '') : ''; }
+
+async function preloadAllImages() {
+  const ids = new Set();
+  matches.forEach(m => { if (m.autoPathId) ids.add(m.autoPathId); });
+  pits.forEach(p => { (p.photoIds || []).forEach(id => ids.add(id)); });
+  await Promise.all([...ids].map(async id => {
+    if (imgCache.has(id)) return;
+    try { const url = await idbGetImage(id); imgCache.set(id, url || ''); }
+    catch (err) { console.error('Image preload failed for ' + id, err); imgCache.set(id, ''); }
+  }));
+}
+
 // Deletes every image not referenced by any saved entry, the active draft
 // ink, or the active pit draft's photos. Runs once per load, after
-// migration (so migrated ids are already referenced).
+// migration (so migrated ids are already referenced). Skipped entirely if
+// matches/pits failed to parse from localStorage, since in that case load()
+// returned [] and every image would look unreferenced (task 11b).
 async function sweepOrphanImages() {
+  if (_matchesLoadFailed || _pitsLoadFailed) {
+    console.warn('Skipping orphan image sweep — matches or pits failed to parse from localStorage (would incorrectly treat all images as orphaned)');
+    return;
+  }
   try {
     const referenced = new Set();
     matches.forEach(m => { if (m.autoPathId) referenced.add(m.autoPathId); });
@@ -812,29 +928,16 @@ async function sweepOrphanImages() {
   }
 }
 
-// In-memory cache of id -> dataURL so rendering can stay synchronous after
-// the initial preload. Populated by preloadAllImages() and updated eagerly
-// whenever a new image is captured.
-const imgCache = new Map();
-function cachedImg(id) { return id ? (imgCache.get(id) || '') : ''; }
-
-async function preloadAllImages() {
-  const ids = new Set();
-  matches.forEach(m => { if (m.autoPathId) ids.add(m.autoPathId); });
-  pits.forEach(p => { (p.photoIds || []).forEach(id => ids.add(id)); });
-  await Promise.all([...ids].map(async id => {
-    if (imgCache.has(id)) return;
-    try { const url = await idbGetImage(id); imgCache.set(id, url || ''); }
-    catch (err) { console.error('Image preload failed for ' + id, err); imgCache.set(id, ''); }
-  }));
-}
-
-/* ══════════ SCHEMA MIGRATION (v1 -> v2: images out of localStorage) ══════════
-   Never delete the old inline base64 field until the IndexedDB write for it
-   has actually succeeded — if it fails, the entry is left in v1 shape and
-   retried on the next load. */
+/* ══════════ SCHEMA MIGRATION ══════════
+   v1 -> v2: images out of localStorage (Phase 1). Never delete the old
+   inline base64 field until the IndexedDB write for it has actually
+   succeeded — if it fails, the entry is left in v1 shape and retried on the
+   next load.
+   v2 -> v3: new per-robot MADE/MISSED hive fields, alliance tip/cell fields,
+   flower grid, garden split, minor/major fouls (Phase 2). Old fields are
+   KEPT (never deleted) and the entry is marked legacy: true. */
 async function migrateMatchEntry(m) {
-  if (m.schemaVersion === 2) return false;
+  if (m.schemaVersion === 2 || m.schemaVersion === 3) return false;
   if (typeof m.autoPath === 'string' && m.autoPath.startsWith('data:image')) {
     try {
       const id = newImageId();
@@ -853,6 +956,42 @@ async function migrateMatchEntry(m) {
   m.schemaVersion = 2;
   return true;
 }
+
+function migrateV2ToV3(m) {
+  if (m.schemaVersion === 3) return false;
+  m.legacy = true;
+  m.matchType = m.matchType || 'Qualification';
+  m.autoPollenMade = Number(m.autoPollenHive) || 0;
+  m.autoPollenMissed = 0;
+  m.teleopPollenMade = Number(m.teleopPollenHive) || 0;
+  m.teleopPollenMissed = 0;
+  m.teleopNectarMade = Number(m.teleopNectarHive) || 0;
+  m.teleopNectarMissed = 0;
+  m.autoTips = Number(m.autoHiveTips) || 0;
+  m.teleopTips = Number(m.teleopHiveTips) || 0;
+  m.cellElementsEnd = Number(m.cellElementsEnd) || 0;
+  FLOWER_NAMES.forEach(name => {
+    m[`flower${name}_owner`] = m[`flower${name}_owner`] || '';
+    m[`flower${name}_bottomNectar`] = m[`flower${name}_bottomNectar`] || '';
+    m[`flower${name}_count`] = m[`flower${name}_count`] || 0;
+  });
+  m.ownGarden = (Number(m.pollenGarden) || 0) + (Number(m.nectarGarden) || 0);
+  m.opponentGarden = Number(m.opponentGarden) || 0;
+  m.minorFouls = Number(m.fouls) || 0;
+  m.majorFouls = Number(m.majorFouls) || 0;
+  m.schemaVersion = 3;
+  return true;
+}
+
+// Full v1->v2->v3 pipeline for one match entry — used by both the on-load
+// migration and backup import (so an old backup gets upgraded the same way).
+async function migrateEntryFull(m) {
+  let changed = false;
+  if (await migrateMatchEntry(m)) changed = true;
+  if (migrateV2ToV3(m)) changed = true;
+  return changed;
+}
+
 async function migratePitEntry(p) {
   if (p.schemaVersion === 2) return false;
   const photos = Array.isArray(p.photos) ? p.photos : [];
@@ -881,23 +1020,46 @@ async function migratePitEntry(p) {
 }
 async function runMigration() {
   let changed = false;
-  for (const m of matches) { if (await migrateMatchEntry(m)) changed = true; }
+  for (const m of matches) { if (await migrateEntryFull(m)) changed = true; }
   for (const p of pits) { if (await migratePitEntry(p)) changed = true; }
   if (changed) {
     const okM = save(LS_MATCHES, matches);
     const okP = save(LS_PIT, pits);
-    if (okM && okP) { clearSaveError(); console.log('Migration to schemaVersion 2 complete'); }
+    if (okM && okP) { clearSaveError(); console.log('Migration complete'); }
     else console.error('Migration save failed — will retry next load');
   }
 }
 
+/* ══════════ SCORING CONFIG ══════════ */
+const FLOWER_NAMES = ['Top', 'Right', 'Left', 'Bottom'];
+const RP_THRESHOLDS = {
+  swarmPoints: 16,     // alliance LEAVE+PARK points >= this -> SWARM RP
+  pollinator1Tips: 4,  // alliance tips >= this -> POLLINATOR 1 RP
+  pollinator2Tips: 7,  // alliance tips >= this -> POLLINATOR 2 RP
+  // Championship/Regional thresholds are TBA per the manual; these are the
+  // "All Other Events" defaults, used everywhere until FIRST publishes
+  // event-specific values.
+};
+const MATCH_POINTS = { win: 3, tie: 1 };
+
 /* ── DRAFT STATE ── */
 const blankDraft = () => ({
-  matchNumber: '', teamNumber: '', alliance: '', scouter: '',
-  leave: false, autoPark: false, autoPollenHive: 0, autoHiveTips: 0,
-  teleopPollenHive: 0, teleopNectarHive: 0, teleopHiveTips: 0,
-  pollenFlower: 0, nectarFlower: 0, pollenGarden: 0, nectarGarden: 0, teleopPark: false,
-  defense: false, brokeDown: false, fouls: 0, rating: 0, notes: ''
+  matchType: '', matchNumber: '', teamNumber: '', alliance: '', scouter: '',
+  leave: false, autoPark: false,
+  autoPollenMade: 0, autoPollenMissed: 0,
+  teleopPollenMade: 0, teleopPollenMissed: 0,
+  teleopNectarMade: 0, teleopNectarMissed: 0,
+  teleopPark: false,
+  autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
+  flowerTop_owner: '', flowerTop_bottomNectar: '', flowerTop_count: 0,
+  flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
+  flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
+  flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
+  pollenFlower: 0, nectarFlower: 0,
+  ownGarden: 0, opponentGarden: 0,
+  defense: false, brokeDown: false,
+  minorFouls: 0, majorFouls: 0,
+  rating: 0, notes: '',
 });
 let draft = blankDraft();
 
@@ -908,29 +1070,164 @@ const blankPit = () => ({
 let pitDraft = blankPit();
 
 function draftHasData(d) {
-  return !!(d.matchNumber || d.teamNumber || d.alliance || d.notes ||
+  return !!(d.matchType || d.matchNumber || d.teamNumber || d.alliance || d.notes ||
     d.leave || d.autoPark || d.teleopPark ||
-    Number(d.autoPollenHive) || Number(d.autoHiveTips) ||
-    Number(d.teleopPollenHive) || Number(d.teleopNectarHive) || Number(d.teleopHiveTips) ||
-    Number(d.pollenFlower) || Number(d.nectarFlower) || Number(d.pollenGarden) || Number(d.nectarGarden) ||
-    d.defense || d.brokeDown || Number(d.fouls) || Number(d.rating));
+    Number(d.autoPollenMade) || Number(d.autoPollenMissed) ||
+    Number(d.teleopPollenMade) || Number(d.teleopPollenMissed) ||
+    Number(d.teleopNectarMade) || Number(d.teleopNectarMissed) ||
+    Number(d.autoTips) || Number(d.teleopTips) || Number(d.cellElementsEnd) ||
+    FLOWER_NAMES.some(n => d[`flower${n}_owner`] || d[`flower${n}_bottomNectar`] || Number(d[`flower${n}_count`])) ||
+    Number(d.pollenFlower) || Number(d.nectarFlower) ||
+    Number(d.ownGarden) || Number(d.opponentGarden) ||
+    d.defense || d.brokeDown || Number(d.minorFouls) || Number(d.majorFouls) || Number(d.rating));
 }
 function pitDraftHasData(d) {
   return !!(d.teamNumber || d.teamName || d.drivetrain || d.lang || d.notes ||
     d.hasAuto || d.canNectar || d.canFlower || (d.photoIds && d.photoIds.length));
 }
 
-/* ── ESTIMATED POINT CONTRIBUTION ──
-   Approximation of this robot's scoring contribution, per Table 10-2.
-   Tips worth 20 ea.; Flower-scored elements 2 ea.; Garden 1 ea.; Leave 3; Park 5 ea. */
-function estPoints(d) {
-  return (d.leave ? 3 : 0)
-    + (d.autoPark ? 5 : 0)
-    + (d.teleopPark ? 5 : 0)
-    + (Number(d.autoHiveTips)||0) * 20
-    + (Number(d.teleopHiveTips)||0) * 20
-    + ((Number(d.pollenFlower)||0) + (Number(d.nectarFlower)||0)) * 2
-    + ((Number(d.pollenGarden)||0) + (Number(d.nectarGarden)||0)) * 1;
+/* ══════════ ESTIMATED CONTRIBUTION ══════════
+   Computed fresh at analysis time from the full `matches` array — nothing
+   derived is ever stored on an entry. A robot's alliance-level fields
+   (tips, cell, flower grid) are each scouter's own observation; these are
+   reconciled across the alliance's entries for the same match, then each
+   robot is credited a SHARE of the alliance's points based on what it
+   personally contributed relative to its scouted partner(s). */
+
+function matchKeyOf(m) { return `${m.matchType || 'Qualification'}|${m.matchNumber}`; }
+function matchLabelOf(m) { return `${m.matchType || 'Qualification'} ${m.matchNumber}`; }
+
+function allianceEntriesFor(allMatches, m) {
+  return allMatches.filter(e => matchKeyOf(e) === matchKeyOf(m) && e.alliance === m.alliance);
+}
+// One entry per distinct team number in a list (first by timestamp) —
+// collapses accidental duplicate-scouting of the same robot before
+// reconciling alliance fields or computing shares.
+function distinctTeamEntries(entries) {
+  const byTeam = new Map();
+  entries.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(e => {
+    if (!byTeam.has(e.teamNumber)) byTeam.set(e.teamNumber, e);
+  });
+  return [...byTeam.values()];
+}
+
+// Reconciles one alliance-level field across however many scouters logged it
+// for this alliance+match. mode 'max' picks the highest value (a tie is not
+// a disagreement). mode 'mode' picks the most common value; on an exact tie
+// the first-seen value wins (distinctRobots is ts-sorted), which is a
+// deliberate, documented, simple tiebreak rather than anything the manual
+// specifies.
+function reconcileField(distinctRobots, field, mode) {
+  const values = distinctRobots.map(e => e[field]).filter(v => v !== undefined && v !== null && v !== '');
+  if (!values.length) return { value: mode === 'max' ? 0 : '', disagree: false };
+  if (mode === 'max') {
+    const nums = values.map(v => Number(v) || 0);
+    return { value: Math.max(...nums), disagree: new Set(nums).size > 1 };
+  }
+  const counts = {};
+  values.forEach(v => { counts[v] = (counts[v] || 0) + 1; });
+  let best = values[0], bestCount = 0;
+  values.forEach(v => { if (counts[v] > bestCount) { best = v; bestCount = counts[v]; } });
+  return { value: best, disagree: new Set(values).size > 1 };
+}
+
+function reconcileAlliance(allMatches, m) {
+  const all = allianceEntriesFor(allMatches, m);
+  const distinct = distinctTeamEntries(all);
+  const autoTips = reconcileField(distinct, 'autoTips', 'max');
+  const teleopTips = reconcileField(distinct, 'teleopTips', 'max');
+  const cellElementsEnd = reconcileField(distinct, 'cellElementsEnd', 'max');
+  const flowers = {};
+  let flowerDisagree = false;
+  FLOWER_NAMES.forEach(name => {
+    const owner = reconcileField(distinct, `flower${name}_owner`, 'mode');
+    const bottomNectar = reconcileField(distinct, `flower${name}_bottomNectar`, 'mode');
+    const count = reconcileField(distinct, `flower${name}_count`, 'mode');
+    flowers[name] = { owner, bottomNectar, count };
+    if (owner.disagree || bottomNectar.disagree || count.disagree) flowerDisagree = true;
+  });
+  const disagree = autoTips.disagree || teleopTips.disagree || cellElementsEnd.disagree || flowerDisagree;
+  return { autoTips, teleopTips, cellElementsEnd, flowers, disagree, distinct };
+}
+
+// Fractional share of an alliance-level quantity attributed to one robot:
+//  - no partner scouted at all -> 50% (2-robot alliance) or an even split
+//    among however many robots ARE scouted (generalizes for 3-robot
+//    Championship-playoff alliances)
+//  - everyone scouted made 0 -> same even split
+//  - otherwise -> proportional to what this robot made vs partner(s)
+function shareOf(ownMade, partners, madeFields) {
+  if (!partners.length) return 0.5;
+  const partnerMade = partners.reduce((s, e) => s + madeFields.reduce((ss, f) => ss + (Number(e[f]) || 0), 0), 0);
+  const total = ownMade + partnerMade;
+  if (total === 0) return 1 / (1 + partners.length);
+  return ownMade / total;
+}
+
+// Full per-robot estimated contribution for one entry. Returns a breakdown
+// (auto/teleop/endgame/penalties/total) plus the raw component pieces used
+// for Picker RP projections, and a disagree flag inherited from alliance
+// reconciliation (shown as a ⚠ in Data views).
+function computeEstimate(allMatches, entry) {
+  const alliance = reconcileAlliance(allMatches, entry);
+  const allianceAll = allianceEntriesFor(allMatches, entry);
+  const distinct = distinctTeamEntries(allianceAll);
+  const partners = distinct.filter(e => e.teamNumber !== entry.teamNumber);
+
+  const autoShare = shareOf(Number(entry.autoPollenMade) || 0, partners, ['autoPollenMade']);
+  const teleopShare = shareOf(
+    (Number(entry.teleopPollenMade) || 0) + (Number(entry.teleopNectarMade) || 0),
+    partners, ['teleopPollenMade', 'teleopNectarMade']
+  );
+  const flowerShare = shareOf(
+    (Number(entry.pollenFlower) || 0) + (Number(entry.nectarFlower) || 0),
+    partners, ['pollenFlower', 'nectarFlower']
+  );
+
+  const leavePts = entry.leave ? 3 : 0;
+  const autoParkPts = entry.autoPark ? 5 : 0;
+  const teleopParkPts = entry.teleopPark ? 5 : 0;
+  const autoTipPts = alliance.autoTips.value * 20 * autoShare;
+  const teleopTipPts = alliance.teleopTips.value * 20 * teleopShare;
+  const cellPts = alliance.cellElementsEnd.value * 2 * teleopShare; // "split like teleop tips"
+
+  let flowerPts = 0;
+  FLOWER_NAMES.forEach(name => {
+    const f = alliance.flowers[name];
+    if (f.owner.value === entry.alliance) {
+      flowerPts += 2 * (Number(f.count.value) || 0);
+      if (f.bottomNectar.value === entry.alliance) flowerPts += 5;
+    }
+  });
+  flowerPts *= flowerShare;
+
+  const ownGardenPts = (Number(entry.ownGarden) || 0) * 1;
+  const penaltyPts = -((Number(entry.minorFouls) || 0) * 5 + (Number(entry.majorFouls) || 0) * 20)
+    - (Number(entry.opponentGarden) || 0) * 1;
+
+  const auto = leavePts + autoParkPts + autoTipPts;
+  const teleop = teleopTipPts;
+  const endgame = teleopParkPts + cellPts + flowerPts + ownGardenPts;
+  const penalties = penaltyPts;
+  const total = auto + teleop + endgame + penalties;
+
+  return {
+    auto, teleop, endgame, penalties, total,
+    leavePts, autoParkPts, teleopParkPts, autoTipPts, teleopTipPts, cellPts, flowerPts, ownGardenPts, penaltyPts,
+    leaveParkPts: leavePts + autoParkPts + teleopParkPts, // for SWARM RP projection
+    tipPts: autoTipPts + teleopTipPts, // ÷20 = tip-count equivalent, for POLLINATOR RP projection
+    disagree: alliance.disagree,
+  };
+}
+
+function estBreakdownHtml(est) {
+  return `<div class="est-breakdown">
+    <span>Auto <b>${est.auto.toFixed(1)}</b></span>
+    <span>Teleop <b>${est.teleop.toFixed(1)}</b></span>
+    <span>Endgame <b>${est.endgame.toFixed(1)}</b></span>
+    <span>Penalties <b>${est.penalties.toFixed(1)}</b></span>
+    <span>= <b>${est.total.toFixed(1)}</b> est. pts</span>
+  </div>`;
 }
 
 /* ══════════ NAV ══════════ */
@@ -965,6 +1262,15 @@ document.querySelectorAll('#page-data .step-nav button').forEach(btn => {
 });
 
 /* ══════════ SCOUT FORM WIRING ══════════ */
+document.querySelectorAll('#matchTypeRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    draft.matchType = btn.dataset.matchtype;
+    document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    saveDraftAutosave();
+  });
+});
+
 document.getElementById('f-matchNumber').addEventListener('input', e => { draft.matchNumber = e.target.value; saveDraftAutosave(); });
 document.getElementById('f-teamNumber').addEventListener('input', e => { draft.teamNumber = e.target.value; saveDraftAutosave(); });
 document.getElementById('f-scouter').addEventListener('input', e => { draft.scouter = e.target.value; saveDraftAutosave(); });
@@ -1011,16 +1317,100 @@ document.querySelectorAll('#starRating button').forEach(btn => {
 
 document.getElementById('f-notes').addEventListener('input', e => { draft.notes = e.target.value; saveDraftAutosave(); });
 
+/* ── FLOWER GRID (dynamically built; each flower gets its own Owner /
+   Bottom-Nectar segmented control and an element-count stepper) ── */
+function renderFlowerGridForm() {
+  const el = document.getElementById('flowerGrid');
+  el.innerHTML = FLOWER_NAMES.map(name => `
+    <div class="flower-card" data-flower="${name}">
+      <div class="fc-title">${name} Flower</div>
+      <div class="fc-field">
+        <div class="fc-label">Owner</div>
+        <div class="seg-row sm" data-fseg="owner">
+          <button data-val="red" class="red">Red</button>
+          <button data-val="blue" class="blue">Blue</button>
+          <button data-val="">None</button>
+        </div>
+      </div>
+      <div class="fc-field">
+        <div class="fc-label">Bottom Nectar</div>
+        <div class="seg-row sm" data-fseg="bottomNectar">
+          <button data-val="red" class="red">Red</button>
+          <button data-val="blue" class="blue">Blue</button>
+          <button data-val="">None</button>
+        </div>
+      </div>
+      <div class="fc-field">
+        <div class="fc-label"># Elements Scoring</div>
+        <div class="stepper-row">
+          <div></div>
+          <div class="stepper" data-stepper="flower${name}_count"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+
+  el.querySelectorAll('.flower-card').forEach(card => {
+    const name = card.dataset.flower;
+    card.querySelectorAll('[data-fseg]').forEach(segRow => {
+      const field = segRow.dataset.fseg;
+      const draftKey = `flower${name}_${field}`;
+      segRow.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          draft[draftKey] = btn.dataset.val;
+          segRow.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          saveDraftAutosave();
+        });
+      });
+    });
+    // Count stepper is wired directly here (not via the generic top-level
+    // [data-stepper] pass, which already ran before this element existed).
+    const stepperEl = card.querySelector(`[data-stepper="flower${name}_count"]`);
+    const key = stepperEl.dataset.stepper;
+    stepperEl.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = Number(btn.dataset.d);
+        draft[key] = Math.max(0, (Number(draft[key])||0) + d);
+        stepperEl.querySelector('.val').textContent = draft[key];
+        saveDraftAutosave();
+      });
+    });
+  });
+}
+renderFlowerGridForm();
+
+function resetFlowerGridUI() {
+  document.querySelectorAll('#flowerGrid .flower-card').forEach(card => {
+    card.querySelectorAll('.seg-row button').forEach(b => b.classList.remove('active'));
+    card.querySelectorAll('.stepper .val').forEach(v => v.textContent = '0');
+  });
+}
+function restoreFlowerGridUI() {
+  FLOWER_NAMES.forEach(name => {
+    const card = document.querySelector(`#flowerGrid .flower-card[data-flower="${name}"]`);
+    if (!card) return;
+    const ownerVal = draft[`flower${name}_owner`] || '';
+    const bnVal = draft[`flower${name}_bottomNectar`] || '';
+    card.querySelectorAll('[data-fseg="owner"] button').forEach(b => b.classList.toggle('active', b.dataset.val === ownerVal));
+    card.querySelectorAll('[data-fseg="bottomNectar"] button').forEach(b => b.classList.toggle('active', b.dataset.val === bnVal));
+    const countEl = card.querySelector(`[data-stepper="flower${name}_count"] .val`);
+    if (countEl) countEl.textContent = draft[`flower${name}_count`] || 0;
+  });
+}
+
 function resetScoutForm() {
   draft = blankDraft();
   document.getElementById('f-matchNumber').value = '';
   document.getElementById('f-teamNumber').value = '';
   document.getElementById('f-scouter').value = '';
+  document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('[data-toggle]').forEach(el => el.classList.remove('on'));
   document.querySelectorAll('[data-stepper]').forEach(el => el.querySelector('.val').textContent = '0');
   document.querySelectorAll('#starRating button').forEach(b => b.classList.remove('on'));
   document.getElementById('f-notes').value = '';
+  resetFlowerGridUI();
   clearAutoPath();
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
 }
@@ -1044,15 +1434,14 @@ async function captureAutoPathImage() {
 }
 
 document.getElementById('saveMatchBtn').addEventListener('click', async () => {
-  if (!draft.matchNumber || !draft.teamNumber || !draft.alliance) {
-    showToast('Match #, Team #, and Alliance are required', true);
+  if (!draft.matchType || !draft.matchNumber || !draft.teamNumber || !draft.alliance) {
+    showToast('Match Type, Match #, Team #, and Alliance are required', true);
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
     return;
   }
   try {
     const autoPathId = await captureAutoPathImage();
-    const entry = { ...draft, autoPathId, schemaVersion: 2, id: newEntryId(), ts: new Date().toISOString() };
-    entry.estPoints = estPoints(entry);
+    const entry = { ...draft, legacy: false, autoPathId, schemaVersion: 3, id: newEntryId(), ts: new Date().toISOString() };
     const next = [...matches, entry];
     const ok = save(LS_MATCHES, next);
     if (!ok) { showToast('Save failed — see banner above', true); return; } // draft untouched, nothing reset
@@ -1124,12 +1513,14 @@ async function applyDraftSnapshot(snap) {
   document.getElementById('f-matchNumber').value = draft.matchNumber || '';
   document.getElementById('f-teamNumber').value = draft.teamNumber || '';
   document.getElementById('f-scouter').value = draft.scouter || '';
+  document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.toggle('active', b.dataset.matchtype === draft.matchType));
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.toggle('active', b.dataset.alliance === draft.alliance));
   document.querySelectorAll('[data-toggle]').forEach(el => el.classList.toggle('on', !!draft[el.dataset.toggle]));
   document.querySelectorAll('[data-stepper]').forEach(el => {
     const k = el.dataset.stepper;
     el.querySelector('.val').textContent = draft[k] || 0;
   });
+  restoreFlowerGridUI();
   document.querySelectorAll('#starRating button').forEach(b => b.classList.toggle('on', Number(b.dataset.star) <= (draft.rating || 0)));
   document.getElementById('f-notes').value = draft.notes || '';
   try {
@@ -1347,12 +1738,13 @@ function deletePit(id) {
   performDeletePit(id);
 }
 
-// matchNumber+teamNumber pairs that appear on more than one entry — flagged,
-// not deleted, so a lead scout can review and decide which is correct.
+// matchType+matchNumber+teamNumber triples that appear on more than one
+// entry — flagged, not deleted, so a lead scout can review and decide which
+// is correct.
 function duplicateKeySet() {
   const counts = {};
   matches.forEach(m => {
-    const k = m.matchNumber + '|' + m.teamNumber;
+    const k = matchKeyOf(m) + '|' + m.teamNumber;
     counts[k] = (counts[k] || 0) + 1;
   });
   return new Set(Object.keys(counts).filter(k => counts[k] > 1));
@@ -1364,22 +1756,20 @@ function renderMatchList() {
   const dupKeys = duplicateKeySet();
   const sorted = [...matches].sort((a,b) => Number(b.matchNumber) - Number(a.matchNumber));
   el.innerHTML = sorted.map(m => {
-    const isDup = dupKeys.has(m.matchNumber + '|' + m.teamNumber);
+    const isDup = dupKeys.has(matchKeyOf(m) + '|' + m.teamNumber);
+    const est = computeEstimate(matches, m);
     return `
     <div class="entry">
       <div class="entry-top">
-        <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}</span>
-        <span class="entry-meta">Match ${esc(m.matchNumber)} · ${esc(String(m.alliance).toUpperCase())}</span>
+        <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
+        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}</span>
       </div>
       <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.rating ? '· ' + '★'.repeat(safeRating(m.rating)) : ''}</div>
       <div class="entry-stats">
         <span>Leave: <b>${m.leave ? 'Y':'N'}</b></span>
         <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
-        <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
-        <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
-        <span>Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b></span>
-        <span>Est: <b>${Number(m.estPoints)||0}</b> pts</span>
       </div>
+      ${estBreakdownHtml(est)}
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
       <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button></div>
     </div>
@@ -1397,16 +1787,23 @@ function teamAverages() {
   });
   return Object.entries(byTeam).map(([team, entries]) => {
     const n = entries.length;
+    const estimates = entries.map(m => computeEstimate(matches, m));
+    const avg = (f) => estimates.reduce((s,e) => s + f(e), 0) / n;
     const sum = (f) => entries.reduce((a,m) => a + (Number(f(m))||0), 0);
     return {
       team,
       matches: n,
-      avgEst: sum(m => m.estPoints) / n,
-      avgTips: sum(m => (Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)) / n,
+      avgTotal: avg(e => e.total),
+      avgAuto: avg(e => e.auto),
+      avgTeleop: avg(e => e.teleop),
+      avgEndgame: avg(e => e.endgame),
+      avgPenalties: avg(e => e.penalties),
+      avgLeaveParkPts: avg(e => e.leaveParkPts),      // for SWARM RP projection
+      avgTipShareCount: avg(e => e.tipPts) / 20,      // for POLLINATOR RP projection
       leavePct: sum(m => m.leave ? 1 : 0) / n * 100,
       parkPct: sum(m => (m.autoPark?1:0)+(m.teleopPark?1:0)) / (n*2) * 100,
       avgFlower: sum(m => (Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)) / n,
-      avgGarden: sum(m => (Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)) / n,
+      avgGarden: sum(m => Number(m.ownGarden)||0) / n,
       defensePct: sum(m => m.defense ? 1 : 0) / n * 100,
       brokeDownPct: sum(m => m.brokeDown ? 1 : 0) / n * 100,
     };
@@ -1426,18 +1823,18 @@ document.querySelectorAll('#avgSort button').forEach(btn => {
 function renderAverages() {
   const table = document.getElementById('avgTable');
   let rows = teamAverages();
-  const sortMap = { est: 'avgEst', tips: 'avgTips', leave: 'leavePct', park: 'parkPct', matches: 'matches' };
+  const sortMap = { est: 'avgTotal', tips: 'avgTipShareCount', leave: 'leavePct', park: 'parkPct', matches: 'matches' };
   const key = sortMap[avgSortKey];
   rows.sort((a,b) => b[key] - a[key]);
   if (!rows.length) { table.innerHTML = '<tr><td class="empty-state" style="border:none;">No data yet.</td></tr>'; return; }
   table.innerHTML = `
-    <tr><th>Team</th><th class="num">Matches</th><th class="num">Est Pts</th><th class="num">Tips</th><th class="num">Leave%</th><th class="num">Park%</th></tr>
+    <tr><th>Team</th><th class="num">Matches</th><th class="num">Est Pts</th><th class="num">Tip Share</th><th class="num">Leave%</th><th class="num">Park%</th></tr>
     ${rows.map(r => `
       <tr>
         <td><b>#${esc(r.team)}</b></td>
         <td class="num">${r.matches}</td>
-        <td class="num">${r.avgEst.toFixed(1)}</td>
-        <td class="num">${r.avgTips.toFixed(1)}</td>
+        <td class="num">${r.avgTotal.toFixed(1)}</td>
+        <td class="num">${r.avgTipShareCount.toFixed(1)}</td>
         <td class="num">${r.leavePct.toFixed(0)}%</td>
         <td class="num">${r.parkPct.toFixed(0)}%</td>
       </tr>
@@ -1468,14 +1865,20 @@ function renderTeamDetail() {
       <div class="card-title">Team #${esc(team)} Summary</div>
       <div class="entry-stats" style="font-size:13px;">
         <span>Matches: <b>${avg.matches}</b></span>
-        <span>Avg Est Pts: <b>${avg.avgEst.toFixed(1)}</b></span>
-        <span>Avg Tips: <b>${avg.avgTips.toFixed(1)}</b></span>
+        <span>Avg Est Pts: <b>${avg.avgTotal.toFixed(1)}</b></span>
+        <span>Avg Tip Share: <b>${avg.avgTipShareCount.toFixed(1)}</b></span>
         <span>Leave: <b>${avg.leavePct.toFixed(0)}%</b></span>
         <span>Park: <b>${avg.parkPct.toFixed(0)}%</b></span>
         <span>Avg Flower: <b>${avg.avgFlower.toFixed(1)}</b></span>
-        <span>Avg Garden: <b>${avg.avgGarden.toFixed(1)}</b></span>
+        <span>Avg Own Garden: <b>${avg.avgGarden.toFixed(1)}</b></span>
         <span>Defense: <b>${avg.defensePct.toFixed(0)}%</b></span>
         <span>Broke Down: <b>${avg.brokeDownPct.toFixed(0)}%</b></span>
+      </div>
+      <div class="est-breakdown" style="margin-top:8px;">
+        <span>Avg Auto <b>${avg.avgAuto.toFixed(1)}</b></span>
+        <span>Avg Teleop <b>${avg.avgTeleop.toFixed(1)}</b></span>
+        <span>Avg Endgame <b>${avg.avgEndgame.toFixed(1)}</b></span>
+        <span>Avg Penalties <b>${avg.avgPenalties.toFixed(1)}</b></span>
       </div>
     </div>
     ${pitEntry ? `
@@ -1493,17 +1896,18 @@ function renderTeamDetail() {
       ${(pitEntry.photoIds||[]).length ? `<div class="photo-grid">${pitEntry.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
     </div>` : ''}
     <h2 class="section-title">Match History</h2>
-    ${entries.map(m => `
+    ${entries.map(m => {
+      const est = computeEstimate(matches, m);
+      return `
       <div class="entry">
-        <div class="entry-top"><span class="team ${esc(m.alliance)}">Match ${esc(m.matchNumber)}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}</span></div>
+        <div class="entry-top"><span class="team ${esc(m.alliance)}">${esc(matchLabelOf(m))}${m.legacy ? ' · legacy' : ''}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree">⚠</span>' : ''}</span></div>
         <div class="entry-stats">
           <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
-          <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
-          <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
-          <span>Est: <b>${Number(m.estPoints)||0}</b></span>
+          <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
         </div>
+        ${estBreakdownHtml(est)}
       </div>
-    `).join('')}
+    `; }).join('')}
   `;
 }
 
@@ -1546,10 +1950,31 @@ function toCsv(rows, headers) {
 
 document.getElementById('exportMatchCsv').addEventListener('click', () => {
   if (!matches.length) return showToast('No match data to export', true);
-  const headers = ['matchNumber','teamNumber','alliance','scouter','leave','autoPark','autoPollenHive','autoHiveTips',
-    'teleopPollenHive','teleopNectarHive','teleopHiveTips','pollenFlower','nectarFlower','pollenGarden','nectarGarden',
-    'teleopPark','defense','brokeDown','fouls','rating','estPoints','notes','ts'];
-  downloadFile(`biobuzz2026_matches_${Date.now()}.csv`, toCsv(matches, headers), 'text/csv');
+  const headers = [
+    'matchType','matchNumber','teamNumber','alliance','scouter',
+    'leave','autoPark','teleopPark',
+    'autoPollenMade','autoPollenMissed',
+    'teleopPollenMade','teleopPollenMissed','teleopNectarMade','teleopNectarMissed',
+    'autoTips','teleopTips','cellElementsEnd',
+    'flowerTop_owner','flowerTop_bottomNectar','flowerTop_count',
+    'flowerRight_owner','flowerRight_bottomNectar','flowerRight_count',
+    'flowerLeft_owner','flowerLeft_bottomNectar','flowerLeft_count',
+    'flowerBottom_owner','flowerBottom_bottomNectar','flowerBottom_count',
+    'pollenFlower','nectarFlower','ownGarden','opponentGarden',
+    'minorFouls','majorFouls','defense','brokeDown','rating','notes',
+    'legacy','schemaVersion','ts',
+    'est_auto','est_teleop','est_endgame','est_penalties','est_total',
+  ];
+  const rows = matches.map(m => {
+    const est = computeEstimate(matches, m);
+    return {
+      ...m,
+      est_auto: est.auto.toFixed(2), est_teleop: est.teleop.toFixed(2),
+      est_endgame: est.endgame.toFixed(2), est_penalties: est.penalties.toFixed(2),
+      est_total: est.total.toFixed(2),
+    };
+  });
+  downloadFile(`biobuzz2026_matches_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
   showToast('Match CSV downloaded');
 });
 
@@ -1585,7 +2010,8 @@ document.getElementById('exportJson').addEventListener('click', async () => {
   }
 });
 
-// Shared by the real import handler and the ?test=1 self-test.
+// Shared by the real import handler and the ?test=1 self-test. Ids are
+// compared as strings so e.g. 123 and "123" dedupe as the same entry.
 async function mergeImportedData(data) {
   let newM = 0, dupM = 0, newP = 0, dupP = 0;
 
@@ -1597,22 +2023,22 @@ async function mergeImportedData(data) {
   }
 
   if (Array.isArray(data.matches)) {
-    const existingIds = new Set(matches.map(m => m.id));
+    const existingIds = new Set(matches.map(m => String(m.id)));
     for (const m of data.matches) {
-      if (existingIds.has(m.id)) { dupM++; continue; }
-      await migrateMatchEntry(m); // handles legacy (v1) backups too
+      if (existingIds.has(String(m.id))) { dupM++; continue; }
+      await migrateEntryFull(m); // handles legacy (v1/v2) backups too
       matches.push(m);
-      existingIds.add(m.id);
+      existingIds.add(String(m.id));
       newM++;
     }
   }
   if (Array.isArray(data.pits)) {
-    const existingIds = new Set(pits.map(p => p.id));
+    const existingIds = new Set(pits.map(p => String(p.id)));
     for (const p of data.pits) {
-      if (existingIds.has(p.id)) { dupP++; continue; }
+      if (existingIds.has(String(p.id))) { dupP++; continue; }
       await migratePitEntry(p);
       pits.push(p);
-      existingIds.add(p.id);
+      existingIds.add(String(p.id));
       newP++;
     }
   }
@@ -1691,7 +2117,6 @@ async function renderStorageUsage() {
     el.textContent = 'Storage usage estimate not supported by this browser.';
   }
 }
-
 /* ══════════ AUTO PATH CANVAS (two layers: static field + scout's ink) ══════════
    The field art lives on #auto-path-bg-canvas and is drawn once. The scout's
    pen/eraser strokes live on #auto-path-canvas, which starts fully
@@ -1965,67 +2390,75 @@ function drawPathField() {
   }
 }
 
-/* ══════════ ALLIANCE VIEW ══════════ */
-function allianceTotals(arr) {
-  const sum = (f) => arr.reduce((s, m) => s + (Number(f(m)) || 0), 0);
-  return {
-    tips: sum(m => (Number(m.autoHiveTips)||0) + (Number(m.teleopHiveTips)||0)),
-    pollenHive: sum(m => (Number(m.autoPollenHive)||0) + (Number(m.teleopPollenHive)||0)),
-    nectarHive: sum(m => Number(m.teleopNectarHive)||0),
-    flower: sum(m => (Number(m.pollenFlower)||0) + (Number(m.nectarFlower)||0)),
-    garden: sum(m => (Number(m.pollenGarden)||0) + (Number(m.nectarGarden)||0)),
-    est: sum(m => m.estPoints),
-  };
-}
 
+/* ══════════ ALLIANCE VIEW ══════════ */
 function renderAllianceMatchSelect() {
   const sel = document.getElementById('allianceMatchSelect');
-  const nums = [...new Set(matches.map(m => m.matchNumber))].sort((a,b) => Number(a)-Number(b));
+  const keys = [...new Set(matches.map(m => matchKeyOf(m)))];
+  const typeOrder = { Practice: 0, Qualification: 1, Playoff: 2 };
+  keys.sort((a, b) => {
+    const [at, an] = a.split('|'); const [bt, bn] = b.split('|');
+    const to = (typeOrder[at] ?? 1) - (typeOrder[bt] ?? 1);
+    return to !== 0 ? to : Number(an) - Number(bn);
+  });
   const current = sel.value;
-  sel.innerHTML = '<option value="">Select a match...</option>' + nums.map(n => `<option value="${esc(n)}">Match ${esc(n)}</option>`).join('');
-  if (nums.includes(current)) sel.value = current;
+  sel.innerHTML = '<option value="">Select a match...</option>' + keys.map(k => {
+    const [t, n] = k.split('|');
+    return `<option value="${esc(k)}">${esc(t)} ${esc(n)}</option>`;
+  }).join('');
+  if (keys.includes(current)) sel.value = current;
   sel.onchange = renderAllianceDetail;
   renderAllianceDetail();
 }
 
 function robotCard(m) {
+  const est = computeEstimate(matches, m);
   return `
     <div class="mini-entry">
-      <div class="mt">#${esc(m.teamNumber)}${m.rating ? ' · ' + '★'.repeat(safeRating(m.rating)) : ''}</div>
-      <div>Leave: <b>${m.leave?'Y':'N'}</b> · Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b> · Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></div>
-      <div>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b> · Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b> · Est: <b>${Number(m.estPoints)||0}</b></div>
+      <div class="mt">#${esc(m.teamNumber)}${m.rating ? ' · ' + '★'.repeat(safeRating(m.rating)) : ''}${m.legacy ? ' · legacy' : ''}</div>
+      <div>Leave: <b>${m.leave?'Y':'N'}</b> · Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></div>
+      ${estBreakdownHtml(est)}
     </div>`;
+}
+
+function allianceSummaryHtml(recon) {
+  if (!recon) return '';
+  const tips = recon.autoTips.value + recon.teleopTips.value;
+  return `Tips: <b>${tips}</b> (auto ${recon.autoTips.value} + teleop ${recon.teleopTips.value}) · Cell: <b>${recon.cellElementsEnd.value}</b>${recon.disagree ? ' <span class="disagree-flag" title="Scouters disagree">⚠</span>' : ''}`;
 }
 
 function renderAllianceDetail() {
   const sel = document.getElementById('allianceMatchSelect');
-  const matchNum = sel.value;
+  const key = sel.value;
   const el = document.getElementById('allianceDetail');
-  if (!matchNum) { el.innerHTML = ''; return; }
-  const entries = matches.filter(m => m.matchNumber === matchNum);
+  if (!key) { el.innerHTML = ''; return; }
+  const entries = matches.filter(m => matchKeyOf(m) === key);
   const red = entries.filter(m => m.alliance === 'red');
   const blue = entries.filter(m => m.alliance === 'blue');
-  const redT = allianceTotals(red), blueT = allianceTotals(blue);
-  const lead = redT.est === blueT.est ? ['TIED','tie'] : (redT.est > blueT.est ? ['RED LEADS','red'] : ['BLUE LEADS','blue']);
-
   if (!red.length && !blue.length) { el.innerHTML = '<div class="empty-state">No scouted entries for this match yet.</div>'; return; }
 
+  const redEstTotal = red.reduce((s,m) => s + computeEstimate(matches, m).total, 0);
+  const blueEstTotal = blue.reduce((s,m) => s + computeEstimate(matches, m).total, 0);
+  const lead = redEstTotal === blueEstTotal ? ['TIED','tie'] : (redEstTotal > blueEstTotal ? ['RED LEADS','red'] : ['BLUE LEADS','blue']);
+  const redRecon = red.length ? reconcileAlliance(matches, red[0]) : null;
+  const blueRecon = blue.length ? reconcileAlliance(matches, blue[0]) : null;
+
   el.innerHTML = `
-    <div class="alliance-badge ${lead[1]}">${lead[0]} · RED ${redT.est} — ${blueT.est} BLUE</div>
+    <div class="alliance-badge ${lead[1]}">${lead[0]} · RED ${redEstTotal.toFixed(1)} — ${blueEstTotal.toFixed(1)} BLUE</div>
     <div class="alliance-cols">
       <div class="alliance-col">
         <div class="mini-entry" style="border-color:var(--red)">
           <div class="mt">RED Totals</div>
-          <div>Tips: <b>${redT.tips}</b> · Flower: <b>${redT.flower}</b> · Garden: <b>${redT.garden}</b></div>
-          <div>Est. Combined: <b>${redT.est}</b> pts</div>
+          <div>${allianceSummaryHtml(redRecon)}</div>
+          <div>Est. Combined: <b>${redEstTotal.toFixed(1)}</b> pts</div>
         </div>
         ${red.length ? red.map(robotCard).join('') : '<div class="empty-state" style="padding:14px">No red entries</div>'}
       </div>
       <div class="alliance-col">
         <div class="mini-entry" style="border-color:var(--blue)">
           <div class="mt">BLUE Totals</div>
-          <div>Tips: <b>${blueT.tips}</b> · Flower: <b>${blueT.flower}</b> · Garden: <b>${blueT.garden}</b></div>
-          <div>Est. Combined: <b>${blueT.est}</b> pts</div>
+          <div>${allianceSummaryHtml(blueRecon)}</div>
+          <div>Est. Combined: <b>${blueEstTotal.toFixed(1)}</b> pts</div>
         </div>
         ${blue.length ? blue.map(robotCard).join('') : '<div class="empty-state" style="padding:14px">No blue entries</div>'}
       </div>
@@ -2036,6 +2469,22 @@ function renderAllianceDetail() {
 /* ══════════ ALLIANCE PICKER ══════════ */
 let pickList = [];
 let pickerSortKey = 'est';
+let allianceSize = (() => { try { return Number(localStorage.getItem(LS_ALLIANCE_SIZE)) || 2; } catch(e) { return 2; } })();
+
+document.querySelectorAll('#allianceSizeRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    allianceSize = Number(btn.dataset.size);
+    try { localStorage.setItem(LS_ALLIANCE_SIZE, String(allianceSize)); } catch(e) {}
+    pickList = pickList.slice(0, allianceSize - 1); // trim if now over the new max
+    renderAllianceSizeUI();
+    renderPicker();
+  });
+});
+function renderAllianceSizeUI() {
+  document.querySelectorAll('#allianceSizeRow button').forEach(b => b.classList.toggle('active', Number(b.dataset.size) === allianceSize));
+  document.getElementById('pickListMaxLabel').textContent = `max ${allianceSize - 1}`;
+}
+renderAllianceSizeUI();
 
 document.querySelectorAll('#pickerSort button').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -2047,7 +2496,8 @@ document.querySelectorAll('#pickerSort button').forEach(btn => {
 });
 
 function addToPick(team) {
-  if (pickList.length >= 3 || pickList.includes(team)) return;
+  const max = allianceSize - 1;
+  if (pickList.length >= max || pickList.includes(team)) return;
   pickList.push(team);
   renderPicker();
 }
@@ -2058,17 +2508,18 @@ function removeFromPick(team) {
 
 function renderPicker() {
   const rows = teamAverages();
-  const sortMap = { est: 'avgEst', tips: 'avgTips', leave: 'leavePct', park: 'parkPct' };
+  const sortMap = { est: 'avgTotal', tips: 'avgTipShareCount', leave: 'leavePct', park: 'parkPct' };
   const key = sortMap[pickerSortKey];
   const sorted = [...rows].sort((a,b) => b[key] - a[key]);
+  const max = allianceSize - 1;
 
   const poolEl = document.getElementById('pickerPool');
   if (!sorted.length) { poolEl.innerHTML = '<div class="empty-state">No scouted teams yet.</div>'; }
   else {
     poolEl.innerHTML = sorted.map(r => `
       <div class="pick-row">
-        <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgEst.toFixed(1)} · Tips ${r.avgTips.toFixed(1)}</span></span>
-        <button class="pick-btn add" data-add="${esc(r.team)}" ${pickList.includes(r.team) || pickList.length >= 3 ? 'disabled style="opacity:.3"' : ''}>+</button>
+        <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgTotal.toFixed(1)} · Tip Share ${r.avgTipShareCount.toFixed(1)}</span></span>
+        <button class="pick-btn add" data-add="${esc(r.team)}" ${pickList.includes(r.team) || pickList.length >= max ? 'disabled style="opacity:.3"' : ''}>+</button>
       </div>
     `).join('');
     poolEl.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addToPick(b.dataset.add)));
@@ -2081,24 +2532,25 @@ function renderPicker() {
     const picked = pickList.map(t => rows.find(r => r.team === t)).filter(Boolean);
     listEl.innerHTML = picked.map(r => `
       <div class="pick-row">
-        <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgEst.toFixed(1)} · Tips ${r.avgTips.toFixed(1)}</span></span>
+        <span>#${esc(r.team)} <span style="color:var(--text-dim)">· Est ${r.avgTotal.toFixed(1)} · Tip Share ${r.avgTipShareCount.toFixed(1)}</span></span>
         <button class="pick-btn rm" data-rm="${esc(r.team)}">−</button>
       </div>
     `).join('');
     listEl.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => removeFromPick(b.dataset.rm)));
 
-    const projLeaveParkPts = picked.reduce((s,r) => s + (r.leavePct/100*3) + (r.parkPct/100*10), 0);
-    const projTips = picked.reduce((s,r) => s + r.avgTips, 0);
+    // "Projections use per-team averages of each team's SHARE" — sum of each
+    // picked team's average LEAVE+PARK points, and average tip-share counts.
+    const projLeaveParkPts = picked.reduce((s,r) => s + r.avgLeaveParkPts, 0);
+    const projTips = picked.reduce((s,r) => s + r.avgTipShareCount, 0);
     const flagsEl = document.getElementById('pickRpFlags');
     flagsEl.innerHTML = `
-      <span class="rp-flag ${projLeaveParkPts >= 16 ? 'hit' : ''}">SWARM RP · ${projLeaveParkPts.toFixed(1)}/16</span>
-      <span class="rp-flag ${projTips >= 4 ? 'hit' : ''}">POLLINATOR 1 · ${projTips.toFixed(1)}/4 tips</span>
-      <span class="rp-flag ${projTips >= 7 ? 'hit' : ''}">POLLINATOR 2 · ${projTips.toFixed(1)}/7 tips</span>
+      <span class="rp-flag ${projLeaveParkPts >= RP_THRESHOLDS.swarmPoints ? 'hit' : ''}">SWARM RP · ${projLeaveParkPts.toFixed(1)}/${RP_THRESHOLDS.swarmPoints}</span>
+      <span class="rp-flag ${projTips >= RP_THRESHOLDS.pollinator1Tips ? 'hit' : ''}">POLLINATOR 1 · ${projTips.toFixed(1)}/${RP_THRESHOLDS.pollinator1Tips} tips</span>
+      <span class="rp-flag ${projTips >= RP_THRESHOLDS.pollinator2Tips ? 'hit' : ''}">POLLINATOR 2 · ${projTips.toFixed(1)}/${RP_THRESHOLDS.pollinator2Tips} tips</span>
     `;
   }
   if (!pickList.length) document.getElementById('pickRpFlags').innerHTML = '';
 }
-
 /* ══════════ IMAGE ZIP EXPORT ══════════ */
 function dataUrlToBytes(dataUrl) {
   const base64 = dataUrl.split(',')[1];
@@ -2234,6 +2686,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./biobuzz-sw.js').catch(() => {});
 }
 
+
 /* ══════════ SELF-TESTS (?test=1) ══════════ */
 async function runSelfTests() {
   const results = [];
@@ -2253,6 +2706,9 @@ async function runSelfTests() {
     inkCanvasData: (_pCtx ? _pCtx.getImageData(0, 0, PATH_W, PATH_H) : null),
     inkTouched: _inkTouched,
     draftBannerDisplay: document.getElementById('draftBanner').style.display,
+    pickList: pickList.slice(),
+    allianceSize,
+    matchesLoadFailed: _matchesLoadFailed,
   };
 
   try {
@@ -2267,7 +2723,22 @@ async function runSelfTests() {
       if (fakeEntry.autoPathId) await idbDeleteImage(fakeEntry.autoPathId);
     } catch (err) { record('v1->v2 migration (match + embedded image)', false, err.message); }
 
-    // 2. save failure handling (simulated quota error)
+    // 2. v2 -> v3 migration (fields mapped, legacy flagged, old fields kept)
+    try {
+      const v2Entry = {
+        id: 'ct_v2', schemaVersion: 2, matchNumber: '1', teamNumber: '1', alliance: 'red',
+        autoPollenHive: 4, teleopPollenHive: 3, teleopNectarHive: 2, autoHiveTips: 1, teleopHiveTips: 2,
+        fouls: 2, pollenGarden: 1, nectarGarden: 1, leave: true, autoPark: true, teleopPark: false,
+      };
+      migrateV2ToV3(v2Entry);
+      const pass = v2Entry.schemaVersion === 3 && v2Entry.legacy === true && v2Entry.matchType === 'Qualification' &&
+        v2Entry.autoPollenMade === 4 && v2Entry.teleopPollenMade === 3 && v2Entry.teleopNectarMade === 2 &&
+        v2Entry.autoTips === 1 && v2Entry.teleopTips === 2 && v2Entry.minorFouls === 2 && v2Entry.ownGarden === 2 &&
+        v2Entry.autoPollenHive === 4; // old field KEPT, never deleted
+      record('v2->v3 migration (fields mapped, legacy flagged, old fields kept)', pass);
+    } catch (err) { record('v2->v3 migration (fields mapped, legacy flagged, old fields kept)', false, err.message); }
+
+    // 3. save failure handling (simulated quota error)
     try {
       const realSetItem = Storage.prototype.setItem;
       Storage.prototype.setItem = () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); };
@@ -2279,9 +2750,9 @@ async function runSelfTests() {
       record('save failure shows persistent banner, returns false', ok === false && bannerVisible);
     } catch (err) { record('save failure shows persistent banner, returns false', false, err.message); }
 
-    // 3. draft restore
+    // 4. draft restore
     try {
-      const snap = { matchNumber: '99', teamNumber: '9999', alliance: 'blue', notes: 'selftest' };
+      const snap = { matchType: 'Qualification', matchNumber: '99', teamNumber: '9999', alliance: 'blue', notes: 'selftest' };
       localStorage.setItem(LS_DRAFT, JSON.stringify(snap));
       document.getElementById('draftBanner').style.display = 'none';
       await checkDraftRestore();
@@ -2290,12 +2761,12 @@ async function runSelfTests() {
       document.getElementById('draftDiscardBtn').click();
     } catch (err) { record('draft restore shows banner for unsaved match', false, err.message); }
 
-    // 4. import dedupe
+    // 5. import dedupe
     try {
       const beforeLen = matches.length;
-      const dupEntry = matches[0] ? { ...matches[0] } : { id: 'selftest_dup', matchNumber: '1', teamNumber: '1', alliance: 'red', estPoints: 0, schemaVersion: 2 };
+      const dupEntry = matches[0] ? { ...matches[0] } : { id: 'selftest_dup', matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red', schemaVersion: 3 };
       if (!matches.length) matches.push(dupEntry);
-      const freshEntry = { id: 'selftest_fresh_' + Date.now(), matchNumber: '50', teamNumber: '5000', alliance: 'blue', estPoints: 0, schemaVersion: 2 };
+      const freshEntry = { id: 'selftest_fresh_' + Date.now(), matchType: 'Qualification', matchNumber: '50', teamNumber: '5000', alliance: 'blue', schemaVersion: 3 };
       const { newM, dupM } = await mergeImportedData({ matches: [dupEntry, freshEntry], pits: [] });
       const pass = newM === 1 && dupM === 1;
       record('import dedupe (skip existing id, count new)', pass, `newM=${newM} dupM=${dupM}`);
@@ -2303,7 +2774,17 @@ async function runSelfTests() {
       if (matches.length > beforeLen) matches.pop();
     } catch (err) { record('import dedupe (skip existing id, count new)', false, err.message); }
 
-    // 5. eraser leaves field (bg) pixels untouched
+    // 6. mixed numeric/string id dedupe (task 11a) — 123 and "123" are the same entry
+    try {
+      const existing = { id: 918273, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'red', schemaVersion: 3 };
+      matches.push(existing);
+      const { newM, dupM } = await mergeImportedData({ matches: [{ ...existing, id: '918273' }], pits: [] });
+      const pass = dupM === 1 && newM === 0;
+      record('import dedupe treats numeric and string ids as the same entry', pass, `newM=${newM} dupM=${dupM}`);
+      matches = matches.filter(m => m.id !== 918273);
+    } catch (err) { record('import dedupe treats numeric and string ids as the same entry', false, err.message); }
+
+    // 7. eraser leaves field (bg) pixels untouched
     try {
       if (_pCtx && _bgCtx) {
         const bgPixelBefore = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
@@ -2311,7 +2792,7 @@ async function runSelfTests() {
         _pCtx.globalCompositeOperation = 'source-over';
         _pCtx.strokeStyle = '#ffffff'; _pCtx.lineWidth = 10;
         _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
-        const inkBefore = _pCtx.getImageData(125, 125, 1, 1).data[3]; // alpha
+        const inkBefore = _pCtx.getImageData(125, 125, 1, 1).data[3];
         _pCtx.globalCompositeOperation = 'destination-out';
         _pCtx.strokeStyle = 'rgba(0,0,0,1)'; _pCtx.lineWidth = 24;
         _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
@@ -2325,60 +2806,173 @@ async function runSelfTests() {
       }
     } catch (err) { record('eraser clears ink only, field layer untouched', false, err.message); }
 
-    // 6. existing field symmetry check
+    // 8. existing field symmetry check
     record('FIELD_CONFIG 180° symmetry', assertFieldSymmetry());
 
-    // 7. string-id delete works without Number() coercion
+    // 9. string-id delete works without Number() coercion
     try {
       const sid = newEntryId();
-      matches.push({ id: sid, matchNumber: '1', teamNumber: '1', alliance: 'red', estPoints: 0, schemaVersion: 2 });
+      matches.push({ id: sid, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red', schemaVersion: 3 });
       await performDeleteMatch(sid);
       const pass = !matches.some(m => m.id === sid);
       record('string-id delete (no Number() coercion)', pass);
     } catch (err) { record('string-id delete (no Number() coercion)', false, err.message); }
 
-    // 8. image deleted along with its entry
+    // 10. image deleted along with its entry
     try {
       const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
       const imgId = newImageId();
       await idbPutImage(imgId, onePxPng);
       imgCache.set(imgId, onePxPng);
       const sid = newEntryId();
-      matches.push({ id: sid, matchNumber: '2', teamNumber: '2', alliance: 'blue', autoPathId: imgId, estPoints: 0, schemaVersion: 2 });
+      matches.push({ id: sid, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'blue', autoPathId: imgId, schemaVersion: 3 });
       await performDeleteMatch(sid);
       const imgAfter = await idbGetImage(imgId);
       record('image deleted when its entry is deleted', imgAfter === null && !imgCache.has(imgId));
     } catch (err) { record('image deleted when its entry is deleted', false, err.message); }
 
-    // 9. escaped malicious id/estPoints import — no script executes, nothing raw lands in the DOM
+    // 11. malicious imported id/estPoints render inert (no script executes)
     try {
       let alertFired = false;
       const originalAlert = window.alert;
       window.alert = () => { alertFired = true; };
-      // Note: the closing script-tag substring is split with string
-      // concatenation below — a literal "<\/script>" in this file's source
-      // would end the real enclosing <script> element at parse time,
-      // regardless of JS string-literal context.
+      // Note: closing script-tag substring is split via concatenation below —
+      // a literal "<\/script>" in this file's source would end the real
+      // enclosing <script> element at HTML-parse time, regardless of JS
+      // string-literal context.
       const malId = '"><img src=x onerror=alert(1)>';
       matches.push({
-        id: malId, matchNumber: '<script>alert(2)<' + '/script>', teamNumber: '3',
+        id: malId, matchType: '<script>alert(2)<' + '/script>', matchNumber: '3', teamNumber: '3',
         alliance: 'red', estPoints: '<img src=x onerror=alert(3)>', scouter: '', notes: '',
-        schemaVersion: 2,
+        schemaVersion: 3,
       });
       renderMatchList();
       const html = document.getElementById('matchList').innerHTML;
       const hasRawTag = /<script>alert|<img src=x onerror/.test(html);
       window.alert = originalAlert;
       matches = matches.filter(m => m.id !== malId);
-      record('malicious imported id/estPoints render inert (no script executes)', !alertFired && !hasRawTag);
-    } catch (err) { record('malicious imported id/estPoints render inert (no script executes)', false, err.message); }
+      record('malicious imported id/matchType render inert (no script executes)', !alertFired && !hasRawTag);
+    } catch (err) { record('malicious imported id/matchType render inert (no script executes)', false, err.message); }
 
-    // 10. id uniqueness — 10,000 generated ids, no duplicates
+    // 12. id uniqueness — 10,000 generated ids, no duplicates
     try {
       const ids = new Set();
       for (let i = 0; i < 10000; i++) ids.add(newEntryId());
       record('id uniqueness (10,000 generated, no duplicates)', ids.size === 10000);
     } catch (err) { record('id uniqueness (10,000 generated, no duplicates)', false, err.message); }
+
+    // 13. orphan sweep skipped when matches failed to parse (task 11b)
+    try {
+      _matchesLoadFailed = true;
+      const before = await idbGetAllKeys();
+      await sweepOrphanImages();
+      const after = await idbGetAllKeys();
+      _matchesLoadFailed = snapshot.matchesLoadFailed;
+      const pass = before.length === after.length;
+      record('orphan sweep skipped when matches failed to parse', pass, `before=${before.length} after=${after.length}`);
+    } catch (err) { record('orphan sweep skipped when matches failed to parse', false, err.message); }
+
+    /* ── Hand-worked contribution cases — each builds its own tiny LOCAL
+       match array (never pushed into the real `matches`) so these never
+       touch real data even before the snapshot/restore runs. ── */
+    const blankEst = (over) => ({
+      matchType: 'Qualification', matchNumber: '900', alliance: 'red', ts: new Date().toISOString(),
+      leave: false, autoPark: false, teleopPark: false,
+      autoPollenMade: 0, teleopPollenMade: 0, teleopNectarMade: 0,
+      autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
+      flowerTop_owner: '', flowerTop_bottomNectar: '', flowerTop_count: 0,
+      flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
+      flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
+      flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
+      pollenFlower: 0, nectarFlower: 0, ownGarden: 0, opponentGarden: 0,
+      minorFouls: 0, majorFouls: 0, schemaVersion: 3,
+      ...over,
+    });
+
+    // (a) two robots, tips split 6:2 launches -> 15 / 5 pts
+    try {
+      const m1 = blankEst({ id: 'ct_a1', teamNumber: 'A1', autoPollenMade: 6, autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_a2', teamNumber: 'A2', autoPollenMade: 2, autoTips: 1 });
+      const tm = [...matches, m1, m2];
+      const est1 = computeEstimate(tm, m1), est2 = computeEstimate(tm, m2);
+      const pass = Math.abs(est1.autoTipPts - 15) < 0.01 && Math.abs(est2.autoTipPts - 5) < 0.01;
+      record('(a) hand-worked: tip share split 6:2 launches -> 15/5 pts', pass, `est1=${est1.autoTipPts} est2=${est2.autoTipPts}`);
+    } catch (err) { record('(a) hand-worked: tip share split 6:2 launches -> 15/5 pts', false, err.message); }
+
+    // (b) partner unscouted -> 50% share regardless of launch count
+    try {
+      const m1 = blankEst({ id: 'ct_b1', teamNumber: 'B1', autoPollenMade: 10, autoTips: 2 });
+      const tm = [...matches, m1];
+      const est1 = computeEstimate(tm, m1);
+      const pass = Math.abs(est1.autoTipPts - 20) < 0.01; // 2*20=40 total, 50% = 20
+      record('(b) hand-worked: unscouted partner -> 50% share', pass, `autoTipPts=${est1.autoTipPts}`);
+    } catch (err) { record('(b) hand-worked: unscouted partner -> 50% share', false, err.message); }
+
+    // (c) both robots made 0 launches -> even split
+    try {
+      const m1 = blankEst({ id: 'ct_c1', teamNumber: 'C1', alliance: 'blue', autoPollenMade: 0, autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_c2', teamNumber: 'C2', alliance: 'blue', autoPollenMade: 0, autoTips: 1 });
+      const tm = [...matches, m1, m2];
+      const est1 = computeEstimate(tm, m1);
+      const pass = Math.abs(est1.autoTipPts - 10) < 0.01; // 1*20=20 total, even split = 10
+      record('(c) hand-worked: both made 0 -> even split', pass, `autoTipPts=${est1.autoTipPts}`);
+    } catch (err) { record('(c) hand-worked: both made 0 -> even split', false, err.message); }
+
+    // (d) flower owned with 5 elements + bottom nectar bonus
+    try {
+      const m1 = blankEst({
+        id: 'ct_d1', teamNumber: 'D1',
+        flowerTop_owner: 'red', flowerTop_bottomNectar: 'red', flowerTop_count: 5,
+        pollenFlower: 5,
+      });
+      const tm = [...matches, m1];
+      const est1 = computeEstimate(tm, m1);
+      // flowerPts = 2*5 + 5 = 15; no partner scouted -> 50% share -> 7.5
+      const pass = Math.abs(est1.flowerPts - 7.5) < 0.01;
+      record('(d) hand-worked: flower owned, 5 elements + bottom bonus', pass, `flowerPts=${est1.flowerPts}`);
+    } catch (err) { record('(d) hand-worked: flower owned, 5 elements + bottom bonus', false, err.message); }
+
+    // (e) opponent owns the flower our robot placed into -> 0 pts for us
+    try {
+      const m1 = blankEst({
+        id: 'ct_e1', teamNumber: 'E1',
+        flowerTop_owner: 'blue', flowerTop_bottomNectar: 'blue', flowerTop_count: 3,
+        pollenFlower: 3,
+      });
+      const tm = [...matches, m1];
+      const est1 = computeEstimate(tm, m1);
+      record('(e) hand-worked: opponent-owned flower -> 0 pts for us', est1.flowerPts === 0, `flowerPts=${est1.flowerPts}`);
+    } catch (err) { record('(e) hand-worked: opponent-owned flower -> 0 pts for us', false, err.message); }
+
+    // (f) 1 minor + 1 major foul -> -25 pts
+    try {
+      const m1 = blankEst({ id: 'ct_f1', teamNumber: 'F1', minorFouls: 1, majorFouls: 1 });
+      const tm = [...matches, m1];
+      const est1 = computeEstimate(tm, m1);
+      record('(f) hand-worked: 1 minor + 1 major foul -> -25 pts', Math.abs(est1.penalties - (-25)) < 0.01, `penalties=${est1.penalties}`);
+    } catch (err) { record('(f) hand-worked: 1 minor + 1 major foul -> -25 pts', false, err.message); }
+
+    // (g) alliance scouters disagree on tips -> higher value used, flagged
+    try {
+      const m1 = blankEst({ id: 'ct_g1', teamNumber: 'G1', alliance: 'blue', matchNumber: '906', autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_g2', teamNumber: 'G2', alliance: 'blue', matchNumber: '906', autoTips: 3 });
+      const tm = [...matches, m1, m2];
+      const alliance = reconcileAlliance(tm, m1);
+      const pass = alliance.autoTips.value === 3 && alliance.disagree === true;
+      record('(g) hand-worked: scouters disagree -> higher tips used, flagged', pass, `autoTips=${alliance.autoTips.value} disagree=${alliance.disagree}`);
+    } catch (err) { record('(g) hand-worked: scouters disagree -> higher tips used, flagged', false, err.message); }
+
+    // RP projection for a 2-robot pick renders all three flags
+    try {
+      allianceSize = 2;
+      const t1 = blankEst({ id: 'ct_rp1', teamNumber: 'RP1', matchNumber: '910', leave: true, autoPark: true, teleopPark: true, autoTips: 2, teleopTips: 2, autoPollenMade: 5 });
+      matches.push(t1);
+      pickList = ['RP1'];
+      renderPicker();
+      const flagsHtml = document.getElementById('pickRpFlags').innerHTML;
+      const pass = flagsHtml.includes('SWARM RP') && flagsHtml.includes('POLLINATOR 1') && flagsHtml.includes('POLLINATOR 2');
+      record('RP projection renders for a picked team', pass);
+    } catch (err) { record('RP projection renders for a picked team', false, err.message); }
 
   } finally {
     // Restore real state exactly as it was before any test ran.
@@ -2394,6 +2988,11 @@ async function runSelfTests() {
       else _pCtx.clearRect(0, 0, PATH_W, PATH_H);
     }
     _inkTouched = snapshot.inkTouched;
+    _matchesLoadFailed = snapshot.matchesLoadFailed;
+    pickList = snapshot.pickList;
+    allianceSize = snapshot.allianceSize;
+    try { localStorage.setItem(LS_ALLIANCE_SIZE, String(allianceSize)); } catch(e) {}
+    renderAllianceSizeUI();
     imgCache.clear();
     await preloadAllImages();
     renderData();
