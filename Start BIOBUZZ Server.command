@@ -37,12 +37,31 @@ if [ -z "$IP" ]; then
 fi
 
 URL="http://$IP:8081/biobuzz.html"
+BONJOUR_NAME=$(scutil --get LocalHostName 2>/dev/null)
+BONJOUR_URL=""
+if [ -n "$BONJOUR_NAME" ]; then
+  BONJOUR_URL="http://$BONJOUR_NAME.local:8081/biobuzz.html"
+fi
 
 echo "  ✅ Server is running!"
 echo ""
-echo "  On each tablet or phone:"
-echo ""
-echo "     $URL"
+if [ -n "$BONJOUR_URL" ]; then
+  echo "  USE THIS URL on each tablet or phone:"
+  echo ""
+  echo "     $BONJOUR_URL"
+  echo ""
+  echo "  Each tablet's saved scouting data is tied to the exact URL it was"
+  echo "  loaded from. The IP address above ($IP) can change when the Mac"
+  echo "  joins a different network, but the .local name stays the same —"
+  echo "  use it so tablets don't lose access to their data between events."
+  echo ""
+  echo "  (IP-based URL still works if .local doesn't resolve on a tablet:"
+  echo "   $URL )"
+else
+  echo "  On each tablet or phone:"
+  echo ""
+  echo "     $URL"
+fi
 echo ""
 echo "  Steps:"
 echo "  1. Open Safari and go to the URL above"

@@ -640,6 +640,7 @@
     <div class="card">
       <div class="card-title">Device Storage</div>
       <div class="hint" id="storageUsage">Checking storage usage…</div>
+      <div class="hint" id="storagePersist">Checking storage persistence…</div>
     </div>
     <div class="card">
       <div class="card-title">Export Data</div>
@@ -687,6 +688,9 @@ const LS_PITDRAFT = 'biobuzz2026_pitdraft';
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
+// Clamp a rating to 0-5 so '★'.repeat(...) can never throw (or render junk)
+// on a malformed/imported value.
+function safeRating(r) { return Math.max(0, Math.min(5, Math.round(Number(r)) || 0)); }
 
 /* ══════════ PERSISTENT SAVE-ERROR BANNER ══════════ */
 function showSaveError(msg) {
@@ -754,7 +758,59 @@ function idbDeleteImage(id) {
     tx.onerror = () => reject(tx.error);
   }));
 }
+function idbClearAllImages() {
+  return openImageDB().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).clear();
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+  }));
+}
+function idbGetAllKeys() {
+  return openImageDB().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readonly');
+    const req = tx.objectStore(IDB_STORE).getAllKeys();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  }));
+}
 function newImageId() { return 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9); }
+
+// Collision-safe entry id. crypto.randomUUID() requires a secure context,
+// which plain http (how tablets load this app from the local server) is
+// not — crypto.getRandomValues() works everywhere, so we build our own.
+function newEntryId() {
+  const t = Date.now().toString(36);
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const r = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return t + '-' + r;
+}
+
+// Deletes every image not referenced by any saved entry, the active draft
+// ink, or the active pit draft's photos. Runs once per load, after
+// migration (so migrated ids are already referenced).
+async function sweepOrphanImages() {
+  try {
+    const referenced = new Set();
+    matches.forEach(m => { if (m.autoPathId) referenced.add(m.autoPathId); });
+    pits.forEach(p => { (p.photoIds || []).forEach(id => referenced.add(id)); });
+    referenced.add(DRAFT_INK_ID);
+    try {
+      const pitDraftRaw = localStorage.getItem(LS_PITDRAFT);
+      if (pitDraftRaw) {
+        const pd = JSON.parse(pitDraftRaw);
+        (pd.photoIds || []).forEach(id => referenced.add(id));
+      }
+    } catch (e) {}
+    const allKeys = await idbGetAllKeys();
+    const orphans = allKeys.filter(k => !referenced.has(k));
+    for (const k of orphans) { await idbDeleteImage(k); imgCache.delete(k); }
+    if (orphans.length) console.log('Orphan image sweep removed ' + orphans.length + ' unreferenced image(s)');
+  } catch (err) {
+    console.error('Orphan image sweep failed', err);
+  }
+}
 
 // In-memory cache of id -> dataURL so rendering can stay synchronous after
 // the initial preload. Populated by preloadAllImages() and updated eagerly
@@ -885,7 +941,7 @@ document.querySelectorAll('nav button').forEach(btn => {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
     if (btn.dataset.page === 'data') renderData();
-    if (btn.dataset.page === 'export') renderStorageUsage();
+    if (btn.dataset.page === 'export') { renderStorageUsage(); renderPersistStatus(); }
   });
 });
 
@@ -995,7 +1051,7 @@ document.getElementById('saveMatchBtn').addEventListener('click', async () => {
   }
   try {
     const autoPathId = await captureAutoPathImage();
-    const entry = { ...draft, autoPathId, schemaVersion: 2, id: Date.now(), ts: new Date().toISOString() };
+    const entry = { ...draft, autoPathId, schemaVersion: 2, id: newEntryId(), ts: new Date().toISOString() };
     entry.estPoints = estPoints(entry);
     const next = [...matches, entry];
     const ok = save(LS_MATCHES, next);
@@ -1041,11 +1097,15 @@ async function saveInkAutosave() {
 
 async function checkDraftRestore() {
   let raw;
-  try { raw = localStorage.getItem(LS_DRAFT); } catch (e) { return; }
-  if (!raw) return;
-  let snap;
-  try { snap = JSON.parse(raw); } catch (e) { try { localStorage.removeItem(LS_DRAFT); } catch(e2){} return; }
-  if (!draftHasData(snap)) { try { localStorage.removeItem(LS_DRAFT); } catch(e){} return; }
+  try { raw = localStorage.getItem(LS_DRAFT); } catch (e) { raw = null; }
+  let hasInk = false;
+  try { hasInk = !!(await idbGetImage(DRAFT_INK_ID)); } catch (e) { hasInk = false; }
+  let snap = {};
+  if (raw) {
+    try { snap = JSON.parse(raw); } catch (e) { try { localStorage.removeItem(LS_DRAFT); } catch(e2){} snap = {}; }
+  }
+  // A drawing-only draft (no other field touched) still counts as unsaved work.
+  if (!draftHasData(snap) && !hasInk) { try { localStorage.removeItem(LS_DRAFT); } catch(e){} return; }
   showDraftBanner(snap);
 }
 function showDraftBanner(snap) {
@@ -1088,7 +1148,7 @@ async function applyDraftSnapshot(snap) {
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (draftHasData(draft) || pitDraftHasData(pitDraft)) {
+  if (draftHasData(draft) || pitDraftHasData(pitDraft) || _inkTouched) {
     e.preventDefault();
     e.returnValue = '';
   }
@@ -1226,7 +1286,7 @@ document.getElementById('savePitBtn').addEventListener('click', async () => {
     return;
   }
   try {
-    const entry = { ...pitDraft, schemaVersion: 2, id: Date.now(), ts: new Date().toISOString() };
+    const entry = { ...pitDraft, schemaVersion: 2, id: newEntryId(), ts: new Date().toISOString() };
     const next = [...pits, entry];
     const ok = save(LS_PIT, next);
     if (!ok) { showToast('Save failed — see banner above', true); return; }
@@ -1252,18 +1312,39 @@ function renderData() {
   renderPicker();
 }
 
-function deleteMatch(id) {
-  if (!confirm('Delete this match entry?')) return;
-  matches = matches.filter(m => m.id !== id);
+// Ids are compared as strings throughout — entries may carry old numeric
+// ids (Date.now()) or new collision-safe string ids, and dataset values
+// read back from HTML attributes are always strings anyway.
+async function performDeleteMatch(id) {
+  const entry = matches.find(m => String(m.id) === String(id));
+  matches = matches.filter(m => String(m.id) !== String(id));
   save(LS_MATCHES, matches);
+  if (entry && entry.autoPathId) {
+    try { await idbDeleteImage(entry.autoPathId); imgCache.delete(entry.autoPathId); }
+    catch (err) { console.error('Failed to delete image for match ' + id, err); }
+  }
   renderData();
 }
+function deleteMatch(id) {
+  if (!confirm('Delete this match entry?')) return;
+  performDeleteMatch(id);
+}
 
+async function performDeletePit(id) {
+  const entry = pits.find(p => String(p.id) === String(id));
+  pits = pits.filter(p => String(p.id) !== String(id));
+  save(LS_PIT, pits);
+  if (entry && Array.isArray(entry.photoIds)) {
+    for (const pid of entry.photoIds) {
+      try { await idbDeleteImage(pid); imgCache.delete(pid); }
+      catch (err) { console.error('Failed to delete image for pit ' + id, err); }
+    }
+  }
+  renderData();
+}
 function deletePit(id) {
   if (!confirm('Delete this pit entry?')) return;
-  pits = pits.filter(p => p.id !== id);
-  save(LS_PIT, pits);
-  renderData();
+  performDeletePit(id);
 }
 
 // matchNumber+teamNumber pairs that appear on more than one entry — flagged,
@@ -1290,21 +1371,21 @@ function renderMatchList() {
         <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}</span>
         <span class="entry-meta">Match ${esc(m.matchNumber)} · ${esc(String(m.alliance).toUpperCase())}</span>
       </div>
-      <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.rating ? '· ' + '★'.repeat(m.rating) : ''}</div>
+      <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.rating ? '· ' + '★'.repeat(safeRating(m.rating)) : ''}</div>
       <div class="entry-stats">
         <span>Leave: <b>${m.leave ? 'Y':'N'}</b></span>
         <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
         <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
         <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
         <span>Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b></span>
-        <span>Est: <b>${m.estPoints}</b> pts</span>
+        <span>Est: <b>${Number(m.estPoints)||0}</b> pts</span>
       </div>
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
-      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delmatch="${m.id}">Delete</button></div>
+      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button></div>
     </div>
   `;
   }).join('');
-  el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(Number(b.dataset.delmatch))));
+  el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(b.dataset.delmatch)));
 }
 
 function teamAverages() {
@@ -1419,7 +1500,7 @@ function renderTeamDetail() {
           <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
           <span>Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></span>
           <span>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b></span>
-          <span>Est: <b>${m.estPoints}</b></span>
+          <span>Est: <b>${Number(m.estPoints)||0}</b></span>
         </div>
       </div>
     `).join('')}
@@ -1440,10 +1521,10 @@ function renderPitList() {
       </div>
       ${p.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(p.notes)}"</div>` : ''}
       ${(p.photoIds||[]).length ? `<div class="photo-grid">${p.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
-      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delpit="${p.id}">Delete</button></div>
+      <div class="entry-actions"><button class="btn btn-danger btn-sm" data-delpit="${esc(p.id)}">Delete</button></div>
     </div>
   `).join('');
-  el.querySelectorAll('[data-delpit]').forEach(b => b.addEventListener('click', () => deletePit(Number(b.dataset.delpit))));
+  el.querySelectorAll('[data-delpit]').forEach(b => b.addEventListener('click', () => deletePit(b.dataset.delpit)));
 }
 
 /* ══════════ EXPORT ══════════ */
@@ -1560,17 +1641,40 @@ document.getElementById('importJsonInput').addEventListener('change', async (e) 
   }
 });
 
-document.getElementById('clearAllBtn').addEventListener('click', () => {
+document.getElementById('clearAllBtn').addEventListener('click', async () => {
   if (!confirm('This will permanently delete ALL match and pit scouting data on this device. Continue?')) return;
   if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
   matches = []; pits = [];
   save(LS_MATCHES, matches);
   save(LS_PIT, pits);
+  try { await idbClearAllImages(); } catch (err) { console.error('Failed to clear image store', err); }
+  imgCache.clear();
+  clearDraftAutosave();
+  clearPitDraftAutosave();
+  resetScoutForm();
+  resetPitForm();
   showToast('All data cleared');
   renderData();
 });
 
-/* ══════════ DEVICE STORAGE USAGE ══════════ */
+/* ══════════ DEVICE STORAGE USAGE & PERSISTENCE ══════════ */
+let _persistResult = null; // true = persistent, false = denied, null = unsupported
+async function requestPersistentStorage() {
+  if (navigator.storage && navigator.storage.persist) {
+    try { _persistResult = await navigator.storage.persist(); }
+    catch (err) { console.error('storage.persist() failed', err); _persistResult = false; }
+  } else {
+    _persistResult = null;
+  }
+}
+function renderPersistStatus() {
+  const el = document.getElementById('storagePersist');
+  if (!el) return;
+  if (_persistResult === true) el.textContent = 'Storage: persistent';
+  else if (_persistResult === false) el.textContent = 'Storage: may be cleared by the browser — add this app to the Home Screen';
+  else el.textContent = 'Storage: persistence status unknown (not supported by this browser)';
+}
+
 async function renderStorageUsage() {
   const el = document.getElementById('storageUsage');
   if (!el) return;
@@ -1599,6 +1703,9 @@ const PATH_W = FIELD_PX + FIELD_PAD, PATH_H = FIELD_PX + FIELD_PAD, PATH_BG = '#
 const FIELD_OX = FIELD_PAD, FIELD_OY = 0;
 let _bgCtx = null;
 let _pCtx = null, _pDrawing = false, _pLX = 0, _pLY = 0, _pColor = '#ffffff', _pThick = 2, _pEraser = false, _pUndo = [];
+// True once the scout has drawn anything on the ink layer since the last
+// clear/reset — lets beforeunload warn even if no other field was touched.
+let _inkTouched = false;
 
 function initAutoPathCanvas() {
   const bg = document.getElementById('auto-path-bg-canvas');
@@ -1646,6 +1753,7 @@ function _pXY(e, cv) {
 function _pStart(e, cv) {
   if (!_pCtx) return;
   _pDrawing = true;
+  _inkTouched = true;
   [_pLX, _pLY] = _pXY(e, cv);
   _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
   if (_pUndo.length > 30) _pUndo.shift();
@@ -1682,6 +1790,7 @@ function clearAutoPath() {
   _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
   if (_pUndo.length > 30) _pUndo.shift();
   _pCtx.clearRect(0, 0, PATH_W, PATH_H); // only the ink layer; field art untouched
+  _inkTouched = false;
   saveInkAutosave();
 }
 
@@ -1882,9 +1991,9 @@ function renderAllianceMatchSelect() {
 function robotCard(m) {
   return `
     <div class="mini-entry">
-      <div class="mt">#${esc(m.teamNumber)}${m.rating ? ' · ' + '★'.repeat(m.rating) : ''}</div>
+      <div class="mt">#${esc(m.teamNumber)}${m.rating ? ' · ' + '★'.repeat(safeRating(m.rating)) : ''}</div>
       <div>Leave: <b>${m.leave?'Y':'N'}</b> · Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b> · Tips: <b>${(Number(m.autoHiveTips)||0)+(Number(m.teleopHiveTips)||0)}</b></div>
-      <div>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b> · Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b> · Est: <b>${m.estPoints}</b></div>
+      <div>Flower: <b>${(Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)}</b> · Garden: <b>${(Number(m.pollenGarden)||0)+(Number(m.nectarGarden)||0)}</b> · Est: <b>${Number(m.estPoints)||0}</b></div>
     </div>`;
 }
 
@@ -2133,78 +2242,163 @@ async function runSelfTests() {
     console.log((pass ? '✅ PASS' : '❌ FAIL') + ' — ' + name + (detail ? ' :: ' + detail : ''));
   }
 
-  // 1. v1 -> v2 migration of a sample entry with an embedded image
-  try {
-    const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-    const fakeEntry = { id: 'selftest_match_1', matchNumber: '1', teamNumber: '1', alliance: 'red', autoPath: onePxPng, estPoints: 0 };
-    await migrateMatchEntry(fakeEntry);
-    const roundTrip = fakeEntry.autoPathId ? await idbGetImage(fakeEntry.autoPathId) : null;
-    const pass = !!fakeEntry.autoPathId && !fakeEntry.autoPath && roundTrip === onePxPng;
-    record('v1->v2 migration (match + embedded image)', pass);
-    if (fakeEntry.autoPathId) await idbDeleteImage(fakeEntry.autoPathId);
-  } catch (err) { record('v1->v2 migration (match + embedded image)', false, err.message); }
+  // Snapshot the REAL state so nothing a test does is permanent — restored
+  // in a `finally` below no matter how the tests go.
+  const snapshot = {
+    lsDraft: (() => { try { return localStorage.getItem(LS_DRAFT); } catch(e) { return null; } })(),
+    lsPitDraft: (() => { try { return localStorage.getItem(LS_PITDRAFT); } catch(e) { return null; } })(),
+    draftInk: await idbGetImage(DRAFT_INK_ID).catch(() => null),
+    matches: JSON.parse(JSON.stringify(matches)),
+    pits: JSON.parse(JSON.stringify(pits)),
+    inkCanvasData: (_pCtx ? _pCtx.getImageData(0, 0, PATH_W, PATH_H) : null),
+    inkTouched: _inkTouched,
+    draftBannerDisplay: document.getElementById('draftBanner').style.display,
+  };
 
-  // 2. save failure handling (simulated quota error)
   try {
-    const realSetItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); };
-    clearSaveError();
-    const ok = save('selftest_key', { x: 1 });
-    const bannerVisible = document.getElementById('saveError').style.display === 'block';
-    Storage.prototype.setItem = realSetItem;
-    clearSaveError();
-    record('save failure shows persistent banner, returns false', ok === false && bannerVisible);
-  } catch (err) { record('save failure shows persistent banner, returns false', false, err.message); }
+    // 1. v1 -> v2 migration of a sample entry with an embedded image
+    try {
+      const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const fakeEntry = { id: 'selftest_match_1', matchNumber: '1', teamNumber: '1', alliance: 'red', autoPath: onePxPng, estPoints: 0 };
+      await migrateMatchEntry(fakeEntry);
+      const roundTrip = fakeEntry.autoPathId ? await idbGetImage(fakeEntry.autoPathId) : null;
+      const pass = !!fakeEntry.autoPathId && !fakeEntry.autoPath && roundTrip === onePxPng;
+      record('v1->v2 migration (match + embedded image)', pass);
+      if (fakeEntry.autoPathId) await idbDeleteImage(fakeEntry.autoPathId);
+    } catch (err) { record('v1->v2 migration (match + embedded image)', false, err.message); }
 
-  // 3. draft restore
-  try {
-    const snap = { matchNumber: '99', teamNumber: '9999', alliance: 'blue', notes: 'selftest' };
-    localStorage.setItem(LS_DRAFT, JSON.stringify(snap));
-    document.getElementById('draftBanner').style.display = 'none';
-    await checkDraftRestore();
-    const bannerShown = document.getElementById('draftBanner').style.display === 'flex';
-    record('draft restore shows banner for unsaved match', bannerShown);
-    document.getElementById('draftDiscardBtn').click();
-  } catch (err) { record('draft restore shows banner for unsaved match', false, err.message); }
+    // 2. save failure handling (simulated quota error)
+    try {
+      const realSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); };
+      clearSaveError();
+      const ok = save('selftest_key', { x: 1 });
+      const bannerVisible = document.getElementById('saveError').style.display === 'block';
+      Storage.prototype.setItem = realSetItem;
+      clearSaveError();
+      record('save failure shows persistent banner, returns false', ok === false && bannerVisible);
+    } catch (err) { record('save failure shows persistent banner, returns false', false, err.message); }
 
-  // 4. import dedupe
-  try {
-    const beforeLen = matches.length;
-    const dupEntry = matches[0] ? { ...matches[0] } : { id: 'selftest_dup', matchNumber: '1', teamNumber: '1', alliance: 'red', estPoints: 0, schemaVersion: 2 };
-    if (!matches.length) matches.push(dupEntry);
-    const freshEntry = { id: 'selftest_fresh_' + Date.now(), matchNumber: '50', teamNumber: '5000', alliance: 'blue', estPoints: 0, schemaVersion: 2 };
-    const { newM, dupM } = await mergeImportedData({ matches: [dupEntry, freshEntry], pits: [] });
-    const pass = newM === 1 && dupM === 1;
-    record('import dedupe (skip existing id, count new)', pass, `newM=${newM} dupM=${dupM}`);
-    matches = matches.filter(m => m.id !== freshEntry.id);
-    if (matches.length > beforeLen) matches.pop();
-  } catch (err) { record('import dedupe (skip existing id, count new)', false, err.message); }
+    // 3. draft restore
+    try {
+      const snap = { matchNumber: '99', teamNumber: '9999', alliance: 'blue', notes: 'selftest' };
+      localStorage.setItem(LS_DRAFT, JSON.stringify(snap));
+      document.getElementById('draftBanner').style.display = 'none';
+      await checkDraftRestore();
+      const bannerShown = document.getElementById('draftBanner').style.display === 'flex';
+      record('draft restore shows banner for unsaved match', bannerShown);
+      document.getElementById('draftDiscardBtn').click();
+    } catch (err) { record('draft restore shows banner for unsaved match', false, err.message); }
 
-  // 5. eraser leaves field (bg) pixels untouched
-  try {
-    if (_pCtx && _bgCtx) {
-      const bgPixelBefore = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
-      _pCtx.clearRect(0, 0, PATH_W, PATH_H);
-      _pCtx.globalCompositeOperation = 'source-over';
-      _pCtx.strokeStyle = '#ffffff'; _pCtx.lineWidth = 10;
-      _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
-      const inkBefore = _pCtx.getImageData(125, 125, 1, 1).data[3]; // alpha
-      _pCtx.globalCompositeOperation = 'destination-out';
-      _pCtx.strokeStyle = 'rgba(0,0,0,1)'; _pCtx.lineWidth = 24;
-      _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
-      _pCtx.globalCompositeOperation = 'source-over';
-      const inkAfter = _pCtx.getImageData(125, 125, 1, 1).data[3];
-      const bgPixelAfter = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
-      _pCtx.clearRect(0, 0, PATH_W, PATH_H);
-      const pass = inkBefore > 0 && inkAfter === 0 && bgPixelBefore === bgPixelAfter;
-      record('eraser clears ink only, field layer untouched', pass, `inkBefore=${inkBefore} inkAfter=${inkAfter}`);
-    } else {
-      record('eraser clears ink only, field layer untouched', false, 'canvas not initialized');
+    // 4. import dedupe
+    try {
+      const beforeLen = matches.length;
+      const dupEntry = matches[0] ? { ...matches[0] } : { id: 'selftest_dup', matchNumber: '1', teamNumber: '1', alliance: 'red', estPoints: 0, schemaVersion: 2 };
+      if (!matches.length) matches.push(dupEntry);
+      const freshEntry = { id: 'selftest_fresh_' + Date.now(), matchNumber: '50', teamNumber: '5000', alliance: 'blue', estPoints: 0, schemaVersion: 2 };
+      const { newM, dupM } = await mergeImportedData({ matches: [dupEntry, freshEntry], pits: [] });
+      const pass = newM === 1 && dupM === 1;
+      record('import dedupe (skip existing id, count new)', pass, `newM=${newM} dupM=${dupM}`);
+      matches = matches.filter(m => m.id !== freshEntry.id);
+      if (matches.length > beforeLen) matches.pop();
+    } catch (err) { record('import dedupe (skip existing id, count new)', false, err.message); }
+
+    // 5. eraser leaves field (bg) pixels untouched
+    try {
+      if (_pCtx && _bgCtx) {
+        const bgPixelBefore = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
+        _pCtx.clearRect(0, 0, PATH_W, PATH_H);
+        _pCtx.globalCompositeOperation = 'source-over';
+        _pCtx.strokeStyle = '#ffffff'; _pCtx.lineWidth = 10;
+        _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
+        const inkBefore = _pCtx.getImageData(125, 125, 1, 1).data[3]; // alpha
+        _pCtx.globalCompositeOperation = 'destination-out';
+        _pCtx.strokeStyle = 'rgba(0,0,0,1)'; _pCtx.lineWidth = 24;
+        _pCtx.beginPath(); _pCtx.moveTo(100, 100); _pCtx.lineTo(150, 150); _pCtx.stroke();
+        _pCtx.globalCompositeOperation = 'source-over';
+        const inkAfter = _pCtx.getImageData(125, 125, 1, 1).data[3];
+        const bgPixelAfter = _bgCtx.getImageData(FIELD_OX + 3, 10, 1, 1).data.join(',');
+        const pass = inkBefore > 0 && inkAfter === 0 && bgPixelBefore === bgPixelAfter;
+        record('eraser clears ink only, field layer untouched', pass, `inkBefore=${inkBefore} inkAfter=${inkAfter}`);
+      } else {
+        record('eraser clears ink only, field layer untouched', false, 'canvas not initialized');
+      }
+    } catch (err) { record('eraser clears ink only, field layer untouched', false, err.message); }
+
+    // 6. existing field symmetry check
+    record('FIELD_CONFIG 180° symmetry', assertFieldSymmetry());
+
+    // 7. string-id delete works without Number() coercion
+    try {
+      const sid = newEntryId();
+      matches.push({ id: sid, matchNumber: '1', teamNumber: '1', alliance: 'red', estPoints: 0, schemaVersion: 2 });
+      await performDeleteMatch(sid);
+      const pass = !matches.some(m => m.id === sid);
+      record('string-id delete (no Number() coercion)', pass);
+    } catch (err) { record('string-id delete (no Number() coercion)', false, err.message); }
+
+    // 8. image deleted along with its entry
+    try {
+      const onePxPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const imgId = newImageId();
+      await idbPutImage(imgId, onePxPng);
+      imgCache.set(imgId, onePxPng);
+      const sid = newEntryId();
+      matches.push({ id: sid, matchNumber: '2', teamNumber: '2', alliance: 'blue', autoPathId: imgId, estPoints: 0, schemaVersion: 2 });
+      await performDeleteMatch(sid);
+      const imgAfter = await idbGetImage(imgId);
+      record('image deleted when its entry is deleted', imgAfter === null && !imgCache.has(imgId));
+    } catch (err) { record('image deleted when its entry is deleted', false, err.message); }
+
+    // 9. escaped malicious id/estPoints import — no script executes, nothing raw lands in the DOM
+    try {
+      let alertFired = false;
+      const originalAlert = window.alert;
+      window.alert = () => { alertFired = true; };
+      // Note: the closing script-tag substring is split with string
+      // concatenation below — a literal "<\/script>" in this file's source
+      // would end the real enclosing <script> element at parse time,
+      // regardless of JS string-literal context.
+      const malId = '"><img src=x onerror=alert(1)>';
+      matches.push({
+        id: malId, matchNumber: '<script>alert(2)<' + '/script>', teamNumber: '3',
+        alliance: 'red', estPoints: '<img src=x onerror=alert(3)>', scouter: '', notes: '',
+        schemaVersion: 2,
+      });
+      renderMatchList();
+      const html = document.getElementById('matchList').innerHTML;
+      const hasRawTag = /<script>alert|<img src=x onerror/.test(html);
+      window.alert = originalAlert;
+      matches = matches.filter(m => m.id !== malId);
+      record('malicious imported id/estPoints render inert (no script executes)', !alertFired && !hasRawTag);
+    } catch (err) { record('malicious imported id/estPoints render inert (no script executes)', false, err.message); }
+
+    // 10. id uniqueness — 10,000 generated ids, no duplicates
+    try {
+      const ids = new Set();
+      for (let i = 0; i < 10000; i++) ids.add(newEntryId());
+      record('id uniqueness (10,000 generated, no duplicates)', ids.size === 10000);
+    } catch (err) { record('id uniqueness (10,000 generated, no duplicates)', false, err.message); }
+
+  } finally {
+    // Restore real state exactly as it was before any test ran.
+    matches = snapshot.matches;
+    pits = snapshot.pits;
+    save(LS_MATCHES, matches);
+    save(LS_PIT, pits);
+    try { if (snapshot.lsDraft !== null) localStorage.setItem(LS_DRAFT, snapshot.lsDraft); else localStorage.removeItem(LS_DRAFT); } catch (e) {}
+    try { if (snapshot.lsPitDraft !== null) localStorage.setItem(LS_PITDRAFT, snapshot.lsPitDraft); else localStorage.removeItem(LS_PITDRAFT); } catch (e) {}
+    try { if (snapshot.draftInk) await idbPutImage(DRAFT_INK_ID, snapshot.draftInk); else await idbDeleteImage(DRAFT_INK_ID); } catch (e) {}
+    if (_pCtx) {
+      if (snapshot.inkCanvasData) _pCtx.putImageData(snapshot.inkCanvasData, 0, 0);
+      else _pCtx.clearRect(0, 0, PATH_W, PATH_H);
     }
-  } catch (err) { record('eraser clears ink only, field layer untouched', false, err.message); }
-
-  // 6. existing field symmetry check
-  record('FIELD_CONFIG 180° symmetry', assertFieldSymmetry());
+    _inkTouched = snapshot.inkTouched;
+    imgCache.clear();
+    await preloadAllImages();
+    renderData();
+    document.getElementById('draftBanner').style.display = snapshot.draftBannerDisplay;
+  }
 
   const passCount = results.filter(r => r.pass).length;
   console.log(`SELF-TESTS: ${passCount}/${results.length} passed`);
@@ -2213,7 +2407,9 @@ async function runSelfTests() {
 
 /* ══════════ INIT ══════════ */
 (async function init() {
+  await requestPersistentStorage();
   await runMigration();
+  await sweepOrphanImages();
   await preloadAllImages();
   renderData();
   initAutoPathCanvas();
