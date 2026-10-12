@@ -353,6 +353,42 @@
   .est-breakdown { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); margin-top: 4px; }
   .est-breakdown b { color: var(--text); }
   .disagree-flag { color: var(--yellow); font-size: 13px; margin-left: 4px; cursor: help; }
+
+  /* ── RATINGS (driver skill / defense / handling defense, each with N/A) ── */
+  .stars-row { display: flex; align-items: center; gap: 10px; }
+  .stars-row.na .stars button { opacity: .25; pointer-events: none; }
+  .na-btn {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
+    border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+  }
+  .na-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+
+  /* ── SORTABLE / STICKY TABLE (Averages) ── */
+  .table-scroll-card { padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.sortable-table { white-space: nowrap; }
+  table.sortable-table th { cursor: pointer; user-select: none; }
+  table.sortable-table th .arrow { font-size: 9px; margin-left: 2px; opacity: .7; }
+  table.sticky-col th:first-child, table.sticky-col td:first-child {
+    position: sticky; left: 0; background: var(--surface); z-index: 2;
+    box-shadow: 2px 0 4px rgba(0,0,0,.35);
+  }
+
+  /* ── START POSITION / LEGALITY ── */
+  #set-start-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+
+  /* ── TEAM AUTO OVERLAY ── */
+  .overlay-wrap { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); margin-top: 10px; }
+  .overlay-wrap canvas { width: 100%; height: auto; display: block; }
+  .overlay-legend { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .overlay-legend button {
+    display: flex; align-items: center; gap: 6px; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .overlay-legend button.isolated { border-color: var(--yellow); background: rgba(240,192,64,.15); }
+  .overlay-legend .swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .overlay-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .overlay-thumbs img { width: 100%; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .overlay-thumbs .ot-label { font-size: 10px; color: var(--text-dim); text-align: center; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -467,11 +503,16 @@
             <button class="path-tool-btn" id="path-clear-btn" style="color:var(--red)">Clear</button>
           </div>
         </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+          <button class="path-tool-btn" id="set-start-btn">📍 Set Start</button>
+          <span class="hint" style="margin:0" id="startTileLabel"></span>
+        </div>
         <div class="path-canvas-wrap">
           <canvas id="auto-path-bg-canvas" width="722" height="722"></canvas>
           <canvas id="auto-path-canvas" width="722" height="722"></canvas>
         </div>
         <p class="hint" style="text-align:center">🔴 Red wall = left &nbsp;·&nbsp; 🔵 Blue wall = right &nbsp;·&nbsp; HIVE is center</p>
+        <p class="hint" id="startWarning" style="display:none;color:var(--yellow);text-align:center;font-weight:700;margin-top:6px"></p>
       </div>
     </div>
 
@@ -558,6 +599,15 @@
           <div><span class="tname">Broke Down / Disabled</span></div>
           <div class="switch" data-toggle="brokeDown"></div>
         </div>
+        <div class="field" id="brokeDownWhenField" style="display:none;margin-top:10px">
+          <label>When did it break down?</label>
+          <div class="seg-row sm" id="brokeDownWhenRow">
+            <button data-val="Auto">Auto</button>
+            <button data-val="Early teleop">Early Tel.</button>
+            <button data-val="Late teleop">Late Tel.</button>
+            <button data-val="Whole match">Whole</button>
+          </div>
+        </div>
         <div class="stepper-row">
           <div><span class="sname">Minor Fouls</span><span class="spoints">5 pts to opponent ea.</span></div>
           <div class="stepper" data-stepper="minorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
@@ -567,9 +617,24 @@
           <div class="stepper" data-stepper="majorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="field" style="margin-top:14px;">
-          <label>Star Rating</label>
-          <div class="stars" id="starRating">
-            <button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button>
+          <label>Driver Skill</label>
+          <div class="stars-row" data-rating="ratingDriver">
+            <div class="stars"><button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button></div>
+            <button class="na-btn" data-na="ratingDriver">N/A</button>
+          </div>
+        </div>
+        <div class="field" style="margin-top:14px;">
+          <label>Defense Played (quality)</label>
+          <div class="stars-row" data-rating="ratingDefense">
+            <div class="stars"><button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button></div>
+            <button class="na-btn" data-na="ratingDefense">N/A</button>
+          </div>
+        </div>
+        <div class="field" style="margin-top:14px;">
+          <label>Handling Opponent Defense</label>
+          <div class="stars-row" data-rating="ratingHandlingDefense">
+            <div class="stars"><button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button></div>
+            <button class="na-btn" data-na="ratingHandlingDefense">N/A</button>
           </div>
         </div>
       </div>
@@ -640,6 +705,10 @@
 
   <!-- ══════════ DATA PAGE ══════════ -->
   <section id="page-data" class="page">
+    <div class="toggle-row" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;">
+      <div><span class="tname">Include Practice Matches</span><span class="tpoints">excluded from averages/rankings by default</span></div>
+      <div class="switch" id="includePracticeToggle"></div>
+    </div>
     <div class="step-nav">
       <button data-dstep="matches" class="active">Matches</button>
       <button data-dstep="averages">Averages</button>
@@ -654,15 +723,8 @@
     </div>
 
     <div id="dstep-averages" class="step">
-      <div class="sort-row" id="avgSort">
-        <button data-sort="est" class="active">Est. Pts</button>
-        <button data-sort="tips">Tips</button>
-        <button data-sort="leave">Leave %</button>
-        <button data-sort="park">Park %</button>
-        <button data-sort="matches">Matches</button>
-      </div>
-      <div class="card" style="padding:0; overflow-x:auto;">
-        <table id="avgTable"></table>
+      <div class="card table-scroll-card">
+        <table id="avgTable" class="sortable-table sticky-col"></table>
       </div>
     </div>
 
@@ -730,6 +792,7 @@
     <div class="card">
       <div class="card-title">Export Data</div>
       <button class="btn btn-secondary" id="exportMatchCsv">Download Match CSV</button>
+      <div class="btn-row"><button class="btn btn-secondary" id="exportAllianceCsv">Download Alliance CSV</button></div>
       <div class="btn-row"><button class="btn btn-secondary" id="exportPitCsv">Download Pit CSV</button></div>
     </div>
     <div class="card">
@@ -946,7 +1009,7 @@ async function sweepOrphanImages() {
    flower grid, garden split, minor/major fouls (Phase 2). Old fields are
    KEPT (never deleted) and the entry is marked legacy: true. */
 async function migrateMatchEntry(m) {
-  if (m.schemaVersion === 2 || m.schemaVersion === 3) return false;
+  if (m.schemaVersion >= 2) return false;
   if (typeof m.autoPath === 'string' && m.autoPath.startsWith('data:image')) {
     try {
       const id = newImageId();
@@ -967,7 +1030,7 @@ async function migrateMatchEntry(m) {
 }
 
 function migrateV2ToV3(m) {
-  if (m.schemaVersion === 3) return false;
+  if (m.schemaVersion >= 3) return false;
   m.legacy = true;
   m.matchType = m.matchType || 'Qualification';
   m.autoPollenMade = Number(m.autoPollenHive) || 0;
@@ -992,12 +1055,33 @@ function migrateV2ToV3(m) {
   return true;
 }
 
-// Full v1->v2->v3 pipeline for one match entry — used by both the on-load
-// migration and backup import (so an old backup gets upgraded the same way).
+// v3 -> v4: launch/start/path tracking (Phase 3). The single 1-5 `rating`
+// is replaced by three separate ratings; the old value is kept as
+// legacyRating (never deleted) rather than mapped onto one of the new ones,
+// since we don't know which aspect it was actually rating.
+function migrateV3ToV4(m) {
+  if (m.schemaVersion === 4) return false;
+  if (m.rating) m.legacyRating = m.rating;
+  m.ratingDriver = m.ratingDriver || '';
+  m.ratingDefense = m.ratingDefense || '';
+  m.ratingHandlingDefense = m.ratingHandlingDefense || '';
+  m.brokeDownWhen = m.brokeDownWhen || '';
+  if (m.startX === undefined) m.startX = null;
+  if (m.startY === undefined) m.startY = null;
+  m.startTile = m.startTile || '';
+  m.autoPathStrokes = Array.isArray(m.autoPathStrokes) ? m.autoPathStrokes : [];
+  m.schemaVersion = 4;
+  return true;
+}
+
+// Full v1->v2->v3->v4 pipeline for one match entry — used by both the
+// on-load migration and backup import (so an old backup gets upgraded the
+// same way).
 async function migrateEntryFull(m) {
   let changed = false;
   if (await migrateMatchEntry(m)) changed = true;
   if (migrateV2ToV3(m)) changed = true;
+  if (migrateV3ToV4(m)) changed = true;
   return changed;
 }
 
@@ -1066,9 +1150,12 @@ const blankDraft = () => ({
   flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
   pollenFlower: 0, nectarFlower: 0,
   ownGarden: 0, opponentGarden: 0,
-  defense: false, brokeDown: false,
+  defense: false, brokeDown: false, brokeDownWhen: '',
   minorFouls: 0, majorFouls: 0,
-  rating: 0, notes: '',
+  ratingDriver: '', ratingDefense: '', ratingHandlingDefense: '',
+  notes: '',
+  startX: null, startY: null, startTile: '',
+  autoPathStrokes: [],
 });
 let draft = blankDraft();
 
@@ -1088,7 +1175,11 @@ function draftHasData(d) {
     FLOWER_NAMES.some(n => d[`flower${n}_owner`] || d[`flower${n}_bottomNectar`] || Number(d[`flower${n}_count`])) ||
     Number(d.pollenFlower) || Number(d.nectarFlower) ||
     Number(d.ownGarden) || Number(d.opponentGarden) ||
-    d.defense || d.brokeDown || Number(d.minorFouls) || Number(d.majorFouls) || Number(d.rating));
+    d.defense || d.brokeDown || d.brokeDownWhen ||
+    Number(d.minorFouls) || Number(d.majorFouls) ||
+    d.ratingDriver || d.ratingDefense || d.ratingHandlingDefense ||
+    d.startTile || (d.startX !== null && d.startX !== undefined) ||
+    (Array.isArray(d.autoPathStrokes) && d.autoPathStrokes.length > 0));
 }
 function pitDraftHasData(d) {
   return !!(d.teamNumber || d.teamName || d.drivetrain || d.lang || d.notes ||
@@ -1299,6 +1390,22 @@ document.querySelectorAll('[data-toggle]').forEach(el => {
     const key = el.dataset.toggle;
     draft[key] = !draft[key];
     el.classList.toggle('on', draft[key]);
+    if (key === 'brokeDown') {
+      document.getElementById('brokeDownWhenField').style.display = draft.brokeDown ? 'block' : 'none';
+      if (!draft.brokeDown) {
+        draft.brokeDownWhen = '';
+        document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
+      }
+    }
+    saveDraftAutosave();
+  });
+});
+
+document.querySelectorAll('#brokeDownWhenRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    draft.brokeDownWhen = btn.dataset.val;
+    document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
     saveDraftAutosave();
   });
 });
@@ -1315,12 +1422,24 @@ document.querySelectorAll('[data-stepper]').forEach(el => {
   });
 });
 
-document.querySelectorAll('#starRating button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    draft.rating = Number(btn.dataset.star);
-    document.querySelectorAll('#starRating button').forEach(b => {
-      b.classList.toggle('on', Number(b.dataset.star) <= draft.rating);
+// Three independent 1-5 ratings, each with its own N/A toggle. N/A stores
+// '' (excluded from averages); a star value stores a number 1-5.
+document.querySelectorAll('.stars-row').forEach(row => {
+  const key = row.dataset.rating;
+  row.querySelectorAll('.stars button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      draft[key] = Number(btn.dataset.star);
+      row.classList.remove('na');
+      row.querySelector('.na-btn').classList.remove('active');
+      row.querySelectorAll('.stars button').forEach(b => b.classList.toggle('on', Number(b.dataset.star) <= draft[key]));
+      saveDraftAutosave();
     });
+  });
+  row.querySelector('.na-btn').addEventListener('click', () => {
+    draft[key] = '';
+    row.classList.add('na');
+    row.querySelector('.na-btn').classList.add('active');
+    row.querySelectorAll('.stars button').forEach(b => b.classList.remove('on'));
     saveDraftAutosave();
   });
 });
@@ -1418,9 +1537,19 @@ function resetScoutForm() {
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('[data-toggle]').forEach(el => el.classList.remove('on'));
   document.querySelectorAll('[data-stepper]').forEach(el => el.querySelector('.val').textContent = '0');
-  document.querySelectorAll('#starRating button').forEach(b => b.classList.remove('on'));
+  document.getElementById('brokeDownWhenField').style.display = 'none';
+  document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.stars-row').forEach(row => {
+    row.classList.remove('na');
+    row.querySelector('.na-btn').classList.remove('active');
+    row.querySelectorAll('.stars button').forEach(b => b.classList.remove('on'));
+  });
   document.getElementById('f-notes').value = '';
   resetFlowerGridUI();
+  clearStartPosition();
+  _settingStart = false;
+  const setStartBtn = document.getElementById('set-start-btn');
+  if (setStartBtn) setStartBtn.classList.remove('active');
   clearAutoPath();
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
 }
@@ -1449,9 +1578,14 @@ document.getElementById('saveMatchBtn').addEventListener('click', async () => {
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
     return;
   }
+  if (draft.brokeDown && !draft.brokeDownWhen) {
+    showToast('Pick when the robot broke down', true);
+    document.querySelector('#page-scout .step-nav button[data-step="endgame"]').click();
+    return;
+  }
   try {
     const autoPathId = await captureAutoPathImage();
-    const entry = { ...draft, legacy: false, autoPathId, schemaVersion: 3, id: newEntryId(), ts: new Date().toISOString() };
+    const entry = { ...draft, legacy: false, autoPathId, schemaVersion: 4, id: newEntryId(), ts: new Date().toISOString() };
     const next = [...matches, entry];
     const ok = save(LS_MATCHES, next);
     if (!ok) { showToast('Save failed — see banner above', true); return; } // draft untouched, nothing reset
@@ -1531,8 +1665,18 @@ async function applyDraftSnapshot(snap) {
     el.querySelector('.val').textContent = draft[k] || 0;
   });
   restoreFlowerGridUI();
-  document.querySelectorAll('#starRating button').forEach(b => b.classList.toggle('on', Number(b.dataset.star) <= (draft.rating || 0)));
+  document.getElementById('brokeDownWhenField').style.display = draft.brokeDown ? 'block' : 'none';
+  document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.toggle('active', b.dataset.val === draft.brokeDownWhen));
+  document.querySelectorAll('.stars-row').forEach(row => {
+    const key = row.dataset.rating;
+    const val = draft[key];
+    const isNa = val === '' || val === null || val === undefined;
+    row.classList.toggle('na', isNa);
+    row.querySelector('.na-btn').classList.toggle('active', isNa);
+    row.querySelectorAll('.stars button').forEach(b => b.classList.toggle('on', !isNa && Number(b.dataset.star) <= Number(val)));
+  });
   document.getElementById('f-notes').value = draft.notes || '';
+  restoreStartPositionUI();
   try {
     const inkUrl = await idbGetImage(DRAFT_INK_ID);
     if (inkUrl && _pCtx) {
@@ -2138,6 +2282,10 @@ const PATH_W = FIELD_PX + FIELD_PAD, PATH_H = FIELD_PX + FIELD_PAD, PATH_BG = '#
 const FIELD_OX = FIELD_PAD, FIELD_OY = 0;
 let _bgCtx = null;
 let _pCtx = null, _pDrawing = false, _pLX = 0, _pLY = 0, _pColor = '#ffffff', _pThick = 2, _pEraser = false, _pUndo = [];
+// Parallel undo stack for the vector stroke list (draft.autoPathStrokes),
+// kept 1:1 with _pUndo so Undo/Clear restore pixels and strokes together.
+let _strokeUndo = [];
+let _currentStrokePts = []; // raw canvas-px points for the stroke in progress
 // True once the scout has drawn anything on the ink layer since the last
 // clear/reset — lets beforeunload warn even if no other field was touched.
 let _inkTouched = false;
@@ -2179,6 +2327,10 @@ function initAutoPathCanvas() {
   });
   document.getElementById('path-undo-btn').addEventListener('click', undoAutoPath);
   document.getElementById('path-clear-btn').addEventListener('click', clearAutoPath);
+  document.getElementById('set-start-btn').addEventListener('click', (e) => {
+    _settingStart = !_settingStart;
+    e.currentTarget.classList.toggle('active', _settingStart);
+  });
 }
 
 function _pXY(e, cv) {
@@ -2187,15 +2339,22 @@ function _pXY(e, cv) {
 }
 function _pStart(e, cv) {
   if (!_pCtx) return;
+  const [x, y] = _pXY(e, cv);
+  if (_settingStart) { placeStart(pxToFieldX(x), pxToFieldY(y)); return; } // tap places/moves the start square; no stroke begins
   _pDrawing = true;
   _inkTouched = true;
-  [_pLX, _pLY] = _pXY(e, cv);
+  _pLX = x; _pLY = y;
+  _currentStrokePts = [[x, y]];
   _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  _strokeUndo.push(JSON.parse(JSON.stringify(draft.autoPathStrokes)));
   if (_pUndo.length > 30) _pUndo.shift();
+  if (_strokeUndo.length > 30) _strokeUndo.shift();
 }
 function _pMove(e, cv) {
+  if (_settingStart) return;
   if (!_pDrawing || !_pCtx) return;
   const [x, y] = _pXY(e, cv);
+  _currentStrokePts.push([x, y]);
   _pCtx.beginPath();
   _pCtx.moveTo(_pLX, _pLY);
   _pCtx.lineTo(x, y);
@@ -2211,22 +2370,93 @@ function _pMove(e, cv) {
   [_pLX, _pLY] = [x, y];
 }
 function _pEnd() {
-  if (_pDrawing) saveInkAutosave();
+  if (_settingStart) return;
+  if (_pDrawing) {
+    if (_currentStrokePts.length >= 2) {
+      const fieldPts = _currentStrokePts.map(([px, py]) => [pxToFieldX(px), pxToFieldY(py)]);
+      const simplified = douglasPeucker(fieldPts, 0.75);
+      const rounded = simplified.map(([x, y]) => [Math.round(x * 2) / 2, Math.round(y * 2) / 2]);
+      draft.autoPathStrokes.push({ color: _pColor, width: (_pEraser ? 24 : _pThick) / IN, erase: _pEraser, pts: rounded });
+      enforceStrokeCap();
+    }
+    saveInkAutosave();
+    saveDraftAutosave();
+  }
   _pDrawing = false;
 }
 
 function undoAutoPath() {
   if (!_pCtx || !_pUndo.length) return;
   _pCtx.putImageData(_pUndo.pop(), 0, 0);
+  if (_strokeUndo.length) draft.autoPathStrokes = _strokeUndo.pop();
   saveInkAutosave();
+  saveDraftAutosave();
 }
 function clearAutoPath() {
   if (!_pCtx) return;
   _pUndo.push(_pCtx.getImageData(0, 0, PATH_W, PATH_H));
+  _strokeUndo.push(JSON.parse(JSON.stringify(draft.autoPathStrokes)));
   if (_pUndo.length > 30) _pUndo.shift();
+  if (_strokeUndo.length > 30) _strokeUndo.shift();
   _pCtx.clearRect(0, 0, PATH_W, PATH_H); // only the ink layer; field art untouched
+  draft.autoPathStrokes = [];
   _inkTouched = false;
   saveInkAutosave();
+  saveDraftAutosave();
+}
+
+// Cap total stored points across all of this entry's strokes (~400) by
+// dropping the oldest strokes first — keeps the most recent drawing intact.
+function enforceStrokeCap(cap) {
+  cap = cap || 400;
+  let total = draft.autoPathStrokes.reduce((s, st) => s + st.pts.length, 0);
+  while (total > cap && draft.autoPathStrokes.length > 1) {
+    total -= draft.autoPathStrokes.shift().pts.length;
+  }
+}
+
+// Ramer-Douglas-Peucker polyline simplification. tolerance is in the same
+// units as the points (field inches here).
+function douglasPeucker(points, tolerance) {
+  if (points.length < 3) return points.slice();
+  const perpDist = (p, a, b) => {
+    const dx = b[0]-a[0], dy = b[1]-a[1];
+    if (dx === 0 && dy === 0) return Math.hypot(p[0]-a[0], p[1]-a[1]);
+    const t = ((p[0]-a[0])*dx + (p[1]-a[1])*dy) / (dx*dx+dy*dy);
+    const cx = a[0]+t*dx, cy = a[1]+t*dy;
+    return Math.hypot(p[0]-cx, p[1]-cy);
+  };
+  let maxDist = 0, idx = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpDist(points[i], points[0], points[points.length-1]);
+    if (d > maxDist) { maxDist = d; idx = i; }
+  }
+  if (maxDist > tolerance) {
+    const left = douglasPeucker(points.slice(0, idx+1), tolerance);
+    const right = douglasPeucker(points.slice(idx), tolerance);
+    return left.slice(0, -1).concat(right);
+  }
+  return [points[0], points[points.length-1]];
+}
+
+// Replays stored vector strokes onto any canvas context, converting field
+// inches back to that context's pixel space. Used for the save-time ink
+// layer verification, the Team Auto Overlay (per-match offscreen layers),
+// and the round-trip self-test. overrideColor, if given, replaces every
+// non-erase stroke's own color (used by the overlay to color-by-match).
+function replayStrokes(ctx, strokes, overrideColor) {
+  (strokes || []).forEach(st => {
+    if (!st.pts || st.pts.length < 2) return;
+    ctx.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = st.erase ? 'rgba(0,0,0,1)' : (overrideColor || st.color);
+    ctx.lineWidth = (st.width || 2) * IN;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(fieldXToPx(st.pts[0][0]), fieldYToPx(st.pts[0][1]));
+    for (let i = 1; i < st.pts.length; i++) ctx.lineTo(fieldXToPx(st.pts[i][0]), fieldYToPx(st.pts[i][1]));
+    ctx.stroke();
+  });
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 // ── FIELD CONFIG ──
@@ -2290,9 +2520,12 @@ function assertFieldSymmetry() {
 // drawing; px() (scale only, no offset) is for widths/heights/radii.
 const IN = FIELD_PX / FIELD_IN;
 
-function drawPathField() {
-  if (!_bgCtx) return;
-  const c = _bgCtx, W = PATH_W, H = PATH_H;
+// Pure field-art renderer, parameterized on the target context so it can be
+// reused for the Team Auto Overlay canvas (Data > By Team) as well as the
+// scouting canvas's background layer. Geometry/appearance unchanged from
+// Phase 1 — this is a structural extraction only.
+function drawFieldArt(c) {
+  const W = PATH_W, H = PATH_H;
   const px = (v) => v * IN;
   const fx = (v) => FIELD_OX + v * IN;
   const fy = (v) => FIELD_OY + v * IN;
@@ -2398,6 +2631,119 @@ function drawPathField() {
     const yIn = FIELD_IN - (row - 0.5) * 24; // row 1 at bottom/audience
     c.fillText(String(row), FIELD_OX / 2, fy(yIn) + 3);
   }
+}
+
+// Draws the static field art onto the bg layer, then the start-position
+// square on top of it (if one is set) — both belong to the "background",
+// never touched by Erase/Undo/Clear, which only affect the ink layer.
+function drawPathField() {
+  if (!_bgCtx) return;
+  drawFieldArt(_bgCtx);
+  if (draft.startX !== null && draft.startY !== null) drawStartSquare(_bgCtx, draft.startX, draft.startY, draft.alliance);
+}
+
+/* ══════════ START POSITION (Auto step) ══════════
+   18x18in robot footprint, centered on a tap, snapped to touch whichever
+   perimeter wall is nearest. Lives on the bg layer (redrawn with the field
+   art) so Erase/Undo/Clear on the ink layer can never affect it. */
+const START_SIZE = 18;
+let _settingStart = false;
+
+function fieldXToPx(x) { return FIELD_OX + x * IN; }
+function fieldYToPx(y) { return FIELD_OY + y * IN; }
+function pxToFieldX(px) { return (px - FIELD_OX) / IN; }
+function pxToFieldY(py) { return (py - FIELD_OY) / IN; }
+
+function tileOf(x, y) {
+  const col = Math.max(0, Math.min(5, Math.floor(x / 24)));
+  const row = Math.max(1, Math.min(6, 6 - Math.floor(y / 24)));
+  return 'ABCDEF'[col] + row;
+}
+
+// Snaps a tapped point to the nearest wall: the 18x18 square's center is
+// pulled in/out along that axis so the square's edge touches the wall, and
+// clamped along the other axis so the square stays fully on the field.
+function snapStartPosition(tx, ty) {
+  const half = START_SIZE / 2;
+  const d = { left: tx, right: FIELD_IN - tx, top: ty, bottom: FIELD_IN - ty };
+  const nearest = Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b);
+  const clamp = (v) => Math.max(half, Math.min(FIELD_IN - half, v));
+  let x, y;
+  if (nearest === 'left') { x = half; y = clamp(ty); }
+  else if (nearest === 'right') { x = FIELD_IN - half; y = clamp(ty); }
+  else if (nearest === 'top') { x = clamp(tx); y = half; }
+  else { x = clamp(tx); y = FIELD_IN - half; }
+  return [x, y];
+}
+
+// Legality per manual G304: fully on own half, touching the perimeter
+// (guaranteed by the snap above), not in own LOADING ZONE, not touching a
+// FLOWER. Returns a list of human-readable warnings; never blocks saving.
+function checkStartLegality(x, y, alliance) {
+  const half = START_SIZE / 2;
+  const minX = x - half, maxX = x + half, minY = y - half, maxY = y + half;
+  const warnings = [];
+  if (alliance === 'red' && !(minX >= -0.05 && maxX <= 72.05)) warnings.push('not fully on the RED half (columns A–C)');
+  if (alliance === 'blue' && !(minX >= 71.95 && maxX <= 144.05)) warnings.push('not fully on the BLUE half (columns D–F)');
+  const aabbOverlap = (ax1,ay1,ax2,ay2,bx1,by1,bx2,by2) => ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1;
+  const lz = FIELD_CONFIG.loadingZones.find(z => z.id === (alliance === 'red' ? 'LZ-R' : 'LZ-B'));
+  if (lz && aabbOverlap(minX,minY,maxX,maxY, lz.x, lz.y, lz.x+lz.w, lz.y+lz.h)) warnings.push('overlaps your LOADING ZONE');
+  FIELD_CONFIG.flowers.forEach(f => {
+    const r = f.d / 2;
+    const closestX = Math.max(minX, Math.min(f.cx, maxX));
+    const closestY = Math.max(minY, Math.min(f.cy, maxY));
+    const dx = f.cx - closestX, dy = f.cy - closestY;
+    if (dx*dx + dy*dy < r*r) warnings.push('overlaps a FLOWER');
+  });
+  return warnings;
+}
+
+function drawStartSquare(ctx, x, y, alliance) {
+  const half = START_SIZE / 2;
+  const px0 = fieldXToPx(x - half), py0 = fieldYToPx(y - half), size = IN * START_SIZE;
+  ctx.fillStyle = alliance === 'blue' ? 'rgba(74,144,226,.35)' : 'rgba(226,74,74,.35)';
+  ctx.strokeStyle = alliance === 'blue' ? '#4a90e2' : '#e24a4a';
+  ctx.lineWidth = 2;
+  ctx.fillRect(px0, py0, size, size);
+  ctx.strokeRect(px0, py0, size, size);
+}
+
+function renderStartWarning() {
+  const el = document.getElementById('startWarning');
+  const label = document.getElementById('startTileLabel');
+  if (draft.startX === null || draft.startY === null) {
+    el.style.display = 'none';
+    label.textContent = '';
+    return;
+  }
+  label.textContent = 'Start: ' + draft.startTile;
+  if (!draft.alliance) { el.style.display = 'none'; return; }
+  const warnings = checkStartLegality(draft.startX, draft.startY, draft.alliance);
+  if (warnings.length) {
+    el.textContent = '⚠ Start position ' + warnings.join(', ');
+    el.style.display = 'block';
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+function placeStart(tx, ty) {
+  const [x, y] = snapStartPosition(tx, ty);
+  draft.startX = x; draft.startY = y; draft.startTile = tileOf(x, y);
+  drawPathField();
+  renderStartWarning();
+  saveDraftAutosave();
+}
+
+function clearStartPosition() {
+  draft.startX = null; draft.startY = null; draft.startTile = '';
+  if (_bgCtx) drawPathField();
+  renderStartWarning();
+}
+
+function restoreStartPositionUI() {
+  if (_bgCtx) drawPathField();
+  renderStartWarning();
 }
 
 
