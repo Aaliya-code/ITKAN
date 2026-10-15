@@ -12,6 +12,14 @@
 <meta name="apple-mobile-web-app-title" content="BioScout" />
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  /* iOS Safari waits ~300ms after the first tap on a non-form element to
+     see whether a second tap follows (double-tap-to-zoom disambiguation),
+     so every "button" built from a <button> or a plain <div> (.switch
+     toggles, .photo-slot) needed a second tap to actually register as a
+     click. touch-action: manipulation tells the browser to skip that wait
+     and treat a single tap as a click immediately, without disabling pinch
+     zoom anywhere else on the page. */
+  button, .switch, .photo-slot, .rm, select { touch-action: manipulation; }
 
   :root {
     --bg: #0f1117;
