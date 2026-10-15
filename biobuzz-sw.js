@@ -1,4 +1,4 @@
-const CACHE = 'biobuzz2026-v5';
+const CACHE = 'biobuzz2026-v6';
 const ASSETS = [
   './biobuzz.html', './biobuzz-manifest.json', './itkaninstitute_logo.jpeg', './',
   './vendor/qrcode-generator.js', './vendor/jsQR.js',

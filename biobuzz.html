@@ -365,6 +365,7 @@
   /* ── RATINGS (driver skill / defense / handling defense, each with N/A) ── */
   .stars-row { display: flex; align-items: center; gap: 10px; }
   .stars-row.na .stars button { opacity: .25; pointer-events: none; }
+  .stars-row.locked { opacity: .5; pointer-events: none; }
   .na-btn {
     background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
     border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
@@ -523,14 +524,9 @@
           <div class="switch" data-toggle="autoPark"></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive: Made</span></div>
-          <div class="stepper" data-stepper="autoPollenMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Launched into Hive</span></div>
+          <div class="stepper" data-stepper="autoHiveMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
-        <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive: Missed</span></div>
-          <div class="stepper" data-stepper="autoPollenMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="hint">Alliance-level AUTO TIPS are logged on the Teleop tab's Alliance card.</div>
       </div>
       <div class="card" style="padding:12px">
         <div class="card-title">Auto Path — Draw on Field</div>
@@ -567,31 +563,27 @@
     <!-- STEP: TELEOP -->
     <div id="step-teleop" class="step">
       <div class="card">
-        <div class="card-title">Teleop — Hive (2:00)</div>
+        <div class="card-title">Teleop (2:00)</div>
         <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive: Made</span></div>
-          <div class="stepper" data-stepper="teleopPollenMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Launched into Hive</span></div>
+          <div class="stepper" data-stepper="teleopHiveMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Pollen → Hive: Missed</span></div>
-          <div class="stepper" data-stepper="teleopPollenMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Placed in Flower</span><span class="spoints">pollen + nectar combined · 2 pts ea. (assumes flower owned)</span></div>
+          <div class="stepper" data-stepper="teleopFlowerMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="stepper-row">
-          <div><span class="sname">Nectar → Hive: Made</span></div>
-          <div class="stepper" data-stepper="teleopNectarMade"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Nectar → Hive: Missed</span></div>
-          <div class="stepper" data-stepper="teleopNectarMissed"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+          <div><span class="sname">Placed in Own Garden</span><span class="spoints">1 pt ea.</span></div>
+          <div class="stepper" data-stepper="ownGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
         <div class="toggle-row">
-          <div><span class="tname">Teleop Park</span><span class="tpoints">parked in Loading Zone at match end · 5 pts</span></div>
+          <div><span class="tname">Park</span><span class="tpoints">parked in Loading Zone at match end · 5 pts</span></div>
           <div class="switch" data-toggle="teleopPark"></div>
         </div>
       </div>
-      <div class="card">
-        <div class="card-title">Alliance — Hive Tips &amp; Cell</div>
-        <div class="hint" style="margin-bottom:10px;">For your WHOLE alliance, not just this robot — both scouters on your alliance should fill this the same way; if you disagree, the app uses the higher value and flags the match.</div>
+      <div class="card" id="allianceTipsCard" style="display:none;">
+        <div class="card-title">Alliance — Hive Tips</div>
+        <div class="hint" style="margin-bottom:10px;">Shown because your station is Red 1 / Blue 1 — enter this for your WHOLE alliance, not just this robot.</div>
         <div class="stepper-row">
           <div><span class="sname">Auto Tips</span><span class="spoints">HIVE tips completed during Auto · 20 pts ea.</span></div>
           <div class="stepper" data-stepper="autoTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
@@ -600,69 +592,28 @@
           <div><span class="sname">Teleop Tips</span><span class="spoints">HIVE tips completed during Teleop · 20 pts ea.</span></div>
           <div class="stepper" data-stepper="teleopTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
         </div>
-        <div class="stepper-row">
-          <div><span class="sname">Elements Left in Cell</span><span class="spoints">in the upward-facing CELL at match end · 2 pts ea.</span></div>
-          <div class="stepper" data-stepper="cellElementsEnd"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
       </div>
     </div>
 
     <!-- STEP: ENDGAME / NOTES -->
     <div id="step-endgame" class="step">
       <div class="card">
-        <div class="card-title">Flower Grid</div>
-        <div class="hint" style="margin-bottom:10px;">Alliance-level — same for both your robots. Owner = whose own-color NECTAR is top-most (gets 2 pts per element in the flower). Bottom Nectar = whose own-color NECTAR is bottom-most (gets +5, independently of who owns the flower).</div>
-        <div id="flowerGrid"></div>
-      </div>
-      <div class="card">
-        <div class="card-title">Your Flower Placements</div>
-        <div class="hint" style="margin-bottom:10px;">What THIS robot placed into any flower (owned or not).</div>
-        <div class="stepper-row">
-          <div><span class="sname">Pollen → Flower</span></div>
-          <div class="stepper" data-stepper="pollenFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Nectar → Flower</span></div>
-          <div class="stepper" data-stepper="nectarFlower"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-title">Garden</div>
-        <div class="stepper-row">
-          <div><span class="sname">Placed in Own Garden</span><span class="spoints">1 pt ea.</span></div>
-          <div class="stepper" data-stepper="ownGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Placed in Opponent Garden</span><span class="spoints">1 pt ea. for them</span></div>
-          <div class="stepper" data-stepper="opponentGarden"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-      </div>
-      <div class="card">
         <div class="card-title">Performance</div>
-        <div class="toggle-row">
-          <div><span class="tname">Played Defense</span></div>
-          <div class="switch" data-toggle="defense"></div>
+        <div class="field">
+          <label>Card</label>
+          <div class="seg-row" id="cardRow">
+            <button data-val="">None</button>
+            <button data-val="Yellow">Yellow</button>
+            <button data-val="Red">Red</button>
+          </div>
         </div>
-        <div class="toggle-row">
+        <div class="toggle-row" style="margin-top:10px;">
           <div><span class="tname">Broke Down / Disabled</span></div>
           <div class="switch" data-toggle="brokeDown"></div>
         </div>
-        <div class="field" id="brokeDownWhenField" style="display:none;margin-top:10px">
-          <label>When did it break down?</label>
-          <div class="seg-row sm" id="brokeDownWhenRow">
-            <button data-val="Auto">Auto</button>
-            <button data-val="Early teleop">Early Tel.</button>
-            <button data-val="Late teleop">Late Tel.</button>
-            <button data-val="Whole match">Whole</button>
-          </div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Minor Fouls</span><span class="spoints">5 pts to opponent ea.</span></div>
-          <div class="stepper" data-stepper="minorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-        <div class="stepper-row">
-          <div><span class="sname">Major Fouls</span><span class="spoints">20 pts to opponent ea.</span></div>
-          <div class="stepper" data-stepper="majorFouls"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        <div class="toggle-row">
+          <div><span class="tname">Played Defense</span></div>
+          <div class="switch" data-toggle="defense"></div>
         </div>
         <div class="field" style="margin-top:14px;">
           <label>Driver Skill</label>
@@ -672,17 +623,10 @@
           </div>
         </div>
         <div class="field" style="margin-top:14px;">
-          <label>Defense Played (quality)</label>
+          <label>Defense Quality <span class="hint" style="display:inline" id="defenseQualityHint"></span></label>
           <div class="stars-row" data-rating="ratingDefense">
             <div class="stars"><button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button></div>
             <button class="na-btn" data-na="ratingDefense">N/A</button>
-          </div>
-        </div>
-        <div class="field" style="margin-top:14px;">
-          <label>Handling Opponent Defense</label>
-          <div class="stars-row" data-rating="ratingHandlingDefense">
-            <div class="stars"><button data-star="1">★</button><button data-star="2">★</button><button data-star="3">★</button><button data-star="4">★</button><button data-star="5">★</button></div>
-            <button class="na-btn" data-na="ratingHandlingDefense">N/A</button>
           </div>
         </div>
       </div>
@@ -699,6 +643,13 @@
     <div class="editing-bar" id="pitEditingBar" style="display:none;">
       <span id="pitEditingBarLabel"></span>
       <button class="btn btn-secondary btn-sm" id="pitEditingCancelBtn">Cancel</button>
+    </div>
+    <div class="editing-bar" id="pitDupWarning" style="display:none;background:rgba(240,192,64,.15);border-color:var(--yellow);color:var(--yellow);flex-wrap:wrap;">
+      <span id="pitDupWarningLabel"></span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-secondary btn-sm" id="pitDupEditBtn">Edit Existing</button>
+        <button class="btn btn-secondary btn-sm" id="pitDupAddBtn">Add Another</button>
+      </div>
     </div>
     <div class="card">
       <div class="card-title">Pit Scouting</div>
@@ -720,27 +671,47 @@
           <option>Other</option>
         </select>
       </div>
-      <div class="field">
-        <label>Programming Language</label>
-        <select id="p-lang">
-          <option value="">Select...</option>
-          <option>Java (OnBot / Android Studio)</option>
-          <option>Blocks</option>
-          <option>Python</option>
-          <option>Other</option>
-        </select>
+      <div class="toggle-row">
+        <div><span class="tname">Can Launch into Hive</span></div>
+        <div class="switch" data-ptoggle="canHive"></div>
       </div>
       <div class="toggle-row">
-        <div><span class="tname">Has Autonomous</span></div>
-        <div class="switch" data-ptoggle="hasAuto"></div>
-      </div>
-      <div class="toggle-row">
-        <div><span class="tname">Can Score Nectar</span></div>
-        <div class="switch" data-ptoggle="canNectar"></div>
-      </div>
-      <div class="toggle-row">
-        <div><span class="tname">Can Score Flower</span></div>
+        <div><span class="tname">Can Place in Flower</span></div>
         <div class="switch" data-ptoggle="canFlower"></div>
+      </div>
+      <div class="toggle-row">
+        <div><span class="tname">Can Place in Garden</span></div>
+        <div class="switch" data-ptoggle="canGarden"></div>
+      </div>
+      <div class="toggle-row">
+        <div><span class="tname">Can Park in Loading Zone</span></div>
+        <div class="switch" data-ptoggle="canParkLZ"></div>
+      </div>
+      <div class="field" style="margin-top:14px;">
+        <label>Intake From</label>
+        <div class="seg-row" id="intakeRow">
+          <button data-val="Floor">Floor</button>
+          <button data-val="Flower">Flower</button>
+          <button data-val="Loading Zone">Loading Zone</button>
+          <button data-val="Human Player">Human Player</button>
+        </div>
+      </div>
+      <div class="field" style="margin-top:14px;">
+        <label>Preferred Start Side</label>
+        <div class="seg-row" id="preferredSideRow">
+          <button data-val="Audience wall">Audience Wall</button>
+          <button data-val="Alliance wall middle">Alliance Mid</button>
+          <button data-val="Back wall">Back Wall</button>
+          <button data-val="No preference">No Pref.</button>
+        </div>
+      </div>
+      <div class="field" style="margin-top:14px;">
+        <label>Driver Practice</label>
+        <div class="seg-row" id="driverPracticeRow">
+          <button data-val="None">None</button>
+          <button data-val="Some">Some</button>
+          <button data-val="Lots">Lots</button>
+        </div>
       </div>
       <div class="field" style="margin-top:14px;">
         <label>Notes</label>
@@ -751,6 +722,11 @@
         <div class="photo-grid" id="pitPhotoGrid"></div>
         <input type="file" id="pitPhotoInput" accept="image/*" capture="environment" style="display:none" />
       </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Auto Routines (up to 4)</div>
+      <div id="pitRoutinesContainer"></div>
+      <button class="btn btn-secondary" id="addRoutineBtn" style="margin-top:8px;">+ Add Routine</button>
     </div>
     <button class="btn btn-primary" id="savePitBtn">Save Pit Entry</button>
   </section>
@@ -766,6 +742,7 @@
       <button data-dstep="averages">Averages</button>
       <button data-dstep="byteam">By Team</button>
       <button data-dstep="alliance">Alliance</button>
+      <button data-dstep="compat">Compatibility</button>
       <button data-dstep="picker">Picker</button>
       <button data-dstep="pit">Pit</button>
     </div>
@@ -794,6 +771,14 @@
         <select id="allianceMatchSelect"></select>
       </div>
       <div id="allianceDetail"></div>
+    </div>
+
+    <div id="dstep-compat" class="step">
+      <div class="field">
+        <label>Candidate Team</label>
+        <select id="compatTeamSelect"></select>
+      </div>
+      <div id="compatDetail"></div>
     </div>
 
     <div id="dstep-picker" class="step">
@@ -976,6 +961,15 @@ function esc(s) {
 // Clamp a rating to 0-5 so '★'.repeat(...) can never throw (or render junk)
 // on a malformed/imported value.
 function safeRating(r) { return Math.max(0, Math.min(5, Math.round(Number(r)) || 0)); }
+
+// Canonical team-number form for grouping/comparison everywhere teams are
+// matched up — "04321" and "4321" are the same team. Never used for
+// DISPLAY (we still show whatever the scout typed on that specific entry).
+function normTeam(t) {
+  const s = String(t ?? '').trim();
+  const stripped = s.replace(/^0+(?=\d)/, '');
+  return stripped;
+}
 
 // Short haptic tick on stepper/toggle taps (task 7, Phase 4). No-op where
 // unsupported (all of iOS Safari) — never throws either way.
@@ -1224,20 +1218,38 @@ function migrateV4ToV5(m) {
   return true;
 }
 
-// Full v1->v2->v3->v4->v5 pipeline for one match entry — used by both the
-// on-load migration and backup import (so an old backup gets upgraded the
-// same way).
+// v5 -> v6: form simplification (Phase 5). The removed fields (missed
+// steppers, flower grid, fouls, opponentGarden, cellElementsEnd,
+// ratingHandlingDefense, brokeDownWhen) are left exactly as they were on
+// the entry — nothing is deleted — this just adds the new fields the form
+// now uses, folding old per-period components into their single combined
+// equivalent so an old entry's estimate stays meaningful. ratingDriver/
+// ratingDefense are untouched (same fields, not renamed).
+function migrateV5ToV6(m) {
+  if (m.schemaVersion >= 6) return false;
+  if (m.autoHiveMade === undefined) m.autoHiveMade = Number(m.autoPollenMade) || 0;
+  if (m.teleopHiveMade === undefined) m.teleopHiveMade = (Number(m.teleopPollenMade) || 0) + (Number(m.teleopNectarMade) || 0);
+  if (m.teleopFlowerMade === undefined) m.teleopFlowerMade = (Number(m.pollenFlower) || 0) + (Number(m.nectarFlower) || 0);
+  if (m.card === undefined) m.card = '';
+  m.schemaVersion = 6;
+  return true;
+}
+
+// Full v1->...->v6 pipeline for one match entry — used by both the on-load
+// migration and backup/QR import (so an old backup gets upgraded the same
+// way).
 async function migrateEntryFull(m) {
   let changed = false;
   if (await migrateMatchEntry(m)) changed = true;
   if (migrateV2ToV3(m)) changed = true;
   if (migrateV3ToV4(m)) changed = true;
   if (migrateV4ToV5(m)) changed = true;
+  if (migrateV5ToV6(m)) changed = true;
   return changed;
 }
 
 async function migratePitEntry(p) {
-  if (p.schemaVersion === 2) return false;
+  if (p.schemaVersion >= 2) return false;
   const photos = Array.isArray(p.photos) ? p.photos : [];
   if (photos.length) {
     const ids = [];
@@ -1262,10 +1274,33 @@ async function migratePitEntry(p) {
   p.schemaVersion = 2;
   return true;
 }
+// v2 -> v3: expanded pit scouting (Phase 5). Old hasAuto/canNectar/lang are
+// left as-is (canFlower is reused unchanged, same field/meaning as before).
+function migratePitEntryV3(p) {
+  if (p.schemaVersion >= 3) return false;
+  if (p.canHive === undefined) p.canHive = false;
+  if (p.canGarden === undefined) p.canGarden = false;
+  if (p.canParkLZ === undefined) p.canParkLZ = false;
+  if (p.intake === undefined) p.intake = [];
+  if (p.routines === undefined) p.routines = [];
+  if (p.preferredSide === undefined) p.preferredSide = '';
+  if (p.driverPractice === undefined) p.driverPractice = '';
+  if (p.scouter === undefined) p.scouter = '';
+  if (p.updatedAt === undefined) p.updatedAt = p.ts || new Date().toISOString();
+  if (p.sent === undefined) p.sent = false;
+  p.schemaVersion = 3;
+  return true;
+}
+async function migratePitEntryFull(p) {
+  let changed = false;
+  if (await migratePitEntry(p)) changed = true;
+  if (migratePitEntryV3(p)) changed = true;
+  return changed;
+}
 async function runMigration() {
   let changed = false;
   for (const m of matches) { if (await migrateEntryFull(m)) changed = true; }
-  for (const p of pits) { if (await migratePitEntry(p)) changed = true; }
+  for (const p of pits) { if (await migratePitEntryFull(p)) changed = true; }
   if (changed) {
     const okM = save(LS_MATCHES, matches);
     const okP = save(LS_PIT, pits);
@@ -1286,55 +1321,56 @@ const RP_THRESHOLDS = {
 };
 const MATCH_POINTS = { win: 3, tie: 1 };
 
-/* ── DRAFT STATE ── */
+/* ── DRAFT STATE ──
+   Phase 5 simplification: scouters now only record what's actually used
+   (see computeEstimate below). Old fields (missed steppers, flower grid,
+   fouls, opponentGarden, cellElementsEnd, ratingHandlingDefense,
+   brokeDownWhen) are gone from blankDraft/the form but NEVER deleted from
+   already-saved entries — migrateV5ToV6 just stops touching them. */
 const blankDraft = () => ({
   matchType: '', matchNumber: '', teamNumber: '', alliance: '', scouter: '',
   leave: false, autoPark: false,
-  autoPollenMade: 0, autoPollenMissed: 0,
-  teleopPollenMade: 0, teleopPollenMissed: 0,
-  teleopNectarMade: 0, teleopNectarMissed: 0,
+  autoHiveMade: 0,
+  teleopHiveMade: 0, teleopFlowerMade: 0, ownGarden: 0,
   teleopPark: false,
-  autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
-  flowerTop_owner: '', flowerTop_bottomNectar: '', flowerTop_count: 0,
-  flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
-  flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
-  flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
-  pollenFlower: 0, nectarFlower: 0,
-  ownGarden: 0, opponentGarden: 0,
-  defense: false, brokeDown: false, brokeDownWhen: '',
-  minorFouls: 0, majorFouls: 0,
-  ratingDriver: '', ratingDefense: '', ratingHandlingDefense: '',
+  autoTips: 0, teleopTips: 0,
+  card: '', defense: false, brokeDown: false,
+  ratingDriver: '', ratingDefense: '',
   notes: '',
   startX: null, startY: null, startTile: '',
   autoPathStrokes: [],
 });
 let draft = blankDraft();
 
+// Pit scouting expanded (task 4, Phase 5) — this is a main purpose of the
+// app now. `routines`: up to 4 {name, startX, startY, startTile,
+// description, claimedPoints, reliability}. `intake`: multi-select array
+// of 'Floor'/'Flower'/'Loading Zone'/'Human Player'.
 const blankPit = () => ({
-  teamNumber: '', teamName: '', drivetrain: '', lang: '',
-  hasAuto: false, canNectar: false, canFlower: false, notes: '', photoIds: []
+  teamNumber: '', teamName: '', drivetrain: '', scouter: '',
+  canHive: false, canFlower: false, canGarden: false, canParkLZ: false,
+  intake: [],
+  routines: [],
+  preferredSide: '', driverPractice: '',
+  notes: '', photoIds: [], sent: false,
 });
 let pitDraft = blankPit();
 
 function draftHasData(d) {
   return !!(d.matchType || d.matchNumber || d.teamNumber || d.alliance || d.notes ||
     d.leave || d.autoPark || d.teleopPark ||
-    Number(d.autoPollenMade) || Number(d.autoPollenMissed) ||
-    Number(d.teleopPollenMade) || Number(d.teleopPollenMissed) ||
-    Number(d.teleopNectarMade) || Number(d.teleopNectarMissed) ||
-    Number(d.autoTips) || Number(d.teleopTips) || Number(d.cellElementsEnd) ||
-    FLOWER_NAMES.some(n => d[`flower${n}_owner`] || d[`flower${n}_bottomNectar`] || Number(d[`flower${n}_count`])) ||
-    Number(d.pollenFlower) || Number(d.nectarFlower) ||
-    Number(d.ownGarden) || Number(d.opponentGarden) ||
-    d.defense || d.brokeDown || d.brokeDownWhen ||
-    Number(d.minorFouls) || Number(d.majorFouls) ||
-    d.ratingDriver || d.ratingDefense || d.ratingHandlingDefense ||
+    Number(d.autoHiveMade) || Number(d.teleopHiveMade) || Number(d.teleopFlowerMade) || Number(d.ownGarden) ||
+    Number(d.autoTips) || Number(d.teleopTips) ||
+    d.card || d.defense || d.brokeDown ||
+    d.ratingDriver || d.ratingDefense ||
     d.startTile || (d.startX !== null && d.startX !== undefined) ||
     (Array.isArray(d.autoPathStrokes) && d.autoPathStrokes.length > 0));
 }
 function pitDraftHasData(d) {
-  return !!(d.teamNumber || d.teamName || d.drivetrain || d.lang || d.notes ||
-    d.hasAuto || d.canNectar || d.canFlower || (d.photoIds && d.photoIds.length));
+  return !!(d.teamNumber || d.teamName || d.drivetrain ||
+    d.canHive || d.canFlower || d.canGarden || d.canParkLZ ||
+    (d.intake && d.intake.length) || (d.routines && d.routines.length) ||
+    d.preferredSide || d.driverPractice || d.notes || (d.photoIds && d.photoIds.length));
 }
 
 /* ══════════ ESTIMATED CONTRIBUTION ══════════
@@ -1357,7 +1393,8 @@ function allianceEntriesFor(allMatches, m) {
 function distinctTeamEntries(entries) {
   const byTeam = new Map();
   entries.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(e => {
-    if (!byTeam.has(e.teamNumber)) byTeam.set(e.teamNumber, e);
+    const key = normTeam(e.teamNumber);
+    if (!byTeam.has(key)) byTeam.set(key, e);
   });
   return [...byTeam.values()];
 }
@@ -1382,23 +1419,27 @@ function reconcileField(distinctRobots, field, mode) {
   return { value: best, disagree: new Set(values).size > 1 };
 }
 
+// Reconciles alliance-level tip counts for a match (Phase 5: the flower
+// grid and cell-element reconciliation are gone along with those fields).
+// Tips are meant to be logged only by the Red 1 / Blue 1 scout — the form
+// only shows these fields to that station — so prefer that team's
+// entry/entries (highest if several), falling back to the highest value
+// across the whole alliance when the schedule doesn't cover this match (so
+// tip scoring still works for teams not using schedule import at all).
 function reconcileAlliance(allMatches, m) {
   const all = allianceEntriesFor(allMatches, m);
   const distinct = distinctTeamEntries(all);
-  const autoTips = reconcileField(distinct, 'autoTips', 'max');
-  const teleopTips = reconcileField(distinct, 'teleopTips', 'max');
-  const cellElementsEnd = reconcileField(distinct, 'cellElementsEnd', 'max');
-  const flowers = {};
-  let flowerDisagree = false;
-  FLOWER_NAMES.forEach(name => {
-    const owner = reconcileField(distinct, `flower${name}_owner`, 'mode');
-    const bottomNectar = reconcileField(distinct, `flower${name}_bottomNectar`, 'mode');
-    const count = reconcileField(distinct, `flower${name}_count`, 'mode');
-    flowers[name] = { owner, bottomNectar, count };
-    if (owner.disagree || bottomNectar.disagree || count.disagree) flowerDisagree = true;
-  });
-  const disagree = autoTips.disagree || teleopTips.disagree || cellElementsEnd.disagree || flowerDisagree;
-  return { autoTips, teleopTips, cellElementsEnd, flowers, disagree, distinct };
+  const scheduleRow = schedule.find(r => r.type === (m.matchType || 'Qualification') && String(r.match) === String(m.matchNumber));
+  let candidates = distinct;
+  if (scheduleRow) {
+    const slotTeam = m.alliance === 'red' ? scheduleRow.red1 : scheduleRow.blue1;
+    const slotEntries = distinct.filter(e => normTeam(e.teamNumber) === normTeam(slotTeam));
+    if (slotEntries.length) candidates = slotEntries;
+  }
+  const autoTips = reconcileField(candidates, 'autoTips', 'max');
+  const teleopTips = reconcileField(candidates, 'teleopTips', 'max');
+  const disagree = autoTips.disagree || teleopTips.disagree;
+  return { autoTips, teleopTips, disagree, distinct };
 }
 
 // Fractional share of an alliance-level quantity attributed to one robot:
@@ -1415,57 +1456,38 @@ function shareOf(ownMade, partners, madeFields) {
   return ownMade / total;
 }
 
-// Full per-robot estimated contribution for one entry. Returns a breakdown
-// (auto/teleop/endgame/penalties/total) plus the raw component pieces used
-// for Picker RP projections, and a disagree flag inherited from alliance
-// reconciliation (shown as a ⚠ in Data views).
+// Full per-robot estimated contribution for one entry (Phase 5 simplified
+// model — no penalties, flower points "assume flower owned" since the
+// alliance-level ownership contest is gone). Returns a breakdown
+// (auto/teleop/endgame/total) plus the raw component pieces used for
+// Picker RP projections, and a disagree flag from tip reconciliation
+// (shown as a ⚠ in Data views).
 function computeEstimate(allMatches, entry) {
   const alliance = reconcileAlliance(allMatches, entry);
   const allianceAll = allianceEntriesFor(allMatches, entry);
   const distinct = distinctTeamEntries(allianceAll);
-  const partners = distinct.filter(e => e.teamNumber !== entry.teamNumber);
+  const partners = distinct.filter(e => normTeam(e.teamNumber) !== normTeam(entry.teamNumber));
 
-  const autoShare = shareOf(Number(entry.autoPollenMade) || 0, partners, ['autoPollenMade']);
-  const teleopShare = shareOf(
-    (Number(entry.teleopPollenMade) || 0) + (Number(entry.teleopNectarMade) || 0),
-    partners, ['teleopPollenMade', 'teleopNectarMade']
-  );
-  const flowerShare = shareOf(
-    (Number(entry.pollenFlower) || 0) + (Number(entry.nectarFlower) || 0),
-    partners, ['pollenFlower', 'nectarFlower']
-  );
+  const autoShare = shareOf(Number(entry.autoHiveMade) || 0, partners, ['autoHiveMade']);
+  const teleopShare = shareOf(Number(entry.teleopHiveMade) || 0, partners, ['teleopHiveMade']);
 
   const leavePts = entry.leave ? 3 : 0;
   const autoParkPts = entry.autoPark ? 5 : 0;
   const teleopParkPts = entry.teleopPark ? 5 : 0;
   const autoTipPts = alliance.autoTips.value * 20 * autoShare;
   const teleopTipPts = alliance.teleopTips.value * 20 * teleopShare;
-  const cellPts = alliance.cellElementsEnd.value * 2 * teleopShare; // "split like teleop tips"
 
-  let flowerPts = 0;
-  FLOWER_NAMES.forEach(name => {
-    const f = alliance.flowers[name];
-    // Ownership (top-most) and the bottom-NECTAR bonus are independent per
-    // the manual (10.5.2) — the bottom bonus is earned even if the
-    // OPPONENT owns the flower (owns = top-most of their own color).
-    if (f.owner.value === entry.alliance) flowerPts += 2 * (Number(f.count.value) || 0);
-    if (f.bottomNectar.value === entry.alliance) flowerPts += 5;
-  });
-  flowerPts *= flowerShare;
-
+  const flowerPts = (Number(entry.teleopFlowerMade) || 0) * 2; // assumes flower owned
   const ownGardenPts = (Number(entry.ownGarden) || 0) * 1;
-  const penaltyPts = -((Number(entry.minorFouls) || 0) * 5 + (Number(entry.majorFouls) || 0) * 20)
-    - (Number(entry.opponentGarden) || 0) * 1;
 
   const auto = leavePts + autoParkPts + autoTipPts;
   const teleop = teleopTipPts;
-  const endgame = teleopParkPts + cellPts + flowerPts + ownGardenPts;
-  const penalties = penaltyPts;
-  const total = auto + teleop + endgame + penalties;
+  const endgame = teleopParkPts + flowerPts + ownGardenPts;
+  const total = auto + teleop + endgame;
 
   return {
-    auto, teleop, endgame, penalties, total,
-    leavePts, autoParkPts, teleopParkPts, autoTipPts, teleopTipPts, cellPts, flowerPts, ownGardenPts, penaltyPts,
+    auto, teleop, endgame, total,
+    leavePts, autoParkPts, teleopParkPts, autoTipPts, teleopTipPts, flowerPts, ownGardenPts,
     leaveParkPts: leavePts + autoParkPts + teleopParkPts, // for SWARM RP projection
     tipPts: autoTipPts + teleopTipPts, // ÷20 = tip-count equivalent, for POLLINATOR RP projection
     disagree: alliance.disagree,
@@ -1477,8 +1499,7 @@ function estBreakdownHtml(est) {
     <span>Auto <b>${est.auto.toFixed(1)}</b></span>
     <span>Teleop <b>${est.teleop.toFixed(1)}</b></span>
     <span>Endgame <b>${est.endgame.toFixed(1)}</b></span>
-    <span>Penalties <b>${est.penalties.toFixed(1)}</b></span>
-    <span>= <b>${est.total.toFixed(1)}</b> est. pts</span>
+    <span>= <b>${est.total.toFixed(1)}</b> est. pts (assumes flower owned)</span>
   </div>`;
 }
 
@@ -1527,6 +1548,14 @@ function avgRating(entries, field) {
   if (!vals.length) return null;
   return vals.reduce((s, v) => s + v, 0) / vals.length;
 }
+function mostCommonValue(arr) {
+  if (!arr.length) return '';
+  const counts = {};
+  arr.forEach(v => { counts[v] = (counts[v] || 0) + 1; });
+  let best = arr[0], bestCount = 0;
+  arr.forEach(v => { if (counts[v] > bestCount) { best = v; bestCount = counts[v]; } });
+  return best;
+}
 
 // entriesRaw: this team's entries, ALREADY filtered for practice-exclusion
 // by the caller (teamAverages()/renderTeamDetail()) — computeEstimate still
@@ -1537,12 +1566,8 @@ function computeTeamStats(entriesRaw) {
   const estimates = entries.map(m => computeEstimate(matches, m));
   const sum = (f) => entries.reduce((a, m) => a + (Number(f(m)) || 0), 0);
 
-  const teleopMade = sum(m => (Number(m.teleopPollenMade)||0) + (Number(m.teleopNectarMade)||0));
-  const teleopMissed = sum(m => (Number(m.teleopPollenMissed)||0) + (Number(m.teleopNectarMissed)||0));
-  const teleopAcc = (teleopMade + teleopMissed) === 0 ? null : teleopMade / (teleopMade + teleopMissed) * 100;
-
-  const brokeDownWhenCounts = {};
-  entries.forEach(m => { if (m.brokeDown && m.brokeDownWhen) brokeDownWhenCounts[m.brokeDownWhen] = (brokeDownWhenCounts[m.brokeDownWhen] || 0) + 1; });
+  const cardCounts = { Yellow: 0, Red: 0 };
+  entries.forEach(m => { if (m.card === 'Yellow') cardCounts.Yellow++; else if (m.card === 'Red') cardCounts.Red++; });
 
   return {
     team: entries[0] ? entries[0].teamNumber : '',
@@ -1552,28 +1577,20 @@ function computeTeamStats(entriesRaw) {
     auto: statBlock(estimates.map(e => e.auto)),
     teleop: statBlock(estimates.map(e => e.teleop)),
     endgame: statBlock(estimates.map(e => e.endgame)),
-    penalties: statBlock(estimates.map(e => e.penalties)),
     avgTotal: n ? estimates.reduce((s, e) => s + e.total, 0) / n : 0,
     avgAuto: n ? estimates.reduce((s, e) => s + e.auto, 0) / n : 0,
     avgTeleop: n ? estimates.reduce((s, e) => s + e.teleop, 0) / n : 0,
     avgEndgame: n ? estimates.reduce((s, e) => s + e.endgame, 0) / n : 0,
-    avgPenalties: n ? estimates.reduce((s, e) => s + e.penalties, 0) / n : 0,
     avgLeaveParkPts: n ? estimates.reduce((s, e) => s + e.leaveParkPts, 0) / n : 0,
     avgTipShareCount: n ? estimates.reduce((s, e) => s + e.tipPts, 0) / n / 20 : 0,
     leavePct: n ? sum(m => m.leave ? 1 : 0) / n * 100 : 0,
     parkPct: n ? sum(m => (m.autoPark?1:0)+(m.teleopPark?1:0)) / (n*2) * 100 : 0,
-    avgFlower: n ? sum(m => (Number(m.pollenFlower)||0)+(Number(m.nectarFlower)||0)) / n : 0,
-    avgGarden: n ? sum(m => Number(m.ownGarden)||0) / n : 0,
     defensePct: n ? sum(m => m.defense ? 1 : 0) / n * 100 : 0,
     brokeDownPct: n ? sum(m => m.brokeDown ? 1 : 0) / n * 100 : 0,
-    brokeDownWhenCounts,
-    autoPollenAcc: aggAccuracy(entries, 'autoPollenMade', 'autoPollenMissed'),
-    teleopPollenAcc: aggAccuracy(entries, 'teleopPollenMade', 'teleopPollenMissed'),
-    teleopNectarAcc: aggAccuracy(entries, 'teleopNectarMade', 'teleopNectarMissed'),
-    teleopAcc,
+    cardCounts,
     avgRatingDriver: avgRating(entries, 'ratingDriver'),
     avgRatingDefense: avgRating(entries, 'ratingDefense'),
-    avgRatingHandlingDefense: avgRating(entries, 'ratingHandlingDefense'),
+    mostCommonStartTile: mostCommonValue(entries.map(m => m.startTile).filter(Boolean)),
   };
 }
 
@@ -1654,25 +1671,39 @@ document.querySelectorAll('[data-toggle]').forEach(el => {
     const key = el.dataset.toggle;
     draft[key] = !draft[key];
     el.classList.toggle('on', draft[key]);
-    if (key === 'brokeDown') {
-      document.getElementById('brokeDownWhenField').style.display = draft.brokeDown ? 'block' : 'none';
-      if (!draft.brokeDown) {
-        draft.brokeDownWhen = '';
-        document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
-      }
-    }
+    if (key === 'defense') applyDefenseQualityLock();
     saveDraftAutosave();
   });
 });
 
-document.querySelectorAll('#brokeDownWhenRow button').forEach(btn => {
+document.querySelectorAll('#cardRow button').forEach(btn => {
   btn.addEventListener('click', () => {
-    draft.brokeDownWhen = btn.dataset.val;
-    document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
+    draft.card = btn.dataset.val;
+    document.querySelectorAll('#cardRow button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     saveDraftAutosave();
   });
 });
+
+// Defense Quality can only be rated when Played Defense is on — otherwise
+// it's forced to N/A and locked so a rating from before the toggle was
+// flipped off can't linger unnoticed.
+function applyDefenseQualityLock() {
+  const row = document.querySelector('.stars-row[data-rating="ratingDefense"]');
+  if (!row) return;
+  const hint = document.getElementById('defenseQualityHint');
+  if (!draft.defense) {
+    draft.ratingDefense = '';
+    row.classList.add('na', 'locked');
+    row.querySelector('.na-btn').classList.add('active');
+    row.querySelectorAll('.stars button').forEach(b => b.classList.remove('on'));
+    if (hint) hint.textContent = '(off — turn on Played Defense to rate)';
+  } else {
+    row.classList.remove('locked');
+    if (hint) hint.textContent = '';
+  }
+}
+applyDefenseQualityLock(); // establish the initial locked state on page load (draft.defense starts false)
 
 document.querySelectorAll('[data-stepper]').forEach(el => {
   const key = el.dataset.stepper;
@@ -1711,88 +1742,6 @@ document.querySelectorAll('.stars-row').forEach(row => {
 
 document.getElementById('f-notes').addEventListener('input', e => { draft.notes = e.target.value; saveDraftAutosave(); });
 
-/* ── FLOWER GRID (dynamically built; each flower gets its own Owner /
-   Bottom-Nectar segmented control and an element-count stepper) ── */
-function renderFlowerGridForm() {
-  const el = document.getElementById('flowerGrid');
-  el.innerHTML = FLOWER_NAMES.map(name => `
-    <div class="flower-card" data-flower="${name}">
-      <div class="fc-title">${name} Flower</div>
-      <div class="fc-field">
-        <div class="fc-label">Owner</div>
-        <div class="seg-row sm" data-fseg="owner">
-          <button data-val="red" class="red">Red</button>
-          <button data-val="blue" class="blue">Blue</button>
-          <button data-val="">None</button>
-        </div>
-      </div>
-      <div class="fc-field">
-        <div class="fc-label">Bottom Nectar</div>
-        <div class="seg-row sm" data-fseg="bottomNectar">
-          <button data-val="red" class="red">Red</button>
-          <button data-val="blue" class="blue">Blue</button>
-          <button data-val="">None</button>
-        </div>
-      </div>
-      <div class="fc-field">
-        <div class="fc-label"># Elements Scoring</div>
-        <div class="stepper-row">
-          <div></div>
-          <div class="stepper" data-stepper="flower${name}_count"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
-      </div>
-    </div>
-  `).join('');
-
-  el.querySelectorAll('.flower-card').forEach(card => {
-    const name = card.dataset.flower;
-    card.querySelectorAll('[data-fseg]').forEach(segRow => {
-      const field = segRow.dataset.fseg;
-      const draftKey = `flower${name}_${field}`;
-      segRow.querySelectorAll('button').forEach(btn => {
-        btn.addEventListener('click', () => {
-          draft[draftKey] = btn.dataset.val;
-          segRow.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          saveDraftAutosave();
-        });
-      });
-    });
-    // Count stepper is wired directly here (not via the generic top-level
-    // [data-stepper] pass, which already ran before this element existed).
-    const stepperEl = card.querySelector(`[data-stepper="flower${name}_count"]`);
-    const key = stepperEl.dataset.stepper;
-    stepperEl.querySelectorAll('button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const d = Number(btn.dataset.d);
-        draft[key] = Math.max(0, (Number(draft[key])||0) + d);
-        stepperEl.querySelector('.val').textContent = draft[key];
-        saveDraftAutosave();
-      });
-    });
-  });
-}
-renderFlowerGridForm();
-
-function resetFlowerGridUI() {
-  document.querySelectorAll('#flowerGrid .flower-card').forEach(card => {
-    card.querySelectorAll('.seg-row button').forEach(b => b.classList.remove('active'));
-    card.querySelectorAll('.stepper .val').forEach(v => v.textContent = '0');
-  });
-}
-function restoreFlowerGridUI() {
-  FLOWER_NAMES.forEach(name => {
-    const card = document.querySelector(`#flowerGrid .flower-card[data-flower="${name}"]`);
-    if (!card) return;
-    const ownerVal = draft[`flower${name}_owner`] || '';
-    const bnVal = draft[`flower${name}_bottomNectar`] || '';
-    card.querySelectorAll('[data-fseg="owner"] button').forEach(b => b.classList.toggle('active', b.dataset.val === ownerVal));
-    card.querySelectorAll('[data-fseg="bottomNectar"] button').forEach(b => b.classList.toggle('active', b.dataset.val === bnVal));
-    const countEl = card.querySelector(`[data-stepper="flower${name}_count"] .val`);
-    if (countEl) countEl.textContent = draft[`flower${name}_count`] || 0;
-  });
-}
-
 function resetScoutForm() {
   document.getElementById('postSaveQrBanner').style.display = 'none';
   draft = blankDraft();
@@ -1804,15 +1753,15 @@ function resetScoutForm() {
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('[data-toggle]').forEach(el => el.classList.remove('on'));
   document.querySelectorAll('[data-stepper]').forEach(el => el.querySelector('.val').textContent = '0');
-  document.getElementById('brokeDownWhenField').style.display = 'none';
-  document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('#cardRow button').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.stars-row').forEach(row => {
     row.classList.remove('na');
     row.querySelector('.na-btn').classList.remove('active');
     row.querySelectorAll('.stars button').forEach(b => b.classList.remove('on'));
   });
+  applyDefenseQualityLock();
   document.getElementById('f-notes').value = '';
-  resetFlowerGridUI();
+  renderAllianceTipsVisibility();
   clearStartPosition();
   _settingStart = false;
   const setStartBtn = document.getElementById('set-start-btn');
@@ -1860,14 +1809,8 @@ function renderReviewScreen() {
   const est = computeEstimate(poolMatches, tempEntry);
   const ratingsText = [
     (draft.ratingDriver !== '' && draft.ratingDriver != null) ? `Driver ${draft.ratingDriver}★` : null,
-    (draft.ratingDefense !== '' && draft.ratingDefense != null) ? `Defense Played ${draft.ratingDefense}★` : null,
-    (draft.ratingHandlingDefense !== '' && draft.ratingHandlingDefense != null) ? `Handling Defense ${draft.ratingHandlingDefense}★` : null,
+    (draft.ratingDefense !== '' && draft.ratingDefense != null) ? `Defense Quality ${draft.ratingDefense}★` : null,
   ].filter(Boolean).join(' · ') || 'None set';
-  const flowerLines = FLOWER_NAMES.map(name => {
-    const owner = draft[`flower${name}_owner`], bn = draft[`flower${name}_bottomNectar`], cnt = draft[`flower${name}_count`];
-    if (!owner && !bn && !Number(cnt)) return '';
-    return `<div class="review-row"><span class="k">${esc(name)} Flower</span><span>owner ${esc(owner || '—')} · bottom ${esc(bn || '—')} · ${Number(cnt) || 0} elements</span></div>`;
-  }).join('');
   const warningsHtml = document.getElementById('setupWarnings').innerHTML;
   document.getElementById('reviewContent').innerHTML = `
     <div class="card">
@@ -1879,21 +1822,17 @@ function renderReviewScreen() {
     </div>
     <div class="card">
       <div class="card-title">Key Counts</div>
-      <div class="review-row"><span class="k">Auto Pollen</span><span>${Number(draft.autoPollenMade)||0} made / ${Number(draft.autoPollenMissed)||0} missed</span></div>
-      <div class="review-row"><span class="k">Teleop Pollen</span><span>${Number(draft.teleopPollenMade)||0} made / ${Number(draft.teleopPollenMissed)||0} missed</span></div>
-      <div class="review-row"><span class="k">Teleop Nectar</span><span>${Number(draft.teleopNectarMade)||0} made / ${Number(draft.teleopNectarMissed)||0} missed</span></div>
-      <div class="review-row"><span class="k">Alliance Tips (auto/teleop)</span><span>${Number(draft.autoTips)||0} / ${Number(draft.teleopTips)||0}</span></div>
-      <div class="review-row"><span class="k">Cell Elements (end)</span><span>${Number(draft.cellElementsEnd)||0}</span></div>
+      <div class="review-row"><span class="k">Auto Hive</span><span>${Number(draft.autoHiveMade)||0} launched</span></div>
+      <div class="review-row"><span class="k">Teleop Hive</span><span>${Number(draft.teleopHiveMade)||0} launched</span></div>
+      <div class="review-row"><span class="k">Flower</span><span>${Number(draft.teleopFlowerMade)||0} placed</span></div>
+      <div class="review-row"><span class="k">Own Garden</span><span>${Number(draft.ownGarden)||0} placed</span></div>
+      ${(station === 'Red 1' || station === 'Blue 1') ? `<div class="review-row"><span class="k">Alliance Tips (auto/teleop)</span><span>${Number(draft.autoTips)||0} / ${Number(draft.teleopTips)||0}</span></div>` : ''}
     </div>
     <div class="card">
-      <div class="card-title">Flower Grid</div>
-      ${flowerLines || '<div class="hint">Nothing placed.</div>'}
-    </div>
-    <div class="card">
-      <div class="card-title">Fouls, Defense &amp; Breakdown</div>
-      <div class="review-row"><span class="k">Minor / Major Fouls</span><span>${Number(draft.minorFouls)||0} / ${Number(draft.majorFouls)||0}</span></div>
+      <div class="card-title">Card, Defense &amp; Breakdown</div>
+      <div class="review-row"><span class="k">Card</span><span>${draft.card ? esc(draft.card) : 'None'}</span></div>
+      <div class="review-row"><span class="k">Broke Down</span><span>${draft.brokeDown ? 'Y' : 'N'}</span></div>
       <div class="review-row"><span class="k">Played Defense</span><span>${draft.defense ? 'Y' : 'N'}</span></div>
-      <div class="review-row"><span class="k">Broke Down</span><span>${draft.brokeDown ? ('Y — ' + esc(draft.brokeDownWhen || '?')) : 'N'}</span></div>
       <div class="review-row"><span class="k">Ratings</span><span>${ratingsText}</span></div>
     </div>
     <div class="card">
@@ -1967,10 +1906,10 @@ async function performActualSave() {
     const now = new Date().toISOString();
     let savedEntry, next;
     if (editingId) {
-      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 5, id: editingId, ts: oldEntry ? oldEntry.ts : now, updatedAt: now, sent: false };
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: editingId, ts: oldEntry ? oldEntry.ts : now, updatedAt: now, sent: false };
       next = matches.map(m => String(m.id) === String(editingId) ? savedEntry : m);
     } else {
-      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 5, id: newEntryId(), ts: now, updatedAt: now, sent: false };
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: newEntryId(), ts: now, updatedAt: now, sent: false };
       next = [...matches, savedEntry];
     }
     const ok = save(LS_MATCHES, next);
@@ -2062,9 +2001,7 @@ function restoreDraftFieldsUI() {
     const k = el.dataset.stepper;
     el.querySelector('.val').textContent = draft[k] || 0;
   });
-  restoreFlowerGridUI();
-  document.getElementById('brokeDownWhenField').style.display = draft.brokeDown ? 'block' : 'none';
-  document.querySelectorAll('#brokeDownWhenRow button').forEach(b => b.classList.toggle('active', b.dataset.val === draft.brokeDownWhen));
+  document.querySelectorAll('#cardRow button').forEach(b => b.classList.toggle('active', b.dataset.val === (draft.card || '')));
   document.querySelectorAll('.stars-row').forEach(row => {
     const key = row.dataset.rating;
     const val = draft[key];
@@ -2073,7 +2010,9 @@ function restoreDraftFieldsUI() {
     row.querySelector('.na-btn').classList.toggle('active', isNa);
     row.querySelectorAll('.stars button').forEach(b => b.classList.toggle('on', !isNa && Number(b.dataset.star) <= Number(val)));
   });
+  applyDefenseQualityLock();
   document.getElementById('f-notes').value = draft.notes || '';
+  renderAllianceTipsVisibility();
   restoreStartPositionUI();
 }
 
@@ -2104,10 +2043,13 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 /* ══════════ PIT FORM WIRING ══════════ */
-document.getElementById('p-teamNumber').addEventListener('input', e => { pitDraft.teamNumber = e.target.value; savePitDraftAutosave(); });
+document.getElementById('p-teamNumber').addEventListener('input', e => {
+  pitDraft.teamNumber = e.target.value;
+  savePitDraftAutosave();
+  checkPitDuplicate();
+});
 document.getElementById('p-teamName').addEventListener('input', e => { pitDraft.teamName = e.target.value; savePitDraftAutosave(); });
 document.getElementById('p-drivetrain').addEventListener('change', e => { pitDraft.drivetrain = e.target.value; savePitDraftAutosave(); });
-document.getElementById('p-lang').addEventListener('change', e => { pitDraft.lang = e.target.value; savePitDraftAutosave(); });
 document.getElementById('p-notes').addEventListener('input', e => { pitDraft.notes = e.target.value; savePitDraftAutosave(); });
 
 document.querySelectorAll('[data-ptoggle]').forEach(el => {
@@ -2118,6 +2060,178 @@ document.querySelectorAll('[data-ptoggle]').forEach(el => {
     el.classList.toggle('on', pitDraft[key]);
     savePitDraftAutosave();
   });
+});
+
+// Intake is a multi-select (any number of chips can be active at once),
+// unlike every other seg-row in the app which is single-select.
+document.querySelectorAll('#intakeRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const val = btn.dataset.val;
+    const idx = pitDraft.intake.indexOf(val);
+    if (idx === -1) { pitDraft.intake.push(val); btn.classList.add('active'); }
+    else { pitDraft.intake.splice(idx, 1); btn.classList.remove('active'); }
+    savePitDraftAutosave();
+  });
+});
+document.querySelectorAll('#preferredSideRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    pitDraft.preferredSide = btn.dataset.val;
+    document.querySelectorAll('#preferredSideRow button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    savePitDraftAutosave();
+  });
+});
+document.querySelectorAll('#driverPracticeRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    pitDraft.driverPractice = btn.dataset.val;
+    document.querySelectorAll('#driverPracticeRow button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    savePitDraftAutosave();
+  });
+});
+
+// "Already pit-scouted by <name>" (task 7, Phase 5) — a non-blocking
+// heads-up when the typed team # already has at least one pit entry on
+// this device, so a scout doesn't accidentally start a near-duplicate from
+// scratch instead of editing or deliberately adding a second pass.
+function checkPitDuplicate() {
+  const banner = document.getElementById('pitDupWarning');
+  if (editingPitId || !pitDraft.teamNumber) { banner.style.display = 'none'; return; }
+  const norm = normTeam(pitDraft.teamNumber);
+  const existing = pits.filter(p => normTeam(p.teamNumber) === norm).sort((a,b) => (Date.parse(b.updatedAt||b.ts)||0) - (Date.parse(a.updatedAt||a.ts)||0))[0];
+  if (!existing) { banner.style.display = 'none'; return; }
+  document.getElementById('pitDupWarningLabel').textContent = `Already pit-scouted by ${existing.scouter || 'someone'} — Edit existing or add another?`;
+  banner.style.display = 'flex';
+  banner.dataset.existingId = existing.id;
+}
+document.getElementById('pitDupEditBtn').addEventListener('click', () => {
+  const id = document.getElementById('pitDupWarning').dataset.existingId;
+  if (id) startEditPit(id);
+});
+document.getElementById('pitDupAddBtn').addEventListener('click', () => {
+  document.getElementById('pitDupWarning').style.display = 'none';
+});
+
+/* ── AUTO ROUTINES (up to 4; each gets its own mini field-map for a tap-to-
+   place start position, same snapping + legality logic as match scouting's
+   Set Start — the alliance half is inferred from which side of the field
+   was tapped, since a pit-claimed routine isn't tied to one match). ── */
+function inferAllianceFromX(x) { return x < FIELD_CONFIG.center ? 'red' : 'blue'; }
+function blankRoutine() { return { name: '', startX: null, startY: null, startTile: '', description: '', claimedPoints: 0, reliability: '' }; }
+
+function drawRoutineCanvas(i) {
+  const cv = document.querySelector(`canvas.routine-start-canvas[data-idx="${i}"]`);
+  if (!cv) return;
+  const ctx = hidpi(cv);
+  drawFieldArt(ctx, cv);
+  const r = pitDraft.routines[i];
+  if (r && r.startX !== null && r.startX !== undefined) {
+    drawStartSquare(ctx, r.startX, r.startY, inferAllianceFromX(r.startX));
+  }
+}
+function renderRoutineWarning(i) {
+  const warnEl = document.querySelector(`[data-routinewarning="${i}"]`);
+  if (!warnEl) return;
+  const r = pitDraft.routines[i];
+  if (!r || r.startX === null || r.startX === undefined) { warnEl.textContent = ''; return; }
+  const warnings = checkStartLegality(r.startX, r.startY, inferAllianceFromX(r.startX));
+  warnEl.textContent = warnings.length ? ('⚠ ' + warnings.join('; ')) : ('Start: ' + r.startTile + ' ✓');
+  warnEl.style.color = warnings.length ? 'var(--yellow)' : 'var(--text-dim)';
+}
+function renderPitRoutines() {
+  const el = document.getElementById('pitRoutinesContainer');
+  el.innerHTML = pitDraft.routines.map((r, i) => `
+    <div class="flower-card">
+      <div class="fc-title">Routine ${i + 1} <button class="btn btn-danger btn-sm" data-removeroutine="${i}" style="float:right;">Remove</button></div>
+      <div class="fc-field">
+        <div class="fc-label">Name</div>
+        <input type="text" data-routinefield="name" data-idx="${i}" value="${esc(r.name)}" placeholder="e.g. Left 3-cycle" />
+      </div>
+      <div class="fc-field">
+        <div class="fc-label">Start Position (tap field)</div>
+        <div class="path-canvas-wrap" style="max-width:160px;">
+          <canvas class="routine-start-canvas" data-idx="${i}" width="722" height="722"></canvas>
+        </div>
+        <div class="hint" data-routinewarning="${i}" style="margin-top:4px;"></div>
+      </div>
+      <div class="fc-field">
+        <div class="fc-label">What It Does</div>
+        <textarea data-routinefield="description" data-idx="${i}" placeholder="Short description" style="min-height:40px;">${esc(r.description)}</textarea>
+      </div>
+      <div class="fc-field">
+        <div class="fc-label">Claimed Auto Points</div>
+        <div class="stepper" data-routinestepper="${i}"><button data-d="-1">−</button><span class="val">${Number(r.claimedPoints) || 0}</span><button data-d="1">+</button></div>
+      </div>
+      <div class="fc-field">
+        <div class="fc-label">Reliability</div>
+        <div class="seg-row sm" data-routinereliability="${i}">
+          <button data-val="Always" class="${r.reliability==='Always'?'active':''}">Always</button>
+          <button data-val="Usually" class="${r.reliability==='Usually'?'active':''}">Usually</button>
+          <button data-val="Rarely" class="${r.reliability==='Rarely'?'active':''}">Rarely</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+  document.getElementById('addRoutineBtn').style.display = pitDraft.routines.length >= 4 ? 'none' : 'block';
+
+  el.querySelectorAll('[data-removeroutine]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pitDraft.routines.splice(Number(btn.dataset.removeroutine), 1);
+      savePitDraftAutosave();
+      renderPitRoutines();
+    });
+  });
+  el.querySelectorAll('[data-routinefield]').forEach(input => {
+    input.addEventListener('input', () => {
+      pitDraft.routines[Number(input.dataset.idx)][input.dataset.routinefield] = input.value;
+      savePitDraftAutosave();
+    });
+  });
+  el.querySelectorAll('[data-routinestepper]').forEach(stepperEl => {
+    const i = Number(stepperEl.dataset.routinestepper);
+    stepperEl.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = Number(btn.dataset.d);
+        pitDraft.routines[i].claimedPoints = Math.max(0, (Number(pitDraft.routines[i].claimedPoints) || 0) + d);
+        stepperEl.querySelector('.val').textContent = pitDraft.routines[i].claimedPoints;
+        savePitDraftAutosave();
+      });
+    });
+  });
+  el.querySelectorAll('[data-routinereliability]').forEach(row => {
+    const i = Number(row.dataset.routinereliability);
+    row.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pitDraft.routines[i].reliability = btn.dataset.val;
+        row.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        savePitDraftAutosave();
+      });
+    });
+  });
+  el.querySelectorAll('canvas.routine-start-canvas').forEach(cv => {
+    const i = Number(cv.dataset.idx);
+    drawRoutineCanvas(i);
+    renderRoutineWarning(i);
+    cv.addEventListener('click', (e) => {
+      const rect = cv.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * PATH_W / rect.width;
+      const y = (e.clientY - rect.top) * PATH_H / rect.height;
+      const [sx, sy] = snapStartPosition(pxToFieldX(x), pxToFieldY(y));
+      pitDraft.routines[i].startX = sx;
+      pitDraft.routines[i].startY = sy;
+      pitDraft.routines[i].startTile = tileOf(sx, sy);
+      savePitDraftAutosave();
+      drawRoutineCanvas(i);
+      renderRoutineWarning(i);
+    });
+  });
+}
+document.getElementById('addRoutineBtn').addEventListener('click', () => {
+  if (pitDraft.routines.length >= 4) return;
+  pitDraft.routines.push(blankRoutine());
+  savePitDraftAutosave();
+  renderPitRoutines();
 });
 
 function renderPitPhotoGrid() {
@@ -2188,15 +2302,25 @@ document.getElementById('pitPhotoInput').addEventListener('change', async (e) =>
   }
 });
 
-function resetPitForm() {
-  pitDraft = blankPit();
-  document.getElementById('p-teamNumber').value = '';
-  document.getElementById('p-teamName').value = '';
-  document.getElementById('p-drivetrain').value = '';
-  document.getElementById('p-lang').value = '';
-  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.remove('on'));
-  document.getElementById('p-notes').value = '';
+// Shared by reset, draft-restore, and Edit — syncs every pit form control
+// to the current `pitDraft` object.
+function restorePitFieldsUI() {
+  document.getElementById('p-teamNumber').value = pitDraft.teamNumber || '';
+  document.getElementById('p-teamName').value = pitDraft.teamName || '';
+  document.getElementById('p-drivetrain').value = pitDraft.drivetrain || '';
+  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.toggle('on', !!pitDraft[el.dataset.ptoggle]));
+  document.querySelectorAll('#intakeRow button').forEach(b => b.classList.toggle('active', pitDraft.intake.includes(b.dataset.val)));
+  document.querySelectorAll('#preferredSideRow button').forEach(b => b.classList.toggle('active', b.dataset.val === pitDraft.preferredSide));
+  document.querySelectorAll('#driverPracticeRow button').forEach(b => b.classList.toggle('active', b.dataset.val === pitDraft.driverPractice));
+  document.getElementById('p-notes').value = pitDraft.notes || '';
   renderPitPhotoGrid();
+  renderPitRoutines();
+}
+
+function resetPitForm() {
+  document.getElementById('pitDupWarning').style.display = 'none';
+  pitDraft = blankPit();
+  restorePitFieldsUI();
 }
 
 function savePitDraftAutosave() {
@@ -2221,13 +2345,7 @@ function restorePitDraftIfAny() {
   // the data from being silently lost if the tab closes.
   pitDraft = { ...blankPit(), ...snap };
   delete pitDraft._savedAt;
-  document.getElementById('p-teamNumber').value = pitDraft.teamNumber || '';
-  document.getElementById('p-teamName').value = pitDraft.teamName || '';
-  document.getElementById('p-drivetrain').value = pitDraft.drivetrain || '';
-  document.getElementById('p-lang').value = pitDraft.lang || '';
-  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.toggle('on', !!pitDraft[el.dataset.ptoggle]));
-  document.getElementById('p-notes').value = pitDraft.notes || '';
-  renderPitPhotoGrid();
+  restorePitFieldsUI();
 }
 
 let editingPitId = null;
@@ -2241,10 +2359,10 @@ document.getElementById('savePitBtn').addEventListener('click', async () => {
     let entry, next;
     if (editingPitId) {
       const old = pits.find(p => String(p.id) === String(editingPitId));
-      entry = { ...pitDraft, schemaVersion: 2, id: editingPitId, ts: old ? old.ts : now, updatedAt: now };
+      entry = { ...pitDraft, schemaVersion: 3, id: editingPitId, ts: old ? old.ts : now, updatedAt: now, scouter: persistedScouter, sent: false };
       next = pits.map(p => String(p.id) === String(editingPitId) ? entry : p);
     } else {
-      entry = { ...pitDraft, schemaVersion: 2, id: newEntryId(), ts: now, updatedAt: now };
+      entry = { ...pitDraft, schemaVersion: 3, id: newEntryId(), ts: now, updatedAt: now, scouter: persistedScouter, sent: false };
       next = [...pits, entry];
     }
     const ok = save(LS_PIT, next);
@@ -2268,13 +2386,8 @@ function startEditPit(id) {
   if (!entry) return;
   editingPitId = id;
   pitDraft = { ...blankPit(), ...JSON.parse(JSON.stringify(entry)) };
-  document.getElementById('p-teamNumber').value = pitDraft.teamNumber || '';
-  document.getElementById('p-teamName').value = pitDraft.teamName || '';
-  document.getElementById('p-drivetrain').value = pitDraft.drivetrain || '';
-  document.getElementById('p-lang').value = pitDraft.lang || '';
-  document.querySelectorAll('[data-ptoggle]').forEach(el => el.classList.toggle('on', !!pitDraft[el.dataset.ptoggle]));
-  document.getElementById('p-notes').value = pitDraft.notes || '';
-  renderPitPhotoGrid();
+  document.getElementById('pitDupWarning').style.display = 'none';
+  restorePitFieldsUI();
   document.getElementById('pitEditingBarLabel').textContent = `Editing Pit #${pitDraft.teamNumber}`;
   document.getElementById('pitEditingBar').style.display = 'flex';
   document.querySelector('nav button[data-page="pit"]').click();
@@ -2296,6 +2409,7 @@ function renderData() {
   renderTeamSelect();
   renderPitList();
   renderAllianceMatchSelect();
+  renderCompatTeamSelect();
   renderPicker();
   updateUnsentCount();
 }
@@ -2341,7 +2455,7 @@ function deletePit(id) {
 function duplicateKeySet() {
   const counts = {};
   matches.forEach(m => {
-    const k = matchKeyOf(m) + '|' + m.teamNumber;
+    const k = matchKeyOf(m) + '|' + normTeam(m.teamNumber);
     counts[k] = (counts[k] || 0) + 1;
   });
   return new Set(Object.keys(counts).filter(k => counts[k] > 1));
@@ -2353,7 +2467,7 @@ function renderMatchList() {
   const dupKeys = duplicateKeySet();
   const sorted = [...matches].sort((a,b) => Number(b.matchNumber) - Number(a.matchNumber));
   el.innerHTML = sorted.map(m => {
-    const isDup = dupKeys.has(matchKeyOf(m) + '|' + m.teamNumber);
+    const isDup = dupKeys.has(matchKeyOf(m) + '|' + normTeam(m.teamNumber));
     const est = computeEstimate(matches, m);
     return `
     <div class="entry">
@@ -2366,8 +2480,8 @@ function renderMatchList() {
         <span>Leave: <b>${m.leave ? 'Y':'N'}</b></span>
         <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
         <span>Start: <b>${esc(m.startTile || '—')}</b></span>
-        <span>Auto Acc: <b>${fmtAcc(accuracyPct(m.autoPollenMade, m.autoPollenMissed))}</b></span>
-        ${m.brokeDown ? `<span>Broke Down: <b>${esc(m.brokeDownWhen || '?')}</b></span>` : ''}
+        ${m.card ? `<span>Card: <b>${esc(m.card)}</b></span>` : ''}
+        ${m.brokeDown ? `<span>Broke Down: <b>Y</b></span>` : ''}
       </div>
       ${estBreakdownHtml(est)}
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
@@ -2393,7 +2507,10 @@ function renderMatchList() {
 function teamAverages() {
   const pool = rankableMatches();
   const byTeam = {};
-  pool.forEach(m => { (byTeam[m.teamNumber] = byTeam[m.teamNumber] || []).push(m); });
+  pool.forEach(m => {
+    const key = normTeam(m.teamNumber);
+    (byTeam[key] = byTeam[key] || []).push(m);
+  });
   return Object.values(byTeam).map(entries => computeTeamStats(entries));
 }
 
@@ -2404,14 +2521,14 @@ const AVG_COLUMNS = [
   { key: 'avgAuto',           label: 'Auto',      fmt: r => r.avgAuto.toFixed(1) },
   { key: 'avgTeleop',         label: 'Teleop',    fmt: r => r.avgTeleop.toFixed(1) },
   { key: 'avgEndgame',        label: 'Endgame',   fmt: r => r.avgEndgame.toFixed(1) },
-  { key: 'totalStd',          label: 'Std Dev',   fmt: r => r.total.std.toFixed(1), val: r => r.total.std },
   { key: 'totalLast3',        label: 'Last-3',    fmt: r => r.total.last3.toFixed(1), val: r => r.total.last3 },
-  { key: 'teleopAcc',         label: 'Tel.Acc%',  fmt: r => fmtAcc(r.teleopAcc), val: r => r.teleopAcc === null ? -1 : r.teleopAcc },
-  { key: 'avgTipShareCount',  label: 'Tip Share', fmt: r => r.avgTipShareCount.toFixed(1) },
+  { key: 'totalStd',          label: 'Std Dev',   fmt: r => r.total.std.toFixed(1), val: r => r.total.std },
   { key: 'leavePct',          label: 'Leave%',    fmt: r => r.leavePct.toFixed(0) + '%' },
   { key: 'parkPct',           label: 'Park%',     fmt: r => r.parkPct.toFixed(0) + '%' },
-  { key: 'brokeDownPct',      label: 'Broke%',    fmt: r => r.brokeDownPct.toFixed(0) + '%' },
   { key: 'avgRatingDriver',   label: 'Driver',    fmt: r => r.avgRatingDriver === null ? '—' : r.avgRatingDriver.toFixed(1), val: r => r.avgRatingDriver === null ? -1 : r.avgRatingDriver },
+  { key: 'avgRatingDefense',  label: 'Defense',   fmt: r => r.avgRatingDefense === null ? '—' : r.avgRatingDefense.toFixed(1), val: r => r.avgRatingDefense === null ? -1 : r.avgRatingDefense },
+  { key: 'brokeDownPct',      label: 'Broke%',    fmt: r => r.brokeDownPct.toFixed(0) + '%' },
+  { key: 'cards',             label: 'Cards',     fmt: r => `${r.cardCounts.Yellow}/${r.cardCounts.Red}`, val: r => r.cardCounts.Yellow + r.cardCounts.Red },
 ];
 let avgSortKey = 'avgTotal', avgSortDir = -1;
 
@@ -2435,12 +2552,18 @@ function renderAverages() {
   });
 }
 
+// Teams are grouped by normTeam() (task 7) — "04321" and "4321" are one
+// team. The dropdown shows whichever raw spelling was typed most recently.
 function renderTeamSelect() {
   const sel = document.getElementById('teamSelect');
-  const teams = [...new Set(matches.map(m => m.teamNumber))].sort((a,b) => Number(a)-Number(b));
+  const byNorm = new Map();
+  matches.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(m => {
+    byNorm.set(normTeam(m.teamNumber), m.teamNumber);
+  });
+  const teams = [...byNorm.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
   const current = sel.value;
-  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(t => `<option value="${esc(t)}">#${esc(t)}</option>`).join('');
-  if (teams.includes(current)) sel.value = current;
+  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(([norm, raw]) => `<option value="${esc(norm)}">#${esc(raw)}</option>`).join('');
+  if (teams.some(([norm]) => norm === current)) sel.value = current;
   sel.onchange = renderTeamDetail;
   renderTeamDetail();
 }
@@ -2448,24 +2571,82 @@ function renderTeamSelect() {
 let teamOverlayFilter = 'All';   // 'All' | 'Qualification' | 'Playoff'
 let teamOverlayIsolated = null;  // matchKeyOf() string to isolate, or null = show all
 
+// Combines every pit entry for a normalized team into one view (task 7,
+// Phase 5). Entries are folded oldest-to-newest: for yes/no fields the
+// newest entry always wins (false is a real answer, not "empty"); for text
+// fields the newest NON-EMPTY value wins (so a blank later edit doesn't
+// erase real data); intake/routines take the newest non-empty list.
+// Notes are never merged away — every entry's note is kept, tagged with
+// its scouter + date. Photos are the union of every entry's photoIds.
+function mergePitEntriesForTeam(normTeamId) {
+  const entries = pits.filter(p => normTeam(p.teamNumber) === normTeamId)
+    .slice()
+    .sort((a, b) => (Date.parse(a.updatedAt || a.ts) || 0) - (Date.parse(b.updatedAt || b.ts) || 0));
+  if (!entries.length) return null;
+  const merged = { ...blankPit() };
+  const scalarFields = ['teamNumber', 'teamName', 'drivetrain', 'canHive', 'canFlower', 'canGarden', 'canParkLZ', 'preferredSide', 'driverPractice'];
+  entries.forEach(p => {
+    scalarFields.forEach(f => {
+      const v = p[f];
+      if (typeof merged[f] === 'boolean') { merged[f] = !!v; return; }
+      if (v !== '' && v !== null && v !== undefined) merged[f] = v;
+    });
+    if (Array.isArray(p.intake) && p.intake.length) merged.intake = p.intake;
+    if (Array.isArray(p.routines) && p.routines.length) merged.routines = p.routines;
+  });
+  merged.notesList = entries.filter(p => p.notes).map(p => ({ notes: p.notes, scouter: p.scouter || '', date: p.ts || p.updatedAt || '' }));
+  merged.photoIds = [...new Set(entries.flatMap(p => p.photoIds || []))];
+  merged.entryCount = entries.length;
+  merged.entries = entries;
+  return merged;
+}
+function pitInfoCardHtml(merged) {
+  if (!merged) return '';
+  const intakeText = (merged.intake && merged.intake.length) ? merged.intake.join(', ') : '—';
+  const routinesHtml = (merged.routines && merged.routines.length)
+    ? merged.routines.map((r, i) => `<div class="review-row"><span class="k">${esc(r.name || 'Routine ' + (i + 1))}</span><span>${esc(r.startTile || '—')} · ${Number(r.claimedPoints) || 0} pts · ${esc(r.reliability || '—')}</span></div>`).join('')
+    : '<div class="hint">No auto routines logged.</div>';
+  const notesHtml = (merged.notesList && merged.notesList.length)
+    ? merged.notesList.map(n => `<div class="entry-meta" style="margin-top:4px;">"${esc(n.notes)}" <span style="color:var(--text-dim)">— ${esc(n.scouter || 'unknown')}, ${n.date ? esc(new Date(n.date).toLocaleDateString()) : ''}</span></div>`).join('')
+    : '';
+  return `
+    <div class="card">
+      <div class="card-title">Pit Info${merged.entryCount > 1 ? ` (merged from ${merged.entryCount} entries)` : ''}</div>
+      <div class="entry-meta">${esc(merged.teamName || '')}</div>
+      <div class="entry-stats" style="font-size:13px;">
+        <span>Drivetrain: <b>${esc(merged.drivetrain || '—')}</b></span>
+        <span>Hive: <b>${merged.canHive ? 'Y' : 'N'}</b></span>
+        <span>Flower: <b>${merged.canFlower ? 'Y' : 'N'}</b></span>
+        <span>Garden: <b>${merged.canGarden ? 'Y' : 'N'}</b></span>
+        <span>Park LZ: <b>${merged.canParkLZ ? 'Y' : 'N'}</b></span>
+      </div>
+      <div class="entry-stats" style="font-size:13px;margin-top:6px;">
+        <span>Intake: <b>${esc(intakeText)}</b></span>
+        <span>Preferred Side: <b>${esc(merged.preferredSide || '—')}</b></span>
+        <span>Driver Practice: <b>${esc(merged.driverPractice || '—')}</b></span>
+      </div>
+      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Auto Routines</h2>
+      ${routinesHtml}
+      ${notesHtml}
+      ${(merged.photoIds||[]).length ? `<div class="photo-grid">${merged.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
+    </div>`;
+}
+
 function renderTeamDetail() {
   const sel = document.getElementById('teamSelect');
   const team = sel.value;
   const el = document.getElementById('teamDetail');
   if (!team) { el.innerHTML = ''; return; }
-  const allEntries = matches.filter(m => m.teamNumber === team);
-  const stats = computeTeamStats(rankableMatches().filter(m => m.teamNumber === team));
-  const pitEntry = pits.filter(p => p.teamNumber === team).slice(-1)[0];
-  const breakdownWhenHtml = Object.keys(stats.brokeDownWhenCounts).length
-    ? Object.entries(stats.brokeDownWhenCounts).map(([k,v]) => `${esc(k)}: ${v}`).join(', ')
-    : '—';
+  const allEntries = matches.filter(m => normTeam(m.teamNumber) === team);
+  const stats = computeTeamStats(rankableMatches().filter(m => normTeam(m.teamNumber) === team));
+  const mergedPit = mergePitEntriesForTeam(team);
   // Task 9, Phase 4: a real grid instead of flex-wrap spans — on a narrow
   // phone the old layout wrapped mid-row ("last-3" landing under "Total"
   // with no label of its own). A table never wraps a cell mid-row.
   const pointStatsTable = `
     <table class="stats-grid">
       <tr><th></th><th class="num">Avg</th><th class="num">Min</th><th class="num">Max</th><th class="num">Std</th><th class="num">Last-3</th></tr>
-      ${['total','auto','teleop','endgame','penalties'].map(key => `
+      ${['total','auto','teleop','endgame'].map(key => `
         <tr>
           <td class="stat-label">${key.charAt(0).toUpperCase() + key.slice(1)}</td>
           <td class="num">${stats[key].avg.toFixed(1)}</td>
@@ -2483,40 +2664,20 @@ function renderTeamDetail() {
         <span>Matches: <b>${stats.matches}</b></span>
         <span>Leave: <b>${stats.leavePct.toFixed(0)}%</b></span>
         <span>Park: <b>${stats.parkPct.toFixed(0)}%</b></span>
-        <span>Avg Flower: <b>${stats.avgFlower.toFixed(1)}</b></span>
-        <span>Avg Own Garden: <b>${stats.avgGarden.toFixed(1)}</b></span>
+        <span>Most Common Start: <b>${esc(stats.mostCommonStartTile || '—')}</b></span>
         <span>Defense Played: <b>${stats.defensePct.toFixed(0)}%</b></span>
-        <span>Broke Down: <b>${stats.brokeDownPct.toFixed(0)}%</b> (${breakdownWhenHtml})</span>
-      </div>
-      <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Accuracy</h2>
-      <div class="entry-stats" style="font-size:13px;">
-        <span>Auto Pollen: <b>${fmtAcc(stats.autoPollenAcc)}</b></span>
-        <span>Teleop Pollen: <b>${fmtAcc(stats.teleopPollenAcc)}</b></span>
-        <span>Teleop Nectar: <b>${fmtAcc(stats.teleopNectarAcc)}</b></span>
+        <span>Broke Down: <b>${stats.brokeDownPct.toFixed(0)}%</b></span>
+        <span>Cards: <b>${stats.cardCounts.Yellow}Y / ${stats.cardCounts.Red}R</b></span>
       </div>
       <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Ratings (N/A excluded)</h2>
       <div class="entry-stats" style="font-size:13px;">
         <span>Driver Skill: <b>${stats.avgRatingDriver === null ? '—' : stats.avgRatingDriver.toFixed(1)}</b></span>
-        <span>Defense Played: <b>${stats.avgRatingDefense === null ? '—' : stats.avgRatingDefense.toFixed(1)}</b></span>
-        <span>Handling Defense: <b>${stats.avgRatingHandlingDefense === null ? '—' : stats.avgRatingHandlingDefense.toFixed(1)}</b></span>
+        <span>Defense Quality: <b>${stats.avgRatingDefense === null ? '—' : stats.avgRatingDefense.toFixed(1)}</b></span>
       </div>
       <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Point Breakdown</h2>
       <div class="table-scroll-card" style="margin:0 -14px -14px;">${pointStatsTable}</div>
     </div>
-    ${pitEntry ? `
-    <div class="card">
-      <div class="card-title">Pit Info</div>
-      <div class="entry-meta">${esc(pitEntry.teamName || '')}</div>
-      <div class="entry-stats" style="font-size:13px;">
-        <span>Drivetrain: <b>${esc(pitEntry.drivetrain || '—')}</b></span>
-        <span>Language: <b>${esc(pitEntry.lang || '—')}</b></span>
-        <span>Auto: <b>${pitEntry.hasAuto ? 'Y':'N'}</b></span>
-        <span>Nectar: <b>${pitEntry.canNectar ? 'Y':'N'}</b></span>
-        <span>Flower: <b>${pitEntry.canFlower ? 'Y':'N'}</b></span>
-      </div>
-      ${pitEntry.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(pitEntry.notes)}"</div>` : ''}
-      ${(pitEntry.photoIds||[]).length ? `<div class="photo-grid">${pitEntry.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
-    </div>` : ''}
+    ${pitInfoCardHtml(mergedPit)}
     <div class="card">
       <div class="card-title">Auto Paths &amp; Start Positions</div>
       <div class="sort-row" id="overlayFilterRow">
@@ -2531,8 +2692,7 @@ function renderTeamDetail() {
       const est = computeEstimate(matches, m);
       const ratingsText = [
         (m.ratingDriver !== '' && m.ratingDriver != null) ? `Driver ${m.ratingDriver}★` : null,
-        (m.ratingDefense !== '' && m.ratingDefense != null) ? `Defense Played ${m.ratingDefense}★` : null,
-        (m.ratingHandlingDefense !== '' && m.ratingHandlingDefense != null) ? `Handling Defense ${m.ratingHandlingDefense}★` : null,
+        (m.ratingDefense !== '' && m.ratingDefense != null) ? `Defense Quality ${m.ratingDefense}★` : null,
         m.legacyRating ? `legacy rating ${m.legacyRating}★` : null,
       ].filter(Boolean).join(' · ');
       return `
@@ -2542,9 +2702,11 @@ function renderTeamDetail() {
           <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
           <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
           <span>Start: <b>${esc(m.startTile || '—')}</b></span>
-          ${m.brokeDown ? `<span>Broke Down: <b>${esc(m.brokeDownWhen || '?')}</b></span>` : ''}
+          ${m.card ? `<span>Card: <b>${esc(m.card)}</b></span>` : ''}
+          ${m.brokeDown ? `<span>Broke Down: <b>Y</b></span>` : ''}
         </div>
         ${ratingsText ? `<div class="entry-meta" style="margin-top:4px;">${ratingsText}</div>` : ''}
+        ${m.notes ? `<div class="entry-meta" style="margin-top:4px;">"${esc(m.notes)}"</div>` : ''}
         ${estBreakdownHtml(est)}
       </div>
     `; }).join('')}
@@ -2568,7 +2730,7 @@ const OVERLAY_COLORS = ['#e74c3c','#3498db','#2ecc71','#f0c040','#9b59b6','#1abc
 function renderTeamOverlay(team) {
   const container = document.getElementById('overlayContainer');
   if (!container) return;
-  let entries = matches.filter(m => m.teamNumber === team);
+  let entries = matches.filter(m => normTeam(m.teamNumber) === team);
   if (teamOverlayFilter !== 'All') entries = entries.filter(m => m.matchType === teamOverlayFilter);
   entries = sortByMatchOrder(entries);
   if (!entries.length) { container.innerHTML = '<div class="empty-state">No matches for this filter.</div>'; return; }
@@ -2630,16 +2792,18 @@ function renderTeamOverlay(team) {
 function renderPitList() {
   const el = document.getElementById('pitList');
   if (!pits.length) { el.innerHTML = '<div class="empty-state">No pit entries yet.</div>'; return; }
-  const sorted = [...pits].sort((a,b) => Number(a.teamNumber)-Number(b.teamNumber));
+  const sorted = [...pits].sort((a,b) => Number(normTeam(a.teamNumber))-Number(normTeam(b.teamNumber)));
   el.innerHTML = sorted.map(p => `
     <div class="entry">
       <div class="entry-top"><span class="team">#${esc(p.teamNumber)}</span><span class="entry-meta">${esc(p.teamName||'')}</span></div>
       <div class="entry-stats">
         <span>Drivetrain: <b>${esc(p.drivetrain||'—')}</b></span>
-        <span>Lang: <b>${esc(p.lang||'—')}</b></span>
-        <span>Auto: <b>${p.hasAuto?'Y':'N'}</b></span>
+        <span>Hive: <b>${p.canHive?'Y':'N'}</b></span>
+        <span>Flower: <b>${p.canFlower?'Y':'N'}</b></span>
+        <span>Garden: <b>${p.canGarden?'Y':'N'}</b></span>
+        <span>Routines: <b>${(p.routines||[]).length}</b></span>
       </div>
-      ${p.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(p.notes)}"</div>` : ''}
+      ${p.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(p.notes)}" ${p.scouter ? '— ' + esc(p.scouter) : ''}</div>` : ''}
       ${(p.photoIds||[]).length ? `<div class="photo-grid">${p.photoIds.map(id => `<div class="photo-slot"><img src="${esc(cachedImg(id))}"></div>`).join('')}</div>` : ''}
       <div class="entry-actions">
         <button class="btn btn-secondary btn-sm" data-editpit="${esc(p.id)}">Edit</button>
@@ -2668,56 +2832,41 @@ function toCsv(rows, headers) {
   return [headers.join(','), ...rows.map(r => headers.map(h => escCsv(r[h])).join(','))].join('\n');
 }
 
+// Phase 5: only the fields scouters now actually fill in, plus the
+// computed breakdown. Removed fields stay on old entries (never deleted)
+// but aren't exported anymore since the form doesn't collect them.
 document.getElementById('exportMatchCsv').addEventListener('click', () => {
   if (!matches.length) return showToast('No match data to export', true);
   const headers = [
     'matchType','matchNumber','teamNumber','alliance','scouter',
     'leave','autoPark','teleopPark',
     'startTile','startX','startY',
-    'autoPollenMade','autoPollenMissed',
-    'teleopPollenMade','teleopPollenMissed','teleopNectarMade','teleopNectarMissed',
-    'autoTips','teleopTips','cellElementsEnd',
-    'flowerTop_owner','flowerTop_bottomNectar','flowerTop_count',
-    'flowerRight_owner','flowerRight_bottomNectar','flowerRight_count',
-    'flowerLeft_owner','flowerLeft_bottomNectar','flowerLeft_count',
-    'flowerBottom_owner','flowerBottom_bottomNectar','flowerBottom_count',
-    'pollenFlower','nectarFlower','ownGarden','opponentGarden',
-    'minorFouls','majorFouls','defense',
-    'brokeDown','brokeDownWhen',
-    'ratingDriver','ratingDefense','ratingHandlingDefense','legacyRating',
+    'autoHiveMade','teleopHiveMade','teleopFlowerMade','ownGarden',
+    'autoTips','teleopTips',
+    'card','brokeDown','defense',
+    'ratingDriver','ratingDefense',
     'notes','legacy','schemaVersion','ts',
-    'est_auto','est_teleop','est_endgame','est_penalties','est_total',
-    'acc_autoPollen','acc_teleopPollen','acc_teleopNectar',
+    'est_auto','est_teleop','est_endgame','est_total',
   ];
   const rows = matches.map(m => {
     const est = computeEstimate(matches, m);
-    const fmtA = (v) => v === null ? '' : v.toFixed(1);
     return {
       ...m,
       est_auto: est.auto.toFixed(2), est_teleop: est.teleop.toFixed(2),
-      est_endgame: est.endgame.toFixed(2), est_penalties: est.penalties.toFixed(2),
-      est_total: est.total.toFixed(2),
-      acc_autoPollen: fmtA(accuracyPct(m.autoPollenMade, m.autoPollenMissed)),
-      acc_teleopPollen: fmtA(accuracyPct(m.teleopPollenMade, m.teleopPollenMissed)),
-      acc_teleopNectar: fmtA(accuracyPct(m.teleopNectarMade, m.teleopNectarMissed)),
+      est_endgame: est.endgame.toFixed(2), est_total: est.total.toFixed(2),
     };
   });
   downloadFile(`biobuzz2026_matches_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
   showToast('Match CSV downloaded');
 });
 
-// One row per match+alliance: reconciled alliance-level fields and the
-// points they're worth, plus which teams were scouted and a disagreement flag.
+// One row per match+alliance: reconciled tip counts and the points they're
+// worth, plus which teams were scouted and a disagreement flag.
 document.getElementById('exportAllianceCsv').addEventListener('click', () => {
   if (!matches.length) return showToast('No match data to export', true);
   const headers = [
     'matchType','matchNumber','alliance','teamsScoutedCount','teamNumbers',
-    'autoTips','teleopTips','cellElementsEnd',
-    'flowerTop_owner','flowerTop_bottomNectar','flowerTop_count',
-    'flowerRight_owner','flowerRight_bottomNectar','flowerRight_count',
-    'flowerLeft_owner','flowerLeft_bottomNectar','flowerLeft_count',
-    'flowerBottom_owner','flowerBottom_bottomNectar','flowerBottom_count',
-    'autoTipPts','teleopTipPts','cellPts','flowerPts','disagree',
+    'autoTips','teleopTips','autoTipPts','teleopTipPts','disagree',
   ];
   const seen = new Set();
   const rows = [];
@@ -2727,35 +2876,54 @@ document.getElementById('exportAllianceCsv').addEventListener('click', () => {
     seen.add(key);
     const recon = reconcileAlliance(matches, m);
     const distinctTeams = distinctTeamEntries(allianceEntriesFor(matches, m)).map(e => e.teamNumber);
-    let flowerPts = 0;
-    FLOWER_NAMES.forEach(name => {
-      const f = recon.flowers[name];
-      if (f.owner.value === m.alliance) flowerPts += 2 * (Number(f.count.value) || 0);
-      if (f.bottomNectar.value === m.alliance) flowerPts += 5;
-    });
     const row = {
       matchType: m.matchType || 'Qualification', matchNumber: m.matchNumber, alliance: m.alliance,
       teamsScoutedCount: distinctTeams.length, teamNumbers: distinctTeams.join('; '),
-      autoTips: recon.autoTips.value, teleopTips: recon.teleopTips.value, cellElementsEnd: recon.cellElementsEnd.value,
+      autoTips: recon.autoTips.value, teleopTips: recon.teleopTips.value,
       autoTipPts: (recon.autoTips.value * 20).toFixed(1), teleopTipPts: (recon.teleopTips.value * 20).toFixed(1),
-      cellPts: (recon.cellElementsEnd.value * 2).toFixed(1), flowerPts: flowerPts.toFixed(1),
       disagree: recon.disagree ? 'Y' : 'N',
     };
-    FLOWER_NAMES.forEach(name => {
-      row[`flower${name}_owner`] = recon.flowers[name].owner.value;
-      row[`flower${name}_bottomNectar`] = recon.flowers[name].bottomNectar.value;
-      row[`flower${name}_count`] = recon.flowers[name].count.value;
-    });
     rows.push(row);
   });
   downloadFile(`biobuzz2026_alliances_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
   showToast('Alliance CSV downloaded');
 });
 
+// One row per TEAM (task 7, Phase 5) — teams with more than one pit entry
+// are merged first (mergePitEntriesForTeam), not listed once per raw entry.
 document.getElementById('exportPitCsv').addEventListener('click', () => {
   if (!pits.length) return showToast('No pit data to export', true);
-  const headers = ['teamNumber','teamName','drivetrain','lang','hasAuto','canNectar','canFlower','notes','ts'];
-  downloadFile(`biobuzz2026_pit_${Date.now()}.csv`, toCsv(pits, headers), 'text/csv');
+  const headers = [
+    'teamNumber','teamName','drivetrain',
+    'canHive','canFlower','canGarden','canParkLZ','intake',
+    'routine1_name','routine1_start','routine1_description','routine1_claimedPoints','routine1_reliability',
+    'routine2_name','routine2_start','routine2_description','routine2_claimedPoints','routine2_reliability',
+    'routine3_name','routine3_start','routine3_description','routine3_claimedPoints','routine3_reliability',
+    'routine4_name','routine4_start','routine4_description','routine4_claimedPoints','routine4_reliability',
+    'preferredSide','driverPractice','notes','entryCount',
+  ];
+  const normTeams = [...new Set(pits.map(p => normTeam(p.teamNumber)))];
+  const rows = normTeams.map(norm => {
+    const merged = mergePitEntriesForTeam(norm);
+    const row = {
+      teamNumber: merged.teamNumber, teamName: merged.teamName, drivetrain: merged.drivetrain,
+      canHive: merged.canHive, canFlower: merged.canFlower, canGarden: merged.canGarden, canParkLZ: merged.canParkLZ,
+      intake: (merged.intake || []).join('; '),
+      preferredSide: merged.preferredSide, driverPractice: merged.driverPractice,
+      notes: (merged.notesList || []).map(n => `[${n.scouter || '?'}] ${n.notes}`).join(' | '),
+      entryCount: merged.entryCount,
+    };
+    for (let i = 0; i < 4; i++) {
+      const r = (merged.routines || [])[i] || {};
+      row[`routine${i+1}_name`] = r.name || '';
+      row[`routine${i+1}_start`] = r.startTile || '';
+      row[`routine${i+1}_description`] = r.description || '';
+      row[`routine${i+1}_claimedPoints`] = r.claimedPoints || 0;
+      row[`routine${i+1}_reliability`] = r.reliability || '';
+    }
+    return row;
+  });
+  downloadFile(`biobuzz2026_pit_${Date.now()}.csv`, toCsv(rows, headers), 'text/csv');
   showToast('Pit CSV downloaded');
 });
 
@@ -2827,7 +2995,7 @@ async function mergeImportedData(data) {
     newM = r.added; updM = r.updated; dupM = r.skipped;
   }
   if (Array.isArray(data.pits)) {
-    for (const p of data.pits) await migratePitEntry(p);
+    for (const p of data.pits) await migratePitEntryFull(p);
     const r = mergeEntriesByUpdatedAt(pits, data.pits);
     pits = r.merged;
     newP = r.added; updP = r.updated; dupP = r.skipped;
@@ -3439,9 +3607,10 @@ function renderAllianceMatchSelect() {
 
 function robotCard(m) {
   const est = computeEstimate(matches, m);
+  const driverStar = (m.ratingDriver !== '' && m.ratingDriver != null) ? ' · Driver ' + '★'.repeat(safeRating(m.ratingDriver)) : '';
   return `
     <div class="mini-entry">
-      <div class="mt">#${esc(m.teamNumber)}${m.rating ? ' · ' + '★'.repeat(safeRating(m.rating)) : ''}${m.legacy ? ' · legacy' : ''}</div>
+      <div class="mt">#${esc(m.teamNumber)}${driverStar}${m.card ? ' · ' + esc(m.card) + ' card' : ''}${m.legacy ? ' · legacy' : ''}</div>
       <div>Leave: <b>${m.leave?'Y':'N'}</b> · Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></div>
       ${estBreakdownHtml(est)}
     </div>`;
@@ -3450,7 +3619,7 @@ function robotCard(m) {
 function allianceSummaryHtml(recon) {
   if (!recon) return '';
   const tips = recon.autoTips.value + recon.teleopTips.value;
-  return `Tips: <b>${tips}</b> (auto ${recon.autoTips.value} + teleop ${recon.teleopTips.value}) · Cell: <b>${recon.cellElementsEnd.value}</b>${recon.disagree ? ' <span class="disagree-flag" title="Scouters disagree">⚠</span>' : ''}`;
+  return `Tips: <b>${tips}</b> (auto ${recon.autoTips.value} + teleop ${recon.teleopTips.value})${recon.disagree ? ' <span class="disagree-flag" title="Scouters disagree">⚠</span>' : ''}`;
 }
 
 function renderAllianceDetail() {
@@ -3501,7 +3670,7 @@ document.getElementById('ourTeamNumber').value = ourTeamNumber;
 document.getElementById('ourTeamNumber').addEventListener('input', e => {
   ourTeamNumber = e.target.value;
   try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch(err) {}
-  pickList = pickList.filter(t => t !== ourTeamNumber); // can't pick yourself as a partner
+  pickList = pickList.filter(t => normTeam(t) !== normTeam(ourTeamNumber)); // can't pick yourself as a partner
   renderPicker();
 });
 
@@ -3545,6 +3714,7 @@ document.querySelectorAll('#stationRow button').forEach(btn => {
     station = btn.dataset.station;
     try { localStorage.setItem(LS_STATION, station); } catch(e) {}
     renderStationUI();
+    renderAllianceTipsVisibility();
     maybeAutoFillSetup();
     reapplyAutoFillIfTagged();
   });
@@ -3553,6 +3723,14 @@ function renderStationUI() {
   document.querySelectorAll('#stationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
 }
 renderStationUI();
+
+// Alliance tips are only meaningful from whichever scout is tracking the
+// WHOLE alliance's hive tips — by convention, Red 1 / Blue 1.
+function renderAllianceTipsVisibility() {
+  const card = document.getElementById('allianceTipsCard');
+  if (card) card.style.display = (station === 'Red 1' || station === 'Blue 1') ? 'block' : 'none';
+}
+renderAllianceTipsVisibility();
 
 // 'Red 1' -> { alliance: 'red', col: 'red1' }, '' -> null.
 function stationToSlot(st) {
@@ -3660,18 +3838,10 @@ const QR_KEY_MAP = [
   ['scouter','sc'], ['ts','ts'], ['updatedAt','u'], ['legacy','lg'], ['schemaVersion','sv'],
   ['leave','lv'], ['autoPark','ap'], ['teleopPark','tp'],
   ['startX','sx'], ['startY','sy'], ['startTile','st'],
-  ['autoPollenMade','apm'], ['autoPollenMissed','apx'],
-  ['teleopPollenMade','tpm'], ['teleopPollenMissed','tpx'],
-  ['teleopNectarMade','tnm'], ['teleopNectarMissed','tnx'],
-  ['autoTips','at'], ['teleopTips','tt'], ['cellElementsEnd','ce'],
-  ['flowerTop_owner','fto'], ['flowerTop_bottomNectar','ftb'], ['flowerTop_count','ftc'],
-  ['flowerRight_owner','fro'], ['flowerRight_bottomNectar','frb'], ['flowerRight_count','frc'],
-  ['flowerLeft_owner','flo'], ['flowerLeft_bottomNectar','flb'], ['flowerLeft_count','flc'],
-  ['flowerBottom_owner','fbo'], ['flowerBottom_bottomNectar','fbb'], ['flowerBottom_count','fbc'],
-  ['pollenFlower','pf'], ['nectarFlower','nf'], ['ownGarden','og'], ['opponentGarden','opg'],
-  ['minorFouls','mf'], ['majorFouls','mj'], ['defense','df'],
-  ['brokeDown','bd'], ['brokeDownWhen','bw'],
-  ['ratingDriver','rd'], ['ratingDefense','rdf'], ['ratingHandlingDefense','rhd'], ['legacyRating','lr'],
+  ['autoHiveMade','ahm'], ['teleopHiveMade','thm'], ['teleopFlowerMade','tfm'], ['ownGarden','og'],
+  ['autoTips','at'], ['teleopTips','tt'],
+  ['card','cd'], ['defense','df'], ['brokeDown','bd'],
+  ['ratingDriver','rd'], ['ratingDefense','rdf'],
   ['notes','no'],
 ];
 const QR_STROKE_KEY_MAP = [['color','c'], ['width','w'], ['erase','e'], ['pts','p']];
@@ -3695,6 +3865,29 @@ function expandEntry(s) {
   });
   out.sent = false; // always unsent on arrival — this device hasn't transmitted it onward
   out.autoPathId = null; // images never travel over QR; sweepOrphanImages leaves this alone (null, not a dangling id)
+  return out;
+}
+
+// Pit entries ride along in the same QR payload (task 7, Phase 5) — minus
+// photos, which only travel via backup JSON.
+const PIT_KEY_MAP = [
+  ['id','i'], ['teamNumber','tn'], ['teamName','tm'], ['drivetrain','dt'], ['scouter','sc'],
+  ['ts','ts'], ['updatedAt','u'], ['schemaVersion','sv'],
+  ['canHive','ch'], ['canFlower','cf'], ['canGarden','cg'], ['canParkLZ','cp'],
+  ['intake','ik'], ['routines','rt'],
+  ['preferredSide','ps'], ['driverPractice','dp'],
+  ['notes','no'],
+];
+function shortenPit(p) {
+  const out = {};
+  PIT_KEY_MAP.forEach(([long, short]) => { if (p[long] !== undefined) out[short] = p[long]; });
+  return out;
+}
+function expandPit(s) {
+  const out = {};
+  PIT_KEY_MAP.forEach(([long, short]) => { if (s[short] !== undefined) out[long] = s[short]; });
+  out.sent = false;
+  out.photoIds = []; // photos never travel over QR — backup JSON only
   return out;
 }
 
@@ -3724,8 +3917,9 @@ async function gunzipBytes(bytes) {
   return new Uint8Array(await new Response(ds.readable).arrayBuffer());
 }
 
-async function encodeEntriesForQr(entries) {
-  const json = JSON.stringify(entries.map(shortenEntry));
+async function encodeEntriesForQr(matchEntries, pitEntries) {
+  const payload = { m: matchEntries.map(shortenEntry), p: (pitEntries || []).map(shortenPit) };
+  const json = JSON.stringify(payload);
   let bytes = new TextEncoder().encode(json);
   let compressed = false;
   if (typeof CompressionStream !== 'undefined') {
@@ -3743,12 +3937,13 @@ function buildQrUrls(sessionId, b64url) {
                            : [`${origin}#import=${sessionId}.1.1.`];
 }
 
-let qrState = { urls: [], index: 0, entryIds: [] };
-async function openQrForEntries(entries) {
-  if (!entries.length) { showToast('Nothing to show', true); return; }
-  const { b64url, compressed } = await encodeEntriesForQr(entries);
+let qrState = { urls: [], index: 0, entryIds: [], pitIds: [] };
+async function openQrForEntries(matchEntries, pitEntries) {
+  pitEntries = pitEntries || [];
+  if (!matchEntries.length && !pitEntries.length) { showToast('Nothing to show', true); return; }
+  const { b64url, compressed } = await encodeEntriesForQr(matchEntries, pitEntries);
   const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
-  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: entries.map(e => String(e.id)) };
+  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: matchEntries.map(e => String(e.id)), pitIds: pitEntries.map(p => String(p.id)) };
   renderQrPart();
   document.getElementById('qrOverlay').style.display = 'block';
 }
@@ -3767,8 +3962,11 @@ document.getElementById('qrNextBtn').addEventListener('click', () => { if (qrSta
 document.getElementById('qrCloseBtn').addEventListener('click', () => { document.getElementById('qrOverlay').style.display = 'none'; });
 document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
   const ids = new Set(qrState.entryIds);
+  const pitIds = new Set(qrState.pitIds);
   matches = matches.map(m => ids.has(String(m.id)) ? { ...m, sent: true } : m);
+  pits = pits.map(p => pitIds.has(String(p.id)) ? { ...p, sent: true } : p);
   save(LS_MATCHES, matches);
+  save(LS_PIT, pits);
   showToast('Marked as sent');
   document.getElementById('qrOverlay').style.display = 'none';
   renderData();
@@ -3777,14 +3975,14 @@ document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
 
 function updateUnsentCount() {
   const el = document.getElementById('unsentCountHint');
-  if (el) el.textContent = `${matches.filter(m => !m.sent).length} unsent entries`;
+  if (el) el.textContent = `${matches.filter(m => !m.sent).length + pits.filter(p => !p.sent).length} unsent entries`;
 }
-document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent)));
+document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
 
 let lastSavedMatchId = null;
 document.getElementById('postSaveQrBtn').addEventListener('click', () => {
   const entry = matches.find(m => String(m.id) === String(lastSavedMatchId));
-  if (entry) openQrForEntries([entry]);
+  if (entry) openQrForEntries([entry], []);
   document.getElementById('postSaveQrBanner').style.display = 'none';
 });
 
@@ -3814,16 +4012,26 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   const compressed = sessionId.startsWith('g');
   let bytes = base64UrlToBytes(full);
   if (compressed) { try { bytes = await gunzipBytes(bytes); } catch (err) { return { complete: true, error: 'Decompression failed' }; } }
-  let shortEntries;
-  try { shortEntries = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
-  const fullEntries = shortEntries.map(expandEntry);
+  let payload;
+  try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
+  const fullEntries = (payload.m || []).map(expandEntry);
   for (const e of fullEntries) await migrateEntryFull(e);
-  const r = mergeEntriesByUpdatedAt(matches, fullEntries);
-  matches = r.merged;
+  const rm = mergeEntriesByUpdatedAt(matches, fullEntries);
+  matches = rm.merged;
   save(LS_MATCHES, matches);
+
+  const fullPits = (payload.p || []).map(expandPit);
+  for (const p of fullPits) await migratePitEntryFull(p);
+  const rp = mergeEntriesByUpdatedAt(pits, fullPits);
+  pits = rp.merged;
+  save(LS_PIT, pits);
+
   renderData();
   updateUnsentCount();
-  return { complete: true, added: r.added, updated: r.updated, skipped: r.skipped };
+  return {
+    complete: true,
+    added: rm.added + rp.added, updated: rm.updated + rp.updated, skipped: rm.skipped + rp.skipped,
+  };
 }
 
 // #import=<sessionId>.<part>.<total>.<data> on load (e.g. the iPad Camera
@@ -4039,7 +4247,7 @@ document.querySelectorAll('#pickerSort button').forEach(btn => {
 
 function addToPick(team) {
   const max = allianceSize - 1;
-  if (team === ourTeamNumber || pickList.length >= max || pickList.includes(team)) return;
+  if (normTeam(team) === normTeam(ourTeamNumber) || pickList.length >= max || pickList.includes(team)) return;
   pickList.push(team);
   renderPicker();
 }
@@ -4056,7 +4264,7 @@ function renderPicker() {
   const max = allianceSize - 1;
 
   const poolEl = document.getElementById('pickerPool');
-  const poolRows = sorted.filter(r => r.team !== ourTeamNumber); // can't pick yourself
+  const poolRows = sorted.filter(r => normTeam(r.team) !== normTeam(ourTeamNumber)); // can't pick yourself
   if (!poolRows.length) { poolEl.innerHTML = '<div class="empty-state">No scouted teams yet.</div>'; }
   else {
     poolEl.innerHTML = poolRows.map(r => `
@@ -4086,7 +4294,7 @@ function renderPicker() {
   // regardless of whether any partners are picked yet (projects just our
   // own team alone in that case).
   const flagsEl = document.getElementById('pickRpFlags');
-  const ourRow = ourTeamNumber ? rows.find(r => r.team === ourTeamNumber) : null;
+  const ourRow = ourTeamNumber ? rows.find(r => normTeam(r.team) === normTeam(ourTeamNumber)) : null;
   if (!ourTeamNumber || !ourRow) {
     flagsEl.innerHTML = `<span class="rp-flag">Set your team # to project RP</span>`;
   } else {
@@ -4099,6 +4307,186 @@ function renderPicker() {
     `;
   }
 }
+
+/* ══════════ COMPATIBILITY (task 5, Phase 5) ══════════
+   Side-by-side comparison of OUR team (Settings) vs a candidate, a
+   combined-alliance projection, a dual-color auto-path overlay (plus
+   pit-claimed routine starts), and an auto-conflict warning. */
+const COMPAT_COLOR_OURS = '#00e5ff', COMPAT_COLOR_THEIRS = '#ff4d6d';
+
+function renderCompatTeamSelect() {
+  const sel = document.getElementById('compatTeamSelect');
+  const byNorm = new Map();
+  matches.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(m => {
+    byNorm.set(normTeam(m.teamNumber), m.teamNumber);
+  });
+  const ourNorm = normTeam(ourTeamNumber);
+  const teams = [...byNorm.entries()].filter(([norm]) => norm !== ourNorm).sort((a, b) => Number(a[0]) - Number(b[0]));
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(([norm, raw]) => `<option value="${esc(norm)}">#${esc(raw)}</option>`).join('');
+  if (teams.some(([norm]) => norm === current)) sel.value = current;
+  sel.onchange = renderCompatDetail;
+  renderCompatDetail();
+}
+
+// Representative "typical" start position for conflict-checking: wherever
+// the team's MOST COMMON start tile actually was (the entry that produced
+// that tile), not an average of coordinates.
+function compatRepresentativeStart(stats) {
+  if (!stats.mostCommonStartTile) return null;
+  const e = stats.entries.find(m => m.startTile === stats.mostCommonStartTile);
+  return e ? { x: e.startX, y: e.startY } : null;
+}
+function compatMostRecentStrokes(stats) {
+  const withStrokes = stats.entries.filter(m => Array.isArray(m.autoPathStrokes) && m.autoPathStrokes.length);
+  return withStrokes.length ? withStrokes[withStrokes.length - 1].autoPathStrokes : [];
+}
+// "First part of auto" = the first half of a team's most recent path, in
+// the order it was drawn (strokes/points are recorded in drawing order).
+function compatFirstPartPoints(strokes) {
+  const pts = [];
+  strokes.forEach(st => { if (!st.erase) pts.push(...st.pts); });
+  return pts.slice(0, Math.ceil(pts.length / 2));
+}
+function compatMinDistance(ptsA, ptsB) {
+  let min = Infinity;
+  ptsA.forEach(([ax, ay]) => ptsB.forEach(([bx, by]) => {
+    const d = Math.hypot(ax - bx, ay - by);
+    if (d < min) min = d;
+  }));
+  return min;
+}
+function computeCompatConflicts(ourStats, theirStats) {
+  const warnings = [];
+  const ourStart = compatRepresentativeStart(ourStats), theirStart = compatRepresentativeStart(theirStats);
+  if (ourStart && theirStart) {
+    // 18x18in footprints (START_SIZE) overlap if centers are within one footprint width on both axes.
+    if (Math.abs(ourStart.x - theirStart.x) < START_SIZE && Math.abs(ourStart.y - theirStart.y) < START_SIZE) {
+      warnings.push('most common start squares overlap');
+    }
+  }
+  const ourPts = compatFirstPartPoints(compatMostRecentStrokes(ourStats));
+  const theirPts = compatFirstPartPoints(compatMostRecentStrokes(theirStats));
+  if (ourPts.length && theirPts.length) {
+    const d = compatMinDistance(ourPts, theirPts);
+    if (d < 12) warnings.push(`paths come within ${d.toFixed(0)}in of each other early in auto`);
+  }
+  return warnings;
+}
+
+function drawCompatStartSquare(ctx, x, y, color) {
+  const half = START_SIZE / 2;
+  const px0 = fieldXToPx(x - half), py0 = fieldYToPx(y - half), size = IN * START_SIZE;
+  ctx.save();
+  ctx.globalAlpha = 0.35; ctx.fillStyle = color; ctx.fillRect(px0, py0, size, size);
+  ctx.globalAlpha = 1; ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.strokeRect(px0, py0, size, size);
+  ctx.restore();
+}
+function renderCompatOverlay(ourEntries, theirEntries, ourRoutines, theirRoutines) {
+  const container = document.getElementById('compatOverlayContainer');
+  if (!container) return;
+  container.innerHTML = `
+    <div class="overlay-wrap"><canvas id="compatOverlayCanvas" width="${PATH_W}" height="${PATH_H}"></canvas></div>
+    <div class="overlay-legend">
+      <button><span class="swatch" style="background:${COMPAT_COLOR_OURS}"></span>Ours</button>
+      <button><span class="swatch" style="background:${COMPAT_COLOR_THEIRS}"></span>Theirs</button>
+    </div>`;
+  const cv = document.getElementById('compatOverlayCanvas');
+  const ctx = hidpi(cv);
+  drawFieldArt(ctx, cv);
+  function drawTeam(entries, color) {
+    entries.filter(m => Array.isArray(m.autoPathStrokes) && m.autoPathStrokes.length).forEach(m => {
+      const off = document.createElement('canvas');
+      const octx = hidpi(off);
+      replayStrokes(octx, m.autoPathStrokes, color);
+      if (m.startX !== null && m.startX !== undefined) drawCompatStartSquare(octx, m.startX, m.startY, color);
+      ctx.save(); ctx.globalAlpha = 0.6; ctx.drawImage(off, 0, 0, PATH_W, PATH_H); ctx.restore();
+    });
+  }
+  drawTeam(ourEntries, COMPAT_COLOR_OURS);
+  drawTeam(theirEntries, COMPAT_COLOR_THEIRS);
+  // Pit-claimed routine starts drawn as small rotated-square markers so
+  // they read distinctly from match-scouted start squares.
+  function drawPitStarts(routines, color) {
+    (routines || []).forEach(r => {
+      if (r.startX === null || r.startX === undefined) return;
+      const px = fieldXToPx(r.startX), py = fieldYToPx(r.startY);
+      ctx.save();
+      ctx.translate(px, py); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = color; ctx.globalAlpha = 0.9;
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.restore();
+    });
+  }
+  drawPitStarts(ourRoutines, COMPAT_COLOR_OURS);
+  drawPitStarts(theirRoutines, COMPAT_COLOR_THEIRS);
+}
+
+function compatRow(label, ourVal, theirVal) {
+  return `<tr><td class="stat-label">${esc(label)}</td><td class="num">${ourVal}</td><td class="num">${theirVal}</td></tr>`;
+}
+function renderCompatDetail() {
+  const el = document.getElementById('compatDetail');
+  const theirNorm = document.getElementById('compatTeamSelect').value;
+  if (!ourTeamNumber) { el.innerHTML = '<div class="empty-state">Set your team # in Export &gt; Settings to use Compatibility.</div>'; return; }
+  if (!theirNorm) { el.innerHTML = '<div class="empty-state">Pick a candidate team above.</div>'; return; }
+  const ourNorm = normTeam(ourTeamNumber);
+  const ourStats = computeTeamStats(rankableMatches().filter(m => normTeam(m.teamNumber) === ourNorm));
+  const theirStats = computeTeamStats(rankableMatches().filter(m => normTeam(m.teamNumber) === theirNorm));
+  const ourPit = mergePitEntriesForTeam(ourNorm);
+  const theirPit = mergePitEntriesForTeam(theirNorm);
+  const conflicts = computeCompatConflicts(ourStats, theirStats);
+  const ratingTxt = (v) => v === null ? '—' : v.toFixed(1);
+
+  el.innerHTML = `
+    ${conflicts.length ? `<div class="setup-warning">⚠ Autos may conflict: ${esc(conflicts.join('; '))}</div>` : ''}
+    <div class="card">
+      <div class="card-title">Us (#${esc(ourTeamNumber)}) vs Them (#${esc(theirStats.team || theirNorm)})</div>
+      <table class="stats-grid">
+        <tr><th></th><th class="num">Us</th><th class="num">Them</th></tr>
+        ${compatRow('Avg Total', ourStats.avgTotal.toFixed(1), theirStats.avgTotal.toFixed(1))}
+        ${compatRow('Avg Auto', ourStats.avgAuto.toFixed(1), theirStats.avgAuto.toFixed(1))}
+        ${compatRow('Last-3', ourStats.total.last3.toFixed(1), theirStats.total.last3.toFixed(1))}
+        ${compatRow('Leave%', ourStats.leavePct.toFixed(0)+'%', theirStats.leavePct.toFixed(0)+'%')}
+        ${compatRow('Park%', ourStats.parkPct.toFixed(0)+'%', theirStats.parkPct.toFixed(0)+'%')}
+        ${compatRow('Driver', ratingTxt(ourStats.avgRatingDriver), ratingTxt(theirStats.avgRatingDriver))}
+        ${compatRow('Defense Quality', ratingTxt(ourStats.avgRatingDefense), ratingTxt(theirStats.avgRatingDefense))}
+        ${compatRow('Cards (Y/R)', `${ourStats.cardCounts.Yellow}/${ourStats.cardCounts.Red}`, `${theirStats.cardCounts.Yellow}/${theirStats.cardCounts.Red}`)}
+        ${compatRow('Broke Down%', ourStats.brokeDownPct.toFixed(0)+'%', theirStats.brokeDownPct.toFixed(0)+'%')}
+      </table>
+      <div class="entry-stats" style="font-size:13px;margin-top:10px;">
+        <span>Combined Projected Score: <b>${(ourStats.avgTotal + theirStats.avgTotal).toFixed(1)}</b></span>
+        <span>Combined Auto: <b>${(ourStats.avgAuto + theirStats.avgAuto).toFixed(1)}</b></span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Auto Paths &amp; Start Positions</div>
+      <div id="compatOverlayContainer"></div>
+      <div class="hint" style="margin-top:6px;">Diamond markers are pit-claimed auto routine starts.</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Pit Capabilities</div>
+      <table class="stats-grid">
+        <tr><th></th><th class="num">Us</th><th class="num">Them</th></tr>
+        ${compatRow('Hive', ourPit && ourPit.canHive ? 'Y' : 'N', theirPit && theirPit.canHive ? 'Y' : 'N')}
+        ${compatRow('Flower', ourPit && ourPit.canFlower ? 'Y' : 'N', theirPit && theirPit.canFlower ? 'Y' : 'N')}
+        ${compatRow('Garden', ourPit && ourPit.canGarden ? 'Y' : 'N', theirPit && theirPit.canGarden ? 'Y' : 'N')}
+        ${compatRow('Park LZ', ourPit && ourPit.canParkLZ ? 'Y' : 'N', theirPit && theirPit.canParkLZ ? 'Y' : 'N')}
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-title">Pit Auto Routines</div>
+      <div class="est-breakdown" style="margin-bottom:6px;color:var(--text)">Us (#${esc(ourTeamNumber)})</div>
+      ${ourPit && ourPit.routines.length ? ourPit.routines.map((r,i) => `<div class="review-row"><span class="k">${esc(r.name||'Routine '+(i+1))}</span><span>${esc(r.startTile||'—')} · ${Number(r.claimedPoints)||0} pts · ${esc(r.reliability||'—')}</span></div>`).join('') : '<div class="hint">No routines logged.</div>'}
+      <div class="est-breakdown" style="margin:10px 0 6px;color:var(--text)">Them (#${esc(theirStats.team || theirNorm)})</div>
+      ${theirPit && theirPit.routines.length ? theirPit.routines.map((r,i) => `<div class="review-row"><span class="k">${esc(r.name||'Routine '+(i+1))}</span><span>${esc(r.startTile||'—')} · ${Number(r.claimedPoints)||0} pts · ${esc(r.reliability||'—')}</span></div>`).join('') : '<div class="hint">No routines logged.</div>'}
+    </div>
+  `;
+  const ourEntries = matches.filter(m => normTeam(m.teamNumber) === ourNorm);
+  const theirEntries = matches.filter(m => normTeam(m.teamNumber) === theirNorm);
+  renderCompatOverlay(ourEntries, theirEntries, ourPit ? ourPit.routines : [], theirPit ? theirPit.routines : []);
+}
+
 /* ══════════ IMAGE ZIP EXPORT ══════════ */
 function dataUrlToBytes(dataUrl) {
   const base64 = dataUrl.split(',')[1];
@@ -4446,21 +4834,18 @@ async function runSelfTests() {
     const blankEst = (over) => ({
       matchType: 'Qualification', matchNumber: '900', alliance: 'red', ts: new Date().toISOString(),
       leave: false, autoPark: false, teleopPark: false,
-      autoPollenMade: 0, teleopPollenMade: 0, teleopNectarMade: 0,
-      autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
-      flowerTop_owner: '', flowerTop_bottomNectar: '', flowerTop_count: 0,
-      flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
-      flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
-      flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
-      pollenFlower: 0, nectarFlower: 0, ownGarden: 0, opponentGarden: 0,
-      minorFouls: 0, majorFouls: 0, schemaVersion: 3,
+      autoHiveMade: 0, teleopHiveMade: 0, teleopFlowerMade: 0, ownGarden: 0,
+      autoTips: 0, teleopTips: 0,
+      card: '', defense: false, brokeDown: false,
+      ratingDriver: '', ratingDefense: '',
+      schemaVersion: 6,
       ...over,
     });
 
     // (a) two robots, tips split 6:2 launches -> 15 / 5 pts
     try {
-      const m1 = blankEst({ id: 'ct_a1', teamNumber: 'A1', autoPollenMade: 6, autoTips: 1 });
-      const m2 = blankEst({ id: 'ct_a2', teamNumber: 'A2', autoPollenMade: 2, autoTips: 1 });
+      const m1 = blankEst({ id: 'ct_a1', teamNumber: 'A1', autoHiveMade: 6, autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_a2', teamNumber: 'A2', autoHiveMade: 2, autoTips: 1 });
       const tm = [...matches, m1, m2];
       const est1 = computeEstimate(tm, m1), est2 = computeEstimate(tm, m2);
       const pass = Math.abs(est1.autoTipPts - 15) < 0.01 && Math.abs(est2.autoTipPts - 5) < 0.01;
@@ -4469,7 +4854,7 @@ async function runSelfTests() {
 
     // (b) partner unscouted -> 50% share regardless of launch count
     try {
-      const m1 = blankEst({ id: 'ct_b1', teamNumber: 'B1', autoPollenMade: 10, autoTips: 2 });
+      const m1 = blankEst({ id: 'ct_b1', teamNumber: 'B1', autoHiveMade: 10, autoTips: 2 });
       const tm = [...matches, m1];
       const est1 = computeEstimate(tm, m1);
       const pass = Math.abs(est1.autoTipPts - 20) < 0.01; // 2*20=40 total, 50% = 20
@@ -4478,75 +4863,40 @@ async function runSelfTests() {
 
     // (c) both robots made 0 launches -> even split
     try {
-      const m1 = blankEst({ id: 'ct_c1', teamNumber: 'C1', alliance: 'blue', autoPollenMade: 0, autoTips: 1 });
-      const m2 = blankEst({ id: 'ct_c2', teamNumber: 'C2', alliance: 'blue', autoPollenMade: 0, autoTips: 1 });
+      const m1 = blankEst({ id: 'ct_c1', teamNumber: 'C1', alliance: 'blue', autoHiveMade: 0, autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_c2', teamNumber: 'C2', alliance: 'blue', autoHiveMade: 0, autoTips: 1 });
       const tm = [...matches, m1, m2];
       const est1 = computeEstimate(tm, m1);
       const pass = Math.abs(est1.autoTipPts - 10) < 0.01; // 1*20=20 total, even split = 10
       record('(c) hand-worked: both made 0 -> even split', pass, `autoTipPts=${est1.autoTipPts}`);
     } catch (err) { record('(c) hand-worked: both made 0 -> even split', false, err.message); }
 
-    // (d) flower owned with 5 elements + bottom nectar bonus
+    // (d) flower placements are worth 2 pts each and are NOT shared/contested
+    // (Phase 5 removed the alliance-level flower-ownership grid entirely).
     try {
-      const m1 = blankEst({
-        id: 'ct_d1', teamNumber: 'D1',
-        flowerTop_owner: 'red', flowerTop_bottomNectar: 'red', flowerTop_count: 5,
-        pollenFlower: 5,
-      });
+      const m1 = blankEst({ id: 'ct_d1', teamNumber: 'D1', teleopFlowerMade: 5 });
       const tm = [...matches, m1];
       const est1 = computeEstimate(tm, m1);
-      // flowerPts = 2*5 + 5 = 15; no partner scouted -> 50% share -> 7.5
-      const pass = Math.abs(est1.flowerPts - 7.5) < 0.01;
-      record('(d) hand-worked: flower owned, 5 elements + bottom bonus', pass, `flowerPts=${est1.flowerPts}`);
-    } catch (err) { record('(d) hand-worked: flower owned, 5 elements + bottom bonus', false, err.message); }
+      record('(d) hand-worked: flower placements x2, not shared -> 10 pts', Math.abs(est1.flowerPts - 10) < 0.01, `flowerPts=${est1.flowerPts}`);
+    } catch (err) { record('(d) hand-worked: flower placements x2, not shared -> 10 pts', false, err.message); }
 
-    // (e) opponent owns the flower our robot placed into -> 0 pts for us
+    // (e) own garden placements are worth 1 pt each
     try {
-      const m1 = blankEst({
-        id: 'ct_e1', teamNumber: 'E1',
-        flowerTop_owner: 'blue', flowerTop_bottomNectar: 'blue', flowerTop_count: 3,
-        pollenFlower: 3,
-      });
+      const m1 = blankEst({ id: 'ct_e1', teamNumber: 'E1', ownGarden: 4 });
       const tm = [...matches, m1];
       const est1 = computeEstimate(tm, m1);
-      record('(e) hand-worked: opponent-owned flower -> 0 pts for us', est1.flowerPts === 0, `flowerPts=${est1.flowerPts}`);
-    } catch (err) { record('(e) hand-worked: opponent-owned flower -> 0 pts for us', false, err.message); }
+      record('(e) hand-worked: own garden x1 -> 4 pts', Math.abs(est1.ownGardenPts - 4) < 0.01, `ownGardenPts=${est1.ownGardenPts}`);
+    } catch (err) { record('(e) hand-worked: own garden x1 -> 4 pts', false, err.message); }
 
-    // (f) 1 minor + 1 major foul -> -25 pts
+    // (f) alliance scouters disagree on tips -> higher value used, flagged
     try {
-      const m1 = blankEst({ id: 'ct_f1', teamNumber: 'F1', minorFouls: 1, majorFouls: 1 });
-      const tm = [...matches, m1];
-      const est1 = computeEstimate(tm, m1);
-      record('(f) hand-worked: 1 minor + 1 major foul -> -25 pts', Math.abs(est1.penalties - (-25)) < 0.01, `penalties=${est1.penalties}`);
-    } catch (err) { record('(f) hand-worked: 1 minor + 1 major foul -> -25 pts', false, err.message); }
-
-    // (g) alliance scouters disagree on tips -> higher value used, flagged
-    try {
-      const m1 = blankEst({ id: 'ct_g1', teamNumber: 'G1', alliance: 'blue', matchNumber: '906', autoTips: 1 });
-      const m2 = blankEst({ id: 'ct_g2', teamNumber: 'G2', alliance: 'blue', matchNumber: '906', autoTips: 3 });
+      const m1 = blankEst({ id: 'ct_f1', teamNumber: 'F1', alliance: 'blue', matchNumber: '906', autoTips: 1 });
+      const m2 = blankEst({ id: 'ct_f2', teamNumber: 'F2', alliance: 'blue', matchNumber: '906', autoTips: 3 });
       const tm = [...matches, m1, m2];
       const alliance = reconcileAlliance(tm, m1);
       const pass = alliance.autoTips.value === 3 && alliance.disagree === true;
-      record('(g) hand-worked: scouters disagree -> higher tips used, flagged', pass, `autoTips=${alliance.autoTips.value} disagree=${alliance.disagree}`);
-    } catch (err) { record('(g) hand-worked: scouters disagree -> higher tips used, flagged', false, err.message); }
-
-    // (h) hand-worked: bottom-NECTAR bonus is independent of flower ownership.
-    // Blue owns Top (4 elems) but RED has bottom nectar there; red owns
-    // Right (3 elems) with red bottom nectar too.
-    // Alliance flower total = (4*0 + 5) + (3*2 + 5) = 5 + 11 = 16.
-    // Two robots each place 2 flower elements -> even split -> 8 pts each.
-    try {
-      const flowerFields = {
-        flowerTop_owner: 'blue', flowerTop_bottomNectar: 'red', flowerTop_count: 4,
-        flowerRight_owner: 'red', flowerRight_bottomNectar: 'red', flowerRight_count: 3,
-      };
-      const m1 = blankEst({ id: 'ct_h1', teamNumber: 'H1', alliance: 'red', matchNumber: '920', ...flowerFields, pollenFlower: 2 });
-      const m2 = blankEst({ id: 'ct_h2', teamNumber: 'H2', alliance: 'red', matchNumber: '920', ...flowerFields, pollenFlower: 2 });
-      const tm = [...matches, m1, m2];
-      const est1 = computeEstimate(tm, m1), est2 = computeEstimate(tm, m2);
-      const pass = Math.abs(est1.flowerPts - 8) < 0.01 && Math.abs(est2.flowerPts - 8) < 0.01;
-      record('(h) hand-worked: bottom-nectar bonus independent of ownership -> 16 total, 8/8 split', pass, `est1=${est1.flowerPts} est2=${est2.flowerPts}`);
-    } catch (err) { record('(h) hand-worked: bottom-nectar bonus independent of ownership -> 16 total, 8/8 split', false, err.message); }
+      record('(f) hand-worked: scouters disagree -> higher tips used, flagged', pass, `autoTips=${alliance.autoTips.value} disagree=${alliance.disagree}`);
+    } catch (err) { record('(f) hand-worked: scouters disagree -> higher tips used, flagged', false, err.message); }
 
     // RP projection must include OUR team, not just picked partners.
     // Our team avg LEAVE+PARK = 8 (leave 3 + autoPark 5), partner = 3 (leave
@@ -4639,20 +4989,20 @@ async function runSelfTests() {
       record('statBlock: avg/min/max/std/last-3 on [1,2,3,4,5]', pass, JSON.stringify(s));
     } catch (err) { record('statBlock: avg/min/max/std/last-3 on [1,2,3,4,5]', false, err.message); }
 
-    // computeTeamStats(): accuracy%, avg rating (N/A excluded), breakdown-when distribution.
+    // computeTeamStats(): avg rating ignores N/A, broke-down%, card counts, most common start tile.
     try {
-      const t1 = blankEst({ id: 'ct_stat1', teamNumber: 'STAT1', matchNumber: '940', autoPollenMade: 4, autoPollenMissed: 1, ratingDriver: 3 });
-      const t2 = blankEst({ id: 'ct_stat2', teamNumber: 'STAT1', matchNumber: '941', autoPollenMade: 2, autoPollenMissed: 3, ratingDriver: 5, brokeDown: true, brokeDownWhen: 'Auto' });
-      const t3 = blankEst({ id: 'ct_stat3', teamNumber: 'STAT1', matchNumber: '942', autoPollenMade: 0, autoPollenMissed: 0, ratingDriver: '' });
+      const t1 = blankEst({ id: 'ct_stat1', teamNumber: 'STAT1', matchNumber: '940', ratingDriver: 3, startTile: 'A1' });
+      const t2 = blankEst({ id: 'ct_stat2', teamNumber: 'STAT1', matchNumber: '941', ratingDriver: 5, brokeDown: true, card: 'Yellow', startTile: 'A1' });
+      const t3 = blankEst({ id: 'ct_stat3', teamNumber: 'STAT1', matchNumber: '942', ratingDriver: '', card: 'Red', startTile: 'B2' });
       matches.push(t1, t2, t3);
       const stats = computeTeamStats([t1, t2, t3]);
-      const pass = Math.abs(stats.autoPollenAcc - 60) < 0.01 &&
-        stats.avgRatingDriver === 4 &&
+      const pass = stats.avgRatingDriver === 4 &&
         Math.abs(stats.brokeDownPct - (100/3)) < 0.01 &&
-        stats.brokeDownWhenCounts.Auto === 1;
-      record('computeTeamStats: accuracy%, avg rating (N/A excluded), breakdown-when', pass,
-        JSON.stringify({ acc: stats.autoPollenAcc, rating: stats.avgRatingDriver, broke: stats.brokeDownPct, counts: stats.brokeDownWhenCounts }));
-    } catch (err) { record('computeTeamStats: accuracy%, avg rating (N/A excluded), breakdown-when', false, err.message); }
+        stats.cardCounts.Yellow === 1 && stats.cardCounts.Red === 1 &&
+        stats.mostCommonStartTile === 'A1';
+      record('computeTeamStats: avg rating ignores N/A, broke-down%, cards, most-common start', pass,
+        JSON.stringify({ rating: stats.avgRatingDriver, broke: stats.brokeDownPct, cards: stats.cardCounts, startTile: stats.mostCommonStartTile }));
+    } catch (err) { record('computeTeamStats: avg rating ignores N/A, broke-down%, cards, most-common start', false, err.message); }
 
     // v3 -> v4 migration: legacy rating preserved, new fields defaulted, old fields kept.
     try {
@@ -4664,6 +5014,26 @@ async function runSelfTests() {
         Array.isArray(v3Entry.autoPathStrokes) && v3Entry.autoPathStrokes.length === 0;
       record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', pass, JSON.stringify(v3Entry));
     } catch (err) { record('v3->v4 migration: legacy rating preserved, new fields defaulted, old fields kept', false, err.message); }
+
+    // v5 -> v6 migration (Phase 5 form simplification): old per-period
+    // fields folded into their new combined equivalents, ratingDriver/
+    // ratingDefense kept as-is, nothing old deleted.
+    try {
+      const v5Entry = {
+        id: 'ct_v5', schemaVersion: 5, matchNumber: '1', teamNumber: '1', alliance: 'red',
+        autoPollenMade: 3, teleopPollenMade: 4, teleopNectarMade: 2, pollenFlower: 2, nectarFlower: 1,
+        ratingDriver: 4, ratingDefense: 3, updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      migrateV5ToV6(v5Entry);
+      const pass = v5Entry.schemaVersion === 6 &&
+        v5Entry.autoHiveMade === 3 &&
+        v5Entry.teleopHiveMade === 6 &&
+        v5Entry.teleopFlowerMade === 3 &&
+        v5Entry.card === '' &&
+        v5Entry.ratingDriver === 4 && v5Entry.ratingDefense === 3 &&
+        v5Entry.autoPollenMade === 3 && v5Entry.teleopNectarMade === 2;
+      record('v5->v6 migration: old fields folded into new combined fields, old fields kept', pass, JSON.stringify(v5Entry));
+    } catch (err) { record('v5->v6 migration: old fields folded into new combined fields, old fields kept', false, err.message); }
 
     /* ── Phase 4 tests ── */
 
@@ -4740,15 +5110,13 @@ async function runSelfTests() {
       imgCache.set(oldImgId, onePxPng);
       const origTs = new Date(Date.now() - 100000).toISOString();
       const entry = {
-        id: 'ct_edit1', schemaVersion: 5, matchType: 'Qualification', matchNumber: '801', teamNumber: '8801', alliance: 'red',
+        id: 'ct_edit1', schemaVersion: 6, matchType: 'Qualification', matchNumber: '801', teamNumber: '8801', alliance: 'red',
         ts: origTs, updatedAt: origTs, sent: true, autoPathId: oldImgId,
         autoPathStrokes: [{ color: '#ffffff', width: 1, erase: false, pts: [[1, 1], [2, 2]] }],
         leave: false, autoPark: false, teleopPark: false, scouter: '', notes: '',
         startX: null, startY: null, startTile: '',
-        autoPollenMade: 0, autoPollenMissed: 0, teleopPollenMade: 0, teleopPollenMissed: 0,
-        teleopNectarMade: 0, teleopNectarMissed: 0, autoTips: 0, teleopTips: 0, cellElementsEnd: 0,
-        pollenFlower: 0, nectarFlower: 0, ownGarden: 0, opponentGarden: 0, minorFouls: 0, majorFouls: 0,
-        defense: false, brokeDown: false, brokeDownWhen: '', ratingDriver: '', ratingDefense: '', ratingHandlingDefense: '',
+        autoHiveMade: 0, teleopHiveMade: 0, teleopFlowerMade: 0, ownGarden: 0, autoTips: 0, teleopTips: 0,
+        card: '', defense: false, brokeDown: false, ratingDriver: '', ratingDefense: '',
       };
       matches.push(entry);
       startEditMatch('ct_edit1');
@@ -4790,19 +5158,14 @@ async function runSelfTests() {
     // QR: shorten/expand round trip, then the full encode -> split -> shuffle -> reassemble -> decode pipeline.
     try {
       const original = {
-        id: 'ct_qr1', schemaVersion: 5, matchType: 'Qualification', matchNumber: '901', teamNumber: '9101', alliance: 'blue',
+        id: 'ct_qr1', schemaVersion: 6, matchType: 'Qualification', matchNumber: '901', teamNumber: '9101', alliance: 'blue',
         scouter: 'Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, legacy: false,
         leave: true, autoPark: false, teleopPark: true,
         startX: 36, startY: 72, startTile: 'A3',
-        autoPollenMade: 3, autoPollenMissed: 1, teleopPollenMade: 2, teleopPollenMissed: 0,
-        teleopNectarMade: 1, teleopNectarMissed: 1, autoTips: 1, teleopTips: 2, cellElementsEnd: 3,
-        flowerTop_owner: 'blue', flowerTop_bottomNectar: '', flowerTop_count: 2,
-        flowerRight_owner: '', flowerRight_bottomNectar: '', flowerRight_count: 0,
-        flowerLeft_owner: '', flowerLeft_bottomNectar: '', flowerLeft_count: 0,
-        flowerBottom_owner: '', flowerBottom_bottomNectar: '', flowerBottom_count: 0,
-        pollenFlower: 1, nectarFlower: 1, ownGarden: 1, opponentGarden: 0,
-        minorFouls: 0, majorFouls: 0, defense: false, brokeDown: false, brokeDownWhen: '',
-        ratingDriver: 4, ratingDefense: '', ratingHandlingDefense: 3, legacyRating: null,
+        autoHiveMade: 3, teleopHiveMade: 2, teleopFlowerMade: 1, ownGarden: 1,
+        autoTips: 1, teleopTips: 2,
+        card: 'Yellow', defense: false, brokeDown: false,
+        ratingDriver: 4, ratingDefense: '',
         notes: 'test note',
         autoPathStrokes: [
           { color: '#ffffff', width: 2, erase: false, pts: [[10, 10], [20, 20], [30, 15]] },
@@ -4813,7 +5176,7 @@ async function runSelfTests() {
       const fieldsMatch = QR_KEY_MAP.every(([long]) => JSON.stringify(expandedDirect[long]) === JSON.stringify(original[long]));
       const strokesMatch = JSON.stringify(expandedDirect.autoPathStrokes) === JSON.stringify(original.autoPathStrokes);
 
-      const { b64url, compressed } = await encodeEntriesForQr([original]);
+      const { b64url, compressed } = await encodeEntriesForQr([original], []);
       const sessionId = (compressed ? 'g' : 'r') + 'selftestqr1';
       const urls = buildQrUrls(sessionId, b64url);
       const partsInfo = urls.map(u => {
@@ -4957,6 +5320,167 @@ async function runSelfTests() {
       schedule = savedSchedule; station = savedStation;
     } catch (err) { record('Settings: station change re-fills a schedule-sourced draft, leaves a hand-typed one alone', false, err.message); }
 
+    /* ── Phase 5 tests ── */
+
+    // Match form shows only the listed fields — removed fields/sections are
+    // gone from the DOM, the new/kept ones are present.
+    try {
+      const removedSelectors = ['#flowerGrid', '[data-stepper="autoPollenMissed"]', '[data-stepper="teleopPollenMissed"]',
+        '[data-stepper="teleopNectarMade"]', '[data-stepper="minorFouls"]', '[data-stepper="majorFouls"]',
+        '[data-stepper="opponentGarden"]', '[data-stepper="cellElementsEnd"]', '[data-rating="ratingHandlingDefense"]', '#brokeDownWhenField'];
+      const keptSelectors = ['[data-stepper="autoHiveMade"]', '[data-stepper="teleopHiveMade"]', '[data-stepper="teleopFlowerMade"]',
+        '[data-stepper="ownGarden"]', '#cardRow', '[data-rating="ratingDriver"]', '[data-rating="ratingDefense"]', '[data-toggle="brokeDown"]', '[data-toggle="defense"]'];
+      const removedStillPresent = removedSelectors.filter(sel => document.querySelector(sel));
+      const keptMissing = keptSelectors.filter(sel => !document.querySelector(sel));
+      const pass = removedStillPresent.length === 0 && keptMissing.length === 0;
+      record('Match form shows only the listed fields', pass, JSON.stringify({ removedStillPresent, keptMissing }));
+    } catch (err) { record('Match form shows only the listed fields', false, err.message); }
+
+    // Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1.
+    try {
+      const savedStation = station;
+      station = 'Red 2'; renderAllianceTipsVisibility();
+      const hiddenForRed2 = document.getElementById('allianceTipsCard').style.display === 'none';
+      station = 'Red 1'; renderAllianceTipsVisibility();
+      const shownForRed1 = document.getElementById('allianceTipsCard').style.display === 'block';
+      station = 'Blue 2'; renderAllianceTipsVisibility();
+      const hiddenForBlue2 = document.getElementById('allianceTipsCard').style.display === 'none';
+      station = 'Blue 1'; renderAllianceTipsVisibility();
+      const shownForBlue1 = document.getElementById('allianceTipsCard').style.display === 'block';
+      const pass = hiddenForRed2 && shownForRed1 && hiddenForBlue2 && shownForBlue1;
+      record('Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1', pass, JSON.stringify({ hiddenForRed2, shownForRed1, hiddenForBlue2, shownForBlue1 }));
+      station = savedStation;
+      renderAllianceTipsVisibility();
+    } catch (err) { record('Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1', false, err.message); }
+
+    // Defense Quality is forced to N/A and locked when Played Defense is off.
+    try {
+      const savedDraft = draft;
+      draft = { ...blankDraft(), defense: true, ratingDefense: 4 };
+      applyDefenseQualityLock();
+      const keptWhenOn = draft.ratingDefense === 4;
+      draft.defense = false;
+      applyDefenseQualityLock();
+      const forcedNAWhenOff = draft.ratingDefense === '';
+      const row = document.querySelector('.stars-row[data-rating="ratingDefense"]');
+      const lockedClassApplied = row.classList.contains('locked') && row.classList.contains('na');
+      const pass = keptWhenOn && forcedNAWhenOff && lockedClassApplied;
+      record('Defense Quality forced to N/A and locked when Played Defense is off', pass, JSON.stringify({ keptWhenOn, forcedNAWhenOff, lockedClassApplied }));
+      draft = savedDraft;
+      applyDefenseQualityLock();
+    } catch (err) { record('Defense Quality forced to N/A and locked when Played Defense is off', false, err.message); }
+
+    // "04321" and "4321" group together as one team.
+    try {
+      const m1 = blankEst({ id: 'ct_norm1', teamNumber: '04321', matchNumber: '950', autoHiveMade: 2 });
+      const m2 = blankEst({ id: 'ct_norm2', teamNumber: '4321', matchNumber: '951', autoHiveMade: 4 });
+      matches.push(m1, m2);
+      const stats = computeTeamStats(rankableMatches().filter(m => normTeam(m.teamNumber) === normTeam('4321')));
+      const pass = stats.matches === 2 && normTeam('04321') === normTeam('4321');
+      record('"04321" and "4321" group together as one team', pass, JSON.stringify({ matches: stats.matches, norm: normTeam('04321') }));
+      matches = matches.filter(m => m.id !== 'ct_norm1' && m.id !== 'ct_norm2');
+    } catch (err) { record('"04321" and "4321" group together as one team', false, err.message); }
+
+    // Two pit entries for the same team merge correctly (newest non-empty
+    // field wins, booleans always take the newest, notes/photos accumulate).
+    try {
+      const p1 = {
+        id: 'ct_pit1', schemaVersion: 3, teamNumber: '7001', teamName: 'Old Name', drivetrain: 'Mecanum',
+        canHive: true, canFlower: false, canGarden: false, canParkLZ: false, intake: ['Floor'], routines: [],
+        preferredSide: '', driverPractice: 'Some', notes: 'first note', scouter: 'Scout A', photoIds: ['imgA'],
+        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const p2 = {
+        id: 'ct_pit2', schemaVersion: 3, teamNumber: '7001', teamName: '', drivetrain: 'Swerve',
+        canHive: true, canFlower: true, canGarden: true, canParkLZ: false, intake: [],
+        routines: [{ name: 'R1', startX: 10, startY: 10, startTile: 'A1', description: '', claimedPoints: 5, reliability: 'Always' }],
+        preferredSide: 'Back wall', driverPractice: '', notes: 'second note', scouter: 'Scout B', photoIds: ['imgB'],
+        ts: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+      };
+      pits.push(p1, p2);
+      const merged = mergePitEntriesForTeam('7001');
+      const pass = merged.entryCount === 2 &&
+        merged.teamName === 'Old Name' && merged.drivetrain === 'Swerve' &&
+        merged.canFlower === true && merged.canGarden === true &&
+        merged.routines.length === 1 && merged.routines[0].name === 'R1' &&
+        merged.notesList.length === 2 && merged.photoIds.length === 2;
+      record('Two pit entries for the same team merge correctly', pass, JSON.stringify({
+        entryCount: merged.entryCount, teamName: merged.teamName, drivetrain: merged.drivetrain,
+        canFlower: merged.canFlower, canGarden: merged.canGarden, routines: merged.routines.length,
+        notes: merged.notesList.length, photos: merged.photoIds.length,
+      }));
+      pits = pits.filter(p => p.id !== 'ct_pit1' && p.id !== 'ct_pit2');
+    } catch (err) { record('Two pit entries for the same team merge correctly', false, err.message); }
+
+    // Pit routine round-trips (incl. start position) through a save/reload cycle.
+    try {
+      const savedPitDraft = pitDraft;
+      pitDraft = { ...blankPit() };
+      pitDraft.routines.push(blankRoutine());
+      renderPitRoutines();
+      const [sx, sy] = snapStartPosition(20, 20);
+      pitDraft.routines[0].startX = sx;
+      pitDraft.routines[0].startY = sy;
+      pitDraft.routines[0].startTile = tileOf(sx, sy);
+      pitDraft.routines[0].name = 'Test Routine';
+      pitDraft.routines[0].claimedPoints = 8;
+      pitDraft.routines[0].reliability = 'Usually';
+      const roundTrip = JSON.parse(JSON.stringify(pitDraft.routines)); // simulates the localStorage save/reload round trip
+      const pass = roundTrip.length === 1 && roundTrip[0].name === 'Test Routine' &&
+        roundTrip[0].startX === sx && roundTrip[0].startY === sy && roundTrip[0].startTile === pitDraft.routines[0].startTile &&
+        roundTrip[0].claimedPoints === 8 && roundTrip[0].reliability === 'Usually';
+      record('Pit routine round-trips including start position', pass, JSON.stringify(roundTrip[0]));
+      pitDraft = savedPitDraft;
+      renderPitRoutines();
+    } catch (err) { record('Pit routine round-trips including start position', false, err.message); }
+
+    // Pit entry round-trips through QR (photos deliberately excluded).
+    try {
+      const pitOriginal = {
+        id: 'ct_pitqr1', schemaVersion: 3, teamNumber: '8801', teamName: 'QR Pit Team', drivetrain: 'Tank / Differential',
+        scouter: 'QR Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false,
+        canHive: true, canFlower: false, canGarden: true, canParkLZ: false,
+        intake: ['Floor', 'Human Player'],
+        routines: [{ name: 'Left Auto', startX: 20, startY: 30, startTile: 'A2', description: 'desc', claimedPoints: 10, reliability: 'Always' }],
+        preferredSide: 'Audience wall', driverPractice: 'Lots', notes: 'pit note', photoIds: ['shouldNotTravel'],
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([], [pitOriginal]);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestpitqr';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const decoded = pits.find(p => p.id === 'ct_pitqr1');
+      const pass = !!lastResult && lastResult.complete && !!decoded &&
+        decoded.teamName === 'QR Pit Team' && decoded.canHive === true && decoded.canGarden === true &&
+        decoded.intake.length === 2 && decoded.routines.length === 1 && decoded.routines[0].name === 'Left Auto' &&
+        decoded.routines[0].startTile === 'A2' && decoded.photoIds.length === 0;
+      record('Pit entry round-trips through QR (photos excluded)', pass, JSON.stringify({
+        found: !!decoded, teamName: decoded && decoded.teamName, routines: decoded && decoded.routines, photoIds: decoded && decoded.photoIds,
+      }));
+      pits = pits.filter(p => p.id !== 'ct_pitqr1');
+    } catch (err) { record('Pit entry round-trips through QR (photos excluded)', false, err.message); }
+
+    // Compatibility conflict warning fires for overlapping most-common start
+    // squares, and stays silent for teams starting on opposite sides.
+    try {
+      const ourEntry = blankEst({ id: 'ct_compat_our', teamNumber: 'COMPATOUR', matchNumber: '960', startX: 9, startY: 60, startTile: 'A3' });
+      const theirEntryOverlap = blankEst({ id: 'ct_compat_theirs_overlap', teamNumber: 'COMPATOVL', matchNumber: '961', alliance: 'blue', startX: 12, startY: 62, startTile: 'A3' });
+      const theirEntryOpposite = blankEst({ id: 'ct_compat_theirs_opp', teamNumber: 'COMPATOPP', matchNumber: '962', alliance: 'blue', startX: 135, startY: 115, startTile: 'F6' });
+      matches.push(ourEntry, theirEntryOverlap, theirEntryOpposite);
+      const ourStats = computeTeamStats([ourEntry]);
+      const overlapStats = computeTeamStats([theirEntryOverlap]);
+      const oppositeStats = computeTeamStats([theirEntryOpposite]);
+      const overlapWarnings = computeCompatConflicts(ourStats, overlapStats);
+      const oppositeWarnings = computeCompatConflicts(ourStats, oppositeStats);
+      const pass = overlapWarnings.some(w => w.includes('overlap')) && oppositeWarnings.length === 0;
+      record('Compatibility conflict warning fires for overlapping starts, not for opposite sides', pass,
+        JSON.stringify({ overlapWarnings, oppositeWarnings }));
+      matches = matches.filter(m => !['ct_compat_our','ct_compat_theirs_overlap','ct_compat_theirs_opp'].includes(m.id));
+    } catch (err) { record('Compatibility conflict warning fires for overlapping starts, not for opposite sides', false, err.message); }
+
   } finally {
     // Restore real state exactly as it was before any test ran.
     matches = snapshot.matches;
@@ -4993,6 +5517,7 @@ async function runSelfTests() {
     renderStationUI();
     renderSchedulePreview();
     restoreDraftFieldsUI();
+    restorePitFieldsUI();
     document.getElementById('editingBar').style.display = snapshot.editingBarDisplay;
     document.getElementById('postSaveQrBanner').style.display = snapshot.postSaveQrBannerDisplay;
     renderData();
