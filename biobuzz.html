@@ -1570,7 +1570,7 @@ function computeTeamStats(entriesRaw) {
   entries.forEach(m => { if (m.card === 'Yellow') cardCounts.Yellow++; else if (m.card === 'Red') cardCounts.Red++; });
 
   return {
-    team: entries[0] ? entries[0].teamNumber : '',
+    team: entries[0] ? normTeam(entries[0].teamNumber) : '',
     matches: n,
     entries,
     total: statBlock(estimates.map(e => e.total)),
@@ -2556,14 +2556,10 @@ function renderAverages() {
 // team. The dropdown shows whichever raw spelling was typed most recently.
 function renderTeamSelect() {
   const sel = document.getElementById('teamSelect');
-  const byNorm = new Map();
-  matches.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(m => {
-    byNorm.set(normTeam(m.teamNumber), m.teamNumber);
-  });
-  const teams = [...byNorm.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
+  const teams = [...new Set(matches.map(m => normTeam(m.teamNumber)))].sort((a, b) => Number(a) - Number(b));
   const current = sel.value;
-  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(([norm, raw]) => `<option value="${esc(norm)}">#${esc(raw)}</option>`).join('');
-  if (teams.some(([norm]) => norm === current)) sel.value = current;
+  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(norm => `<option value="${esc(norm)}">#${esc(norm)}</option>`).join('');
+  if (teams.includes(current)) sel.value = current;
   sel.onchange = renderTeamDetail;
   renderTeamDetail();
 }
@@ -2852,6 +2848,7 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
     const est = computeEstimate(matches, m);
     return {
       ...m,
+      teamNumber: normTeam(m.teamNumber),
       est_auto: est.auto.toFixed(2), est_teleop: est.teleop.toFixed(2),
       est_endgame: est.endgame.toFixed(2), est_total: est.total.toFixed(2),
     };
@@ -2875,7 +2872,7 @@ document.getElementById('exportAllianceCsv').addEventListener('click', () => {
     if (seen.has(key)) return;
     seen.add(key);
     const recon = reconcileAlliance(matches, m);
-    const distinctTeams = distinctTeamEntries(allianceEntriesFor(matches, m)).map(e => e.teamNumber);
+    const distinctTeams = distinctTeamEntries(allianceEntriesFor(matches, m)).map(e => normTeam(e.teamNumber));
     const row = {
       matchType: m.matchType || 'Qualification', matchNumber: m.matchNumber, alliance: m.alliance,
       teamsScoutedCount: distinctTeams.length, teamNumbers: distinctTeams.join('; '),
@@ -2906,7 +2903,7 @@ document.getElementById('exportPitCsv').addEventListener('click', () => {
   const rows = normTeams.map(norm => {
     const merged = mergePitEntriesForTeam(norm);
     const row = {
-      teamNumber: merged.teamNumber, teamName: merged.teamName, drivetrain: merged.drivetrain,
+      teamNumber: norm, teamName: merged.teamName, drivetrain: merged.drivetrain,
       canHive: merged.canHive, canFlower: merged.canFlower, canGarden: merged.canGarden, canParkLZ: merged.canParkLZ,
       intake: (merged.intake || []).join('; '),
       preferredSide: merged.preferredSide, driverPractice: merged.driverPractice,
@@ -4316,15 +4313,11 @@ const COMPAT_COLOR_OURS = '#00e5ff', COMPAT_COLOR_THEIRS = '#ff4d6d';
 
 function renderCompatTeamSelect() {
   const sel = document.getElementById('compatTeamSelect');
-  const byNorm = new Map();
-  matches.slice().sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0)).forEach(m => {
-    byNorm.set(normTeam(m.teamNumber), m.teamNumber);
-  });
   const ourNorm = normTeam(ourTeamNumber);
-  const teams = [...byNorm.entries()].filter(([norm]) => norm !== ourNorm).sort((a, b) => Number(a[0]) - Number(b[0]));
+  const teams = [...new Set(matches.map(m => normTeam(m.teamNumber)))].filter(norm => norm !== ourNorm).sort((a, b) => Number(a) - Number(b));
   const current = sel.value;
-  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(([norm, raw]) => `<option value="${esc(norm)}">#${esc(raw)}</option>`).join('');
-  if (teams.some(([norm]) => norm === current)) sel.value = current;
+  sel.innerHTML = '<option value="">Select a team...</option>' + teams.map(norm => `<option value="${esc(norm)}">#${esc(norm)}</option>`).join('');
+  if (teams.includes(current)) sel.value = current;
   sel.onchange = renderCompatDetail;
   renderCompatDetail();
 }
@@ -4441,7 +4434,7 @@ function renderCompatDetail() {
   el.innerHTML = `
     ${conflicts.length ? `<div class="setup-warning">⚠ Autos may conflict: ${esc(conflicts.join('; '))}</div>` : ''}
     <div class="card">
-      <div class="card-title">Us (#${esc(ourTeamNumber)}) vs Them (#${esc(theirStats.team || theirNorm)})</div>
+      <div class="card-title">Us (#${esc(ourNorm)}) vs Them (#${esc(theirNorm)})</div>
       <table class="stats-grid">
         <tr><th></th><th class="num">Us</th><th class="num">Them</th></tr>
         ${compatRow('Avg Total', ourStats.avgTotal.toFixed(1), theirStats.avgTotal.toFixed(1))}
@@ -4476,9 +4469,9 @@ function renderCompatDetail() {
     </div>
     <div class="card">
       <div class="card-title">Pit Auto Routines</div>
-      <div class="est-breakdown" style="margin-bottom:6px;color:var(--text)">Us (#${esc(ourTeamNumber)})</div>
+      <div class="est-breakdown" style="margin-bottom:6px;color:var(--text)">Us (#${esc(ourNorm)})</div>
       ${ourPit && ourPit.routines.length ? ourPit.routines.map((r,i) => `<div class="review-row"><span class="k">${esc(r.name||'Routine '+(i+1))}</span><span>${esc(r.startTile||'—')} · ${Number(r.claimedPoints)||0} pts · ${esc(r.reliability||'—')}</span></div>`).join('') : '<div class="hint">No routines logged.</div>'}
-      <div class="est-breakdown" style="margin:10px 0 6px;color:var(--text)">Them (#${esc(theirStats.team || theirNorm)})</div>
+      <div class="est-breakdown" style="margin:10px 0 6px;color:var(--text)">Them (#${esc(theirNorm)})</div>
       ${theirPit && theirPit.routines.length ? theirPit.routines.map((r,i) => `<div class="review-row"><span class="k">${esc(r.name||'Routine '+(i+1))}</span><span>${esc(r.startTile||'—')} · ${Number(r.claimedPoints)||0} pts · ${esc(r.reliability||'—')}</span></div>`).join('') : '<div class="hint">No routines logged.</div>'}
     </div>
   `;
