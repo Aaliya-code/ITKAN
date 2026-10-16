@@ -1707,7 +1707,12 @@ function applyDefenseQualityLock() {
     row.querySelectorAll('.stars button').forEach(b => b.classList.remove('on'));
     if (hint) hint.textContent = '(off — turn on Played Defense to rate)';
   } else {
-    row.classList.remove('locked');
+    // .na alone (independent of .locked) sets pointer-events:none on the
+    // stars — it has to come off too, or the row stays unclickable even
+    // once unlocked. Matches Driver Skill's default "nothing picked yet"
+    // state: no na class at all, stars dim but tappable.
+    row.classList.remove('locked', 'na');
+    row.querySelector('.na-btn').classList.remove('active');
     if (hint) hint.textContent = '';
   }
 }
@@ -1896,11 +1901,6 @@ document.getElementById('saveMatchBtn').addEventListener('click', () => {
   if (!/^\d{1,5}$/.test(String(draft.teamNumber))) {
     showToast('Team # must be 1-5 digits', true);
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
-    return;
-  }
-  if (draft.brokeDown && !draft.brokeDownWhen) {
-    showToast('Pick when the robot broke down', true);
-    document.querySelector('#page-scout .step-nav button[data-step="endgame"]').click();
     return;
   }
   openReviewScreen();
@@ -5354,22 +5354,43 @@ async function runSelfTests() {
       renderAllianceTipsVisibility();
     } catch (err) { record('Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1', false, err.message); }
 
-    // Defense Quality is forced to N/A and locked when Played Defense is off.
+    // Defense Quality is forced to N/A and locked when Played Defense is off,
+    // and genuinely clickable again (not just unlocked in name) once it's on.
     try {
       const savedDraft = draft;
       draft = { ...blankDraft(), defense: true, ratingDefense: 4 };
       applyDefenseQualityLock();
       const keptWhenOn = draft.ratingDefense === 4;
+      const row = document.querySelector('.stars-row[data-rating="ratingDefense"]');
+      const clickableWhenOn = getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('na');
       draft.defense = false;
       applyDefenseQualityLock();
       const forcedNAWhenOff = draft.ratingDefense === '';
-      const row = document.querySelector('.stars-row[data-rating="ratingDefense"]');
       const lockedClassApplied = row.classList.contains('locked') && row.classList.contains('na');
-      const pass = keptWhenOn && forcedNAWhenOff && lockedClassApplied;
-      record('Defense Quality forced to N/A and locked when Played Defense is off', pass, JSON.stringify({ keptWhenOn, forcedNAWhenOff, lockedClassApplied }));
+      const blockedWhenOff = getComputedStyle(row).pointerEvents === 'none';
+      draft.defense = true;
+      applyDefenseQualityLock();
+      const clickableAfterReenabling = getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('na') && !row.classList.contains('locked');
+      const pass = keptWhenOn && clickableWhenOn && forcedNAWhenOff && lockedClassApplied && blockedWhenOff && clickableAfterReenabling;
+      record('Defense Quality forced to N/A+locked when off, genuinely clickable when on', pass, JSON.stringify({
+        keptWhenOn, clickableWhenOn, forcedNAWhenOff, lockedClassApplied, blockedWhenOff, clickableAfterReenabling,
+      }));
       draft = savedDraft;
       applyDefenseQualityLock();
-    } catch (err) { record('Defense Quality forced to N/A and locked when Played Defense is off', false, err.message); }
+    } catch (err) { record('Defense Quality forced to N/A+locked when off, genuinely clickable when on', false, err.message); }
+
+    // Broke Down needs only the toggle — Save must not block on a "when"
+    // field the form no longer has (brokeDownWhen was removed in Phase 5).
+    try {
+      const savedDraft = draft;
+      draft = { ...blankDraft(), matchType: 'Qualification', matchNumber: '970', teamNumber: '9701', alliance: 'red', brokeDown: true };
+      document.getElementById('reviewOverlay').style.display = 'none';
+      document.getElementById('saveMatchBtn').click();
+      const reviewOpened = document.getElementById('reviewOverlay').style.display === 'block';
+      record('Save proceeds with Broke Down on and no "when" field', reviewOpened, `reviewOverlay.display=${document.getElementById('reviewOverlay').style.display}`);
+      closeReviewScreen();
+      draft = savedDraft;
+    } catch (err) { record('Save proceeds with Broke Down on and no "when" field', false, err.message); }
 
     // "04321" and "4321" group together as one team.
     try {
