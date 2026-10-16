@@ -1874,6 +1874,10 @@ function startEditMatch(id) {
     _pCtx.clearRect(0, 0, PATH_W, PATH_H);
     replayStrokes(_pCtx, draft.autoPathStrokes || []);
   }
+  // Same reasoning as applyDraftSnapshot: the loaded ink didn't come from
+  // anything in the undo stack, so Undo must not be able to jump to it.
+  _pUndo = [];
+  _strokeUndo = [];
   document.getElementById('editingBarLabel').textContent = `Editing ${matchLabelOf(draft)} / #${draft.teamNumber}`;
   document.getElementById('editingBar').style.display = 'flex';
   document.querySelector('nav button[data-page="scout"]').click();
@@ -2027,18 +2031,39 @@ function restoreDraftFieldsUI() {
 async function applyDraftSnapshot(snap) {
   draft = { ...blankDraft(), ...snap };
   delete draft._savedAt;
-  restoreDraftFieldsUI();
-  try {
-    const inkUrl = await idbGetImage(DRAFT_INK_ID);
-    if (inkUrl && _pCtx) {
-      await new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => { _pCtx.clearRect(0, 0, PATH_W, PATH_H); _pCtx.drawImage(img, 0, 0); resolve(); };
-        img.onerror = () => resolve();
-        img.src = inkUrl;
-      });
+  restoreDraftFieldsUI(); // also redraws the start square (on _bgCtx, a separate canvas from the ink restore below)
+  if (_pCtx) {
+    _pCtx.clearRect(0, 0, PATH_W, PATH_H);
+    if (Array.isArray(draft.autoPathStrokes) && draft.autoPathStrokes.length) {
+      // Same path as startEditMatch(): replay the vector strokes in LOGICAL
+      // field-inch units, which draw correctly through _pCtx's DPR
+      // transform regardless of devicePixelRatio.
+      replayStrokes(_pCtx, draft.autoPathStrokes);
+    } else {
+      // Fallback for a draft saved before vector strokes existed. The saved
+      // PNG's natural pixel size is the DPR-scaled backing buffer it was
+      // captured from — _pCtx already has the DPR transform active, so
+      // drawImage(img, 0, 0) (natural size) would scale it a second time.
+      // Explicit PATH_W/PATH_H destination size draws it at its true
+      // logical size instead, same fix as captureAutoPathImage's compositing.
+      try {
+        const inkUrl = await idbGetImage(DRAFT_INK_ID);
+        if (inkUrl) {
+          await new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => { _pCtx.drawImage(img, 0, 0, PATH_W, PATH_H); resolve(); };
+            img.onerror = () => resolve();
+            img.src = inkUrl;
+          });
+        }
+      } catch (err) { console.error('Ink restore failed', err); }
     }
-  } catch (err) { console.error('Ink restore failed', err); }
+  }
+  // A restored draft's ink didn't come from anything in the undo stack —
+  // leaving stale entries there would let Undo jump to an unrelated (and
+  // possibly wrong-size, if DPR differs) prior snapshot.
+  _pUndo = [];
+  _strokeUndo = [];
   document.getElementById('draftBanner').style.display = 'none';
   showToast('Draft restored');
 }
@@ -5502,6 +5527,75 @@ async function runSelfTests() {
         JSON.stringify({ overlapWarnings, oppositeWarnings }));
       matches = matches.filter(m => !['ct_compat_our','ct_compat_theirs_overlap','ct_compat_theirs_opp'].includes(m.id));
     } catch (err) { record('Compatibility conflict warning fires for overlapping starts, not for opposite sides', false, err.message); }
+
+    // Hi-DPI draft-ink restore (applyDraftSnapshot's PNG fallback): a saved
+    // ink PNG's natural pixel size is the DPR-scaled backing buffer it was
+    // captured from, so drawing it onto an already-DPR-transformed context
+    // at natural size would double the scale. Simulates devicePixelRatio=2
+    // with dedicated detached canvases (independent of the real DPR, which
+    // may well be 1 in this test environment) and checks that the fixed
+    // drawImage(img, 0, 0, PATH_W, PATH_H) pattern restores the ink at the
+    // same logical bounding box it started at.
+    try {
+      const inkBoundingBoxLogical = (ctx, bufW, bufH, dpr) => {
+        const data = ctx.getImageData(0, 0, bufW, bufH).data;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let y = 0; y < bufH; y++) {
+          for (let x = 0; x < bufW; x++) {
+            if (data[(y * bufW + x) * 4 + 3] > 10) {
+              if (x < minX) minX = x; if (x > maxX) maxX = x;
+              if (y < minY) minY = y; if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return minX === Infinity ? null : { minX: minX / dpr, minY: minY / dpr, maxX: maxX / dpr, maxY: maxY / dpr };
+      };
+      const testDPR = 2;
+      const strokes = [{ color: '#ffffff', width: 3, erase: false, pts: [[30, 30], [80, 30], [80, 80]] }];
+
+      const srcCanvas = document.createElement('canvas');
+      srcCanvas.width = PATH_W * testDPR; srcCanvas.height = PATH_H * testDPR;
+      const srcCtx = srcCanvas.getContext('2d');
+      srcCtx.setTransform(testDPR, 0, 0, testDPR, 0, 0);
+      replayStrokes(srcCtx, strokes);
+      const beforeBox = inkBoundingBoxLogical(srcCtx, srcCanvas.width, srcCanvas.height, testDPR);
+      const pngUrl = srcCanvas.toDataURL('image/png');
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = reject;
+        im.src = pngUrl;
+      });
+
+      // Fixed pattern: explicit logical destination size.
+      const fixedCanvas = document.createElement('canvas');
+      fixedCanvas.width = PATH_W * testDPR; fixedCanvas.height = PATH_H * testDPR;
+      const fixedCtx = fixedCanvas.getContext('2d');
+      fixedCtx.setTransform(testDPR, 0, 0, testDPR, 0, 0);
+      fixedCtx.drawImage(img, 0, 0, PATH_W, PATH_H);
+      const afterBoxFixed = inkBoundingBoxLogical(fixedCtx, fixedCanvas.width, fixedCanvas.height, testDPR);
+
+      // Sanity check the test itself: the old buggy natural-size drawImage
+      // really would have scaled this up ~2x, so this test would have
+      // caught the regression rather than passing vacuously.
+      const buggyCanvas = document.createElement('canvas');
+      buggyCanvas.width = PATH_W * testDPR; buggyCanvas.height = PATH_H * testDPR;
+      const buggyCtx = buggyCanvas.getContext('2d');
+      buggyCtx.setTransform(testDPR, 0, 0, testDPR, 0, 0);
+      buggyCtx.drawImage(img, 0, 0);
+      const afterBoxBuggy = inkBoundingBoxLogical(buggyCtx, buggyCanvas.width, buggyCanvas.height, testDPR);
+
+      const TOL = 2; // "a couple of pixels"
+      const within = (a, b, tol) => Math.abs(a - b) <= tol;
+      const fixedMatches = !!beforeBox && !!afterBoxFixed &&
+        within(beforeBox.minX, afterBoxFixed.minX, TOL) && within(beforeBox.minY, afterBoxFixed.minY, TOL) &&
+        within(beforeBox.maxX, afterBoxFixed.maxX, TOL) && within(beforeBox.maxY, afterBoxFixed.maxY, TOL);
+      const buggyWasWrong = !!beforeBox && !!afterBoxBuggy && !within(beforeBox.maxX, afterBoxBuggy.maxX, TOL * 4);
+
+      const pass = fixedMatches && buggyWasWrong;
+      record('Hi-DPI draft-ink restore: bounding box matches before/after at simulated DPR=2 (not double-scaled)', pass,
+        JSON.stringify({ beforeBox, afterBoxFixed, afterBoxBuggy, fixedMatches, buggyWasWrong }));
+    } catch (err) { record('Hi-DPI draft-ink restore: bounding box matches before/after at simulated DPR=2 (not double-scaled)', false, err.message); }
 
   } finally {
     // Restore real state exactly as it was before any test ran.
