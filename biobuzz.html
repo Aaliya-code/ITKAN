@@ -482,10 +482,6 @@
         <span id="editingBarLabel"></span>
         <button class="btn btn-secondary btn-sm" id="editingCancelBtn">Cancel</button>
       </div>
-      <div class="editing-bar" id="postSaveQrBanner" style="display:none;background:rgba(62,207,142,.15);border-color:var(--green);color:var(--green);">
-        <span>Match saved.</span>
-        <button class="btn btn-primary btn-sm" id="postSaveQrBtn">Show QR</button>
-      </div>
       <div class="card">
         <div class="card-title">Match Info</div>
         <div class="field">
@@ -862,17 +858,6 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-title">QR Sync</div>
-      <div class="hint" id="unsentCountHint">0 unsent entries</div>
-      <div class="btn-row">
-        <button class="btn btn-secondary" id="showUnsentQrBtn">Show All Unsent as QR</button>
-      </div>
-      <div class="btn-row">
-        <button class="btn btn-secondary" id="scanQrBtn">Scan QR</button>
-      </div>
-      <div id="qrScanStatus" class="hint"></div>
-    </div>
-    <div class="card">
       <div class="card-title">Device Storage</div>
       <div class="hint" id="storageUsage">Checking storage usage…</div>
       <div class="hint" id="storagePersist">Checking storage persistence…</div>
@@ -923,34 +908,6 @@
   </div>
 </div>
 
-<div class="review-overlay" id="qrOverlay" style="display:none;">
-  <h2 class="section-title">Show QR to Receiving Device</h2>
-  <div class="card" style="text-align:center;">
-    <img id="qrImage" style="width:100%;max-width:320px;border-radius:8px;background:#fff;padding:12px;" />
-    <div class="hint" id="qrPartLabel" style="margin-top:8px;"></div>
-  </div>
-  <div class="btn-row">
-    <button class="btn btn-secondary" id="qrPrevBtn">◀ Prev</button>
-    <button class="btn btn-secondary" id="qrNextBtn">Next ▶</button>
-  </div>
-  <div class="review-actions">
-    <button class="btn btn-secondary" id="qrCloseBtn">Close</button>
-    <button class="btn btn-primary" id="qrMarkSentBtn">Mark as Sent</button>
-  </div>
-</div>
-
-<div class="review-overlay" id="scannerOverlay" style="display:none;">
-  <h2 class="section-title">Scan QR</h2>
-  <video id="scannerVideo" playsinline muted style="width:100%;border-radius:8px;background:#000;"></video>
-  <canvas id="scannerCanvas" style="display:none;"></canvas>
-  <div class="hint" id="scannerStatus" style="margin-top:8px;"></div>
-  <div class="review-actions">
-    <button class="btn btn-secondary" id="scannerCloseBtn">Close</button>
-  </div>
-</div>
-
-<script src="vendor/qrcode-generator.js"></script>
-<script src="vendor/jsQR.js"></script>
 <script>
 const LS_MATCHES = 'biobuzz2026';
 const LS_PIT = 'biobuzz2026_pit';
@@ -1216,12 +1173,11 @@ function migrateV3ToV4(m) {
 }
 
 // v4 -> v5: multi-device sync bookkeeping. updatedAt starts at the entry's
-// original ts (so an un-edited legacy entry doesn't look freshly touched);
-// sent tracks whether this device has shown it as a QR yet.
+// original ts (so an un-edited legacy entry doesn't look freshly touched)
+// and is used by the backup-restore merge rule (newer wins).
 function migrateV4ToV5(m) {
   if (m.schemaVersion >= 5) return false;
   if (m.updatedAt === undefined) m.updatedAt = m.ts || new Date().toISOString();
-  if (m.sent === undefined) m.sent = false;
   m.schemaVersion = 5;
   return true;
 }
@@ -1244,8 +1200,7 @@ function migrateV5ToV6(m) {
 }
 
 // Full v1->...->v6 pipeline for one match entry — used by both the on-load
-// migration and backup/QR import (so an old backup gets upgraded the same
-// way).
+// migration and backup import (so an old backup gets upgraded the same way).
 async function migrateEntryFull(m) {
   let changed = false;
   if (await migrateMatchEntry(m)) changed = true;
@@ -1295,7 +1250,6 @@ function migratePitEntryV3(p) {
   if (p.driverPractice === undefined) p.driverPractice = '';
   if (p.scouter === undefined) p.scouter = '';
   if (p.updatedAt === undefined) p.updatedAt = p.ts || new Date().toISOString();
-  if (p.sent === undefined) p.sent = false;
   p.schemaVersion = 3;
   return true;
 }
@@ -1360,7 +1314,7 @@ const blankPit = () => ({
   intake: [],
   routines: [],
   preferredSide: '', driverPractice: '',
-  notes: '', photoIds: [], sent: false,
+  notes: '', photoIds: [],
 });
 let pitDraft = blankPit();
 
@@ -1756,7 +1710,6 @@ document.querySelectorAll('.stars-row').forEach(row => {
 document.getElementById('f-notes').addEventListener('input', e => { draft.notes = e.target.value; saveDraftAutosave(); });
 
 function resetScoutForm() {
-  document.getElementById('postSaveQrBanner').style.display = 'none';
   draft = blankDraft();
   draft.scouter = persistedScouter;
   document.getElementById('f-matchNumber').value = '';
@@ -1914,10 +1867,10 @@ async function performActualSave() {
     const now = new Date().toISOString();
     let savedEntry, next;
     if (editingId) {
-      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: editingId, ts: oldEntry ? oldEntry.ts : now, updatedAt: now, sent: false };
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: editingId, ts: oldEntry ? oldEntry.ts : now, updatedAt: now };
       next = matches.map(m => String(m.id) === String(editingId) ? savedEntry : m);
     } else {
-      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: newEntryId(), ts: now, updatedAt: now, sent: false };
+      savedEntry = { ...draft, legacy: false, autoPathId, schemaVersion: 6, id: newEntryId(), ts: now, updatedAt: now };
       next = [...matches, savedEntry];
     }
     const ok = save(LS_MATCHES, next);
@@ -1934,9 +1887,6 @@ async function performActualSave() {
     exitEditMode();
     resetScoutForm();
     renderData();
-    lastSavedMatchId = savedEntry.id;
-    document.getElementById('postSaveQrBanner').style.display = 'flex';
-    updateUnsentCount();
   } catch (err) {
     console.error('Save match failed', err);
     showSaveError();
@@ -2367,10 +2317,10 @@ document.getElementById('savePitBtn').addEventListener('click', async () => {
     let entry, next;
     if (editingPitId) {
       const old = pits.find(p => String(p.id) === String(editingPitId));
-      entry = { ...pitDraft, schemaVersion: 3, id: editingPitId, ts: old ? old.ts : now, updatedAt: now, scouter: persistedScouter, sent: false };
+      entry = { ...pitDraft, schemaVersion: 3, id: editingPitId, ts: old ? old.ts : now, updatedAt: now, scouter: persistedScouter };
       next = pits.map(p => String(p.id) === String(editingPitId) ? entry : p);
     } else {
-      entry = { ...pitDraft, schemaVersion: 3, id: newEntryId(), ts: now, updatedAt: now, scouter: persistedScouter, sent: false };
+      entry = { ...pitDraft, schemaVersion: 3, id: newEntryId(), ts: now, updatedAt: now, scouter: persistedScouter };
       next = [...pits, entry];
     }
     const ok = save(LS_PIT, next);
@@ -2419,7 +2369,6 @@ function renderData() {
   renderAllianceMatchSelect();
   renderCompatTeamSelect();
   renderPicker();
-  updateUnsentCount();
 }
 
 // Ids are compared as strings throughout — entries may carry old numeric
@@ -2481,7 +2430,7 @@ function renderMatchList() {
     <div class="entry">
       <div class="entry-top">
         <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
-        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}</span>
+        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}</span>
       </div>
       <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.legacyRating ? '· legacy rating ' + '★'.repeat(safeRating(m.legacyRating)) : ''}</div>
       <div class="entry-stats">
@@ -2495,17 +2444,12 @@ function renderMatchList() {
       ${m.notes ? `<div class="entry-meta" style="margin-top:6px;">"${esc(m.notes)}"</div>` : ''}
       <div class="entry-actions">
         <button class="btn btn-secondary btn-sm" data-editmatch="${esc(m.id)}">Edit</button>
-        <button class="btn btn-secondary btn-sm" data-qrmatch="${esc(m.id)}">Show QR</button>
         <button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button>
       </div>
     </div>
   `;
   }).join('');
   el.querySelectorAll('[data-editmatch]').forEach(b => b.addEventListener('click', () => startEditMatch(b.dataset.editmatch)));
-  el.querySelectorAll('[data-qrmatch]').forEach(b => b.addEventListener('click', () => {
-    const entry = matches.find(m => String(m.id) === String(b.dataset.qrmatch));
-    if (entry) openQrForEntries([entry]);
-  }));
   el.querySelectorAll('[data-delmatch]').forEach(b => b.addEventListener('click', () => deleteMatch(b.dataset.delmatch)));
 }
 
@@ -2962,8 +2906,7 @@ document.getElementById('exportJson').addEventListener('click', async () => {
 // Shared updatedAt-based merge (task 6, Phase 4): when an incoming entry's
 // id already exists, the one with the newer updatedAt (falling back to ts)
 // wins; ids are compared as strings. ISO timestamps sort correctly as
-// plain strings, so no Date parsing is needed. Used by both backup restore
-// and QR import.
+// plain strings, so no Date parsing is needed. Used by backup restore.
 function mergeEntriesByUpdatedAt(existing, incoming) {
   const byId = new Map(existing.map(e => [String(e.id), e]));
   let added = 0, updated = 0, skipped = 0;
@@ -3826,309 +3769,6 @@ document.getElementById('scheduleClearBtn').addEventListener('click', () => {
 });
 renderSchedulePreview();
 
-/* ══════════ QR TRANSFER (tasks 10-11, Phase 4) ══════════
-   Payload: match entries only (not pit), short keys, no images, strokes
-   included, gzip via CompressionStream when available. Split into ≤700
-   char URLs of the form biobuzz.html#import=<sessionId>.<part>.<total>.<data>,
-   where sessionId is prefixed 'g'/'r' to record whether the payload is
-   gzipped (keeps exactly the 4 dot-separated fields the spec asked for,
-   instead of adding a 5th). */
-
-// Long key -> short key, in a fixed order so both sides agree without
-// transmitting the map itself. Per-entry `sent` is deliberately NOT
-// included — it's local bookkeeping for the SENDING device, meaningless
-// on the receiver, which always starts an incoming entry as unsent.
-const QR_KEY_MAP = [
-  ['id','i'], ['matchType','mt'], ['matchNumber','mn'], ['teamNumber','tn'], ['alliance','al'],
-  ['scouter','sc'], ['ts','ts'], ['updatedAt','u'], ['legacy','lg'], ['schemaVersion','sv'],
-  ['leave','lv'], ['autoPark','ap'], ['teleopPark','tp'],
-  ['startX','sx'], ['startY','sy'], ['startTile','st'],
-  ['autoHiveMade','ahm'], ['teleopHiveMade','thm'], ['teleopFlowerMade','tfm'], ['ownGarden','og'],
-  ['autoTips','at'], ['teleopTips','tt'],
-  ['card','cd'], ['defense','df'], ['brokeDown','bd'],
-  ['ratingDriver','rd'], ['ratingDefense','rdf'],
-  ['notes','no'],
-];
-const QR_STROKE_KEY_MAP = [['color','c'], ['width','w'], ['erase','e'], ['pts','p']];
-function shortenEntry(m) {
-  const out = {};
-  QR_KEY_MAP.forEach(([long, short]) => { if (m[long] !== undefined) out[short] = m[long]; });
-  out.aps = (Array.isArray(m.autoPathStrokes) ? m.autoPathStrokes : []).map(st => {
-    const s = {};
-    QR_STROKE_KEY_MAP.forEach(([long, short]) => { if (st[long] !== undefined) s[short] = st[long]; });
-    return s;
-  });
-  return out;
-}
-function expandEntry(s) {
-  const out = {};
-  QR_KEY_MAP.forEach(([long, short]) => { if (s[short] !== undefined) out[long] = s[short]; });
-  out.autoPathStrokes = (Array.isArray(s.aps) ? s.aps : []).map(st => {
-    const o = {};
-    QR_STROKE_KEY_MAP.forEach(([long, short]) => { if (st[short] !== undefined) o[long] = st[short]; });
-    return o;
-  });
-  out.sent = false; // always unsent on arrival — this device hasn't transmitted it onward
-  out.autoPathId = null; // images never travel over QR; sweepOrphanImages leaves this alone (null, not a dangling id)
-  return out;
-}
-
-// Pit entries ride along in the same QR payload (task 7, Phase 5) — minus
-// photos, which only travel via backup JSON.
-const PIT_KEY_MAP = [
-  ['id','i'], ['teamNumber','tn'], ['teamName','tm'], ['drivetrain','dt'], ['scouter','sc'],
-  ['ts','ts'], ['updatedAt','u'], ['schemaVersion','sv'],
-  ['canHive','ch'], ['canFlower','cf'], ['canGarden','cg'], ['canParkLZ','cp'],
-  ['intake','ik'], ['routines','rt'],
-  ['preferredSide','ps'], ['driverPractice','dp'],
-  ['notes','no'],
-];
-function shortenPit(p) {
-  const out = {};
-  PIT_KEY_MAP.forEach(([long, short]) => { if (p[long] !== undefined) out[short] = p[long]; });
-  return out;
-}
-function expandPit(s) {
-  const out = {};
-  PIT_KEY_MAP.forEach(([long, short]) => { if (s[short] !== undefined) out[long] = s[short]; });
-  out.sent = false;
-  out.photoIds = []; // photos never travel over QR — backup JSON only
-  return out;
-}
-
-function bytesToBase64Url(bytes) {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-function base64UrlToBytes(str) {
-  str = str.replace(/-/g, '+').replace(/_/g, '/');
-  while (str.length % 4) str += '=';
-  const bin = atob(str);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-async function gzipBytes(bytes) {
-  const cs = new CompressionStream('gzip');
-  const writer = cs.writable.getWriter();
-  writer.write(bytes); writer.close();
-  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
-}
-async function gunzipBytes(bytes) {
-  const ds = new DecompressionStream('gzip');
-  const writer = ds.writable.getWriter();
-  writer.write(bytes); writer.close();
-  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
-}
-
-async function encodeEntriesForQr(matchEntries, pitEntries) {
-  const payload = { m: matchEntries.map(shortenEntry), p: (pitEntries || []).map(shortenPit) };
-  const json = JSON.stringify(payload);
-  let bytes = new TextEncoder().encode(json);
-  let compressed = false;
-  if (typeof CompressionStream !== 'undefined') {
-    try { bytes = await gzipBytes(bytes); compressed = true; } catch (err) { compressed = false; }
-  }
-  return { b64url: bytesToBase64Url(bytes), compressed };
-}
-const QR_CHUNK_CHARS = 600; // data chars per part; + url/session overhead keeps the full URL under ~700
-function buildQrUrls(sessionId, b64url) {
-  const dataParts = [];
-  for (let i = 0; i < b64url.length; i += QR_CHUNK_CHARS) dataParts.push(b64url.slice(i, i + QR_CHUNK_CHARS));
-  const total = dataParts.length || 1;
-  const origin = location.origin + location.pathname;
-  return dataParts.length ? dataParts.map((p, idx) => `${origin}#import=${sessionId}.${idx + 1}.${total}.${p}`)
-                           : [`${origin}#import=${sessionId}.1.1.`];
-}
-
-let qrState = { urls: [], index: 0, entryIds: [], pitIds: [] };
-async function openQrForEntries(matchEntries, pitEntries) {
-  pitEntries = pitEntries || [];
-  if (!matchEntries.length && !pitEntries.length) { showToast('Nothing to show', true); return; }
-  const { b64url, compressed } = await encodeEntriesForQr(matchEntries, pitEntries);
-  const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
-  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: matchEntries.map(e => String(e.id)), pitIds: pitEntries.map(p => String(p.id)) };
-  renderQrPart();
-  document.getElementById('qrOverlay').style.display = 'block';
-}
-function renderQrPart() {
-  const url = qrState.urls[qrState.index];
-  const qr = qrcode(0, 'L');
-  qr.addData(url);
-  qr.make();
-  document.getElementById('qrImage').src = qr.createDataURL(4, 8);
-  document.getElementById('qrPartLabel').textContent = `Part ${qrState.index + 1} of ${qrState.urls.length}`;
-  document.getElementById('qrPrevBtn').disabled = qrState.index === 0;
-  document.getElementById('qrNextBtn').disabled = qrState.index === qrState.urls.length - 1;
-}
-document.getElementById('qrPrevBtn').addEventListener('click', () => { if (qrState.index > 0) { qrState.index--; renderQrPart(); } });
-document.getElementById('qrNextBtn').addEventListener('click', () => { if (qrState.index < qrState.urls.length - 1) { qrState.index++; renderQrPart(); } });
-document.getElementById('qrCloseBtn').addEventListener('click', () => { document.getElementById('qrOverlay').style.display = 'none'; });
-document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
-  const ids = new Set(qrState.entryIds);
-  const pitIds = new Set(qrState.pitIds);
-  matches = matches.map(m => ids.has(String(m.id)) ? { ...m, sent: true } : m);
-  pits = pits.map(p => pitIds.has(String(p.id)) ? { ...p, sent: true } : p);
-  save(LS_MATCHES, matches);
-  save(LS_PIT, pits);
-  showToast('Marked as sent');
-  document.getElementById('qrOverlay').style.display = 'none';
-  renderData();
-  updateUnsentCount();
-});
-
-function updateUnsentCount() {
-  const el = document.getElementById('unsentCountHint');
-  if (el) el.textContent = `${matches.filter(m => !m.sent).length + pits.filter(p => !p.sent).length} unsent entries`;
-}
-document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
-
-let lastSavedMatchId = null;
-document.getElementById('postSaveQrBtn').addEventListener('click', () => {
-  const entry = matches.find(m => String(m.id) === String(lastSavedMatchId));
-  if (entry) openQrForEntries([entry], []);
-  document.getElementById('postSaveQrBanner').style.display = 'none';
-});
-
-/* ══════════ QR / #import= RECEIVING (task 11, Phase 4) ══════════
-   Shared by both receive paths: the in-app scanner and the #import= URL
-   hash (e.g. after the iPad Camera app scans a code). Parts can arrive in
-   any order and across separate page loads — a session's parts persist in
-   localStorage until all of them are in, then merge via the same
-   updatedAt-wins rule as backup restore (task 6). */
-const LS_QR_BUFFER = 'biobuzz2026_qrbuffer';
-function loadQrBuffer() { try { return JSON.parse(localStorage.getItem(LS_QR_BUFFER)) || {}; } catch(e) { return {}; } }
-function saveQrBuffer(buf) { try { localStorage.setItem(LS_QR_BUFFER, JSON.stringify(buf)); } catch(e) {} }
-
-async function handleImportPart(sessionId, partNum, total, dataChunk) {
-  const buf = loadQrBuffer();
-  if (!buf[sessionId]) buf[sessionId] = { total, parts: {} };
-  buf[sessionId].parts[partNum] = dataChunk;
-  const receivedCount = Object.keys(buf[sessionId].parts).length;
-  if (receivedCount < buf[sessionId].total) {
-    saveQrBuffer(buf);
-    return { complete: false, received: receivedCount, total: buf[sessionId].total };
-  }
-  let full = '';
-  for (let i = 1; i <= buf[sessionId].total; i++) full += buf[sessionId].parts[i] || '';
-  delete buf[sessionId];
-  saveQrBuffer(buf);
-  const compressed = sessionId.startsWith('g');
-  let bytes = base64UrlToBytes(full);
-  if (compressed) { try { bytes = await gunzipBytes(bytes); } catch (err) { return { complete: true, error: 'Decompression failed' }; } }
-  let payload;
-  try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
-  const fullEntries = (payload.m || []).map(expandEntry);
-  for (const e of fullEntries) await migrateEntryFull(e);
-  const rm = mergeEntriesByUpdatedAt(matches, fullEntries);
-  matches = rm.merged;
-  save(LS_MATCHES, matches);
-
-  const fullPits = (payload.p || []).map(expandPit);
-  for (const p of fullPits) await migratePitEntryFull(p);
-  const rp = mergeEntriesByUpdatedAt(pits, fullPits);
-  pits = rp.merged;
-  save(LS_PIT, pits);
-
-  renderData();
-  updateUnsentCount();
-  return {
-    complete: true,
-    added: rm.added + rp.added, updated: rm.updated + rp.updated, skipped: rm.skipped + rp.skipped,
-  };
-}
-
-// #import=<sessionId>.<part>.<total>.<data> on load (e.g. the iPad Camera
-// app scanned a code and opened this URL). Clears the hash immediately so
-// a reload never reprocesses the same part.
-async function checkImportHash() {
-  const hash = location.hash;
-  if (!hash.startsWith('#import=')) return;
-  const raw = hash.slice('#import='.length);
-  const firstDot = raw.indexOf('.');
-  const secondDot = raw.indexOf('.', firstDot + 1);
-  const thirdDot = raw.indexOf('.', secondDot + 1);
-  history.replaceState(null, '', location.pathname + location.search);
-  if (firstDot < 0 || secondDot < 0 || thirdDot < 0) return;
-  const sessionId = raw.slice(0, firstDot);
-  const partNum = Number(raw.slice(firstDot + 1, secondDot));
-  const total = Number(raw.slice(secondDot + 1, thirdDot));
-  const data = raw.slice(thirdDot + 1);
-  if (!sessionId || !partNum || !total) return;
-  const result = await handleImportPart(sessionId, partNum, total, data);
-  if (result.complete) {
-    showToast(result.error || `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`, !!result.error);
-  } else {
-    showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
-  }
-}
-
-/* ══════════ IN-APP SCANNER (task 11b, Phase 4) ══════════
-   getUserMedia + jsQR. Camera access needs https or localhost — this is
-   meant for the lead scout's Mac at http://localhost:8081/biobuzz.html.
-   Elsewhere (plain http on the LAN IP/.local address) getUserMedia is
-   unavailable and we show the fallback message instead of failing silently. */
-let scannerStream = null, scannerRAF = null, lastScannedText = null;
-async function startQrScanner() {
-  const statusEl = document.getElementById('qrScanStatus');
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusEl.textContent = 'Camera scanning needs this page opened at localhost on the server Mac — or scan with the iPad Camera app instead.';
-    return;
-  }
-  try {
-    scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-  } catch (err) {
-    statusEl.textContent = 'Camera access denied or unavailable.';
-    return;
-  }
-  lastScannedText = null;
-  document.getElementById('scannerStatus').textContent = 'Point the camera at a QR code…';
-  document.getElementById('scannerOverlay').style.display = 'block';
-  const video = document.getElementById('scannerVideo');
-  video.srcObject = scannerStream;
-  await video.play();
-  const canvas = document.getElementById('scannerCanvas');
-  const ctx = canvas.getContext('2d');
-  const scanFrame = () => {
-    if (!scannerStream) return;
-    if (video.readyState === video.HAVE_ENOUGH_DATA) {
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(imageData.data, imageData.width, imageData.height);
-      if (code && code.data) handleScannedUrl(code.data);
-    }
-    scannerRAF = requestAnimationFrame(scanFrame);
-  };
-  scanFrame();
-}
-function stopQrScanner() {
-  if (scannerRAF) cancelAnimationFrame(scannerRAF);
-  scannerRAF = null;
-  if (scannerStream) { scannerStream.getTracks().forEach(t => t.stop()); scannerStream = null; }
-  document.getElementById('scannerOverlay').style.display = 'none';
-}
-async function handleScannedUrl(text) {
-  if (text === lastScannedText) return; // same code still in frame — don't reprocess every tick
-  lastScannedText = text;
-  let u;
-  try { u = new URL(text); } catch (err) { return; }
-  if (!u.hash.startsWith('#import=')) return;
-  const raw = u.hash.slice('#import='.length);
-  const bits = raw.split('.');
-  if (bits.length < 4) return;
-  const sessionId = bits[0], partNum = Number(bits[1]), total = Number(bits[2]), data = bits.slice(3).join('.');
-  if (!sessionId || !partNum || !total) return;
-  const result = await handleImportPart(sessionId, partNum, total, data);
-  document.getElementById('scannerStatus').textContent = result.complete
-    ? (result.error || `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`)
-    : `${result.received} of ${result.total} received — keep scanning`;
-  if (result.complete) setTimeout(stopQrScanner, 1500);
-}
-document.getElementById('scanQrBtn').addEventListener('click', startQrScanner);
-document.getElementById('scannerCloseBtn').addEventListener('click', stopQrScanner);
-
 /* ══════════ SETUP AUTO-FILL + ADVANCE + VALIDATION (task 3, Phase 4) ══════════ */
 let editingId = null; // set by Edit (task 5); auto-fill never touches an edit in progress
 let autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
@@ -4655,9 +4295,7 @@ async function runSelfTests() {
     editingId,
     editingPitId,
     lsSchedule: (() => { try { return localStorage.getItem(LS_SCHEDULE); } catch(e) { return null; } })(),
-    lsQrBuffer: (() => { try { return localStorage.getItem(LS_QR_BUFFER); } catch(e) { return null; } })(),
     editingBarDisplay: document.getElementById('editingBar').style.display,
-    postSaveQrBannerDisplay: document.getElementById('postSaveQrBanner').style.display,
   };
 
   try {
@@ -5112,7 +4750,7 @@ async function runSelfTests() {
       const origTs = new Date(Date.now() - 100000).toISOString();
       const entry = {
         id: 'ct_edit1', schemaVersion: 6, matchType: 'Qualification', matchNumber: '801', teamNumber: '8801', alliance: 'red',
-        ts: origTs, updatedAt: origTs, sent: true, autoPathId: oldImgId,
+        ts: origTs, updatedAt: origTs, autoPathId: oldImgId,
         autoPathStrokes: [{ color: '#ffffff', width: 1, erase: false, pts: [[1, 1], [2, 2]] }],
         leave: false, autoPark: false, teleopPark: false, scouter: '', notes: '',
         startX: null, startY: null, startTile: '',
@@ -5127,10 +4765,10 @@ async function runSelfTests() {
       const saved = matches.find(m => m.id === 'ct_edit1');
       const imageStillExists = await idbGetImage(oldImgId);
       const pass = strokesIntactAfterLoad && !!saved && saved.id === 'ct_edit1' && saved.ts === origTs &&
-        saved.updatedAt > origTs && saved.sent === false && saved.leave === true && !imageStillExists;
+        saved.updatedAt > origTs && saved.leave === true && !imageStillExists;
       record('Edit round trip: same id, newer updatedAt, old image deleted, strokes intact', pass, JSON.stringify({
         strokesIntactAfterLoad, savedId: saved && saved.id, tsKept: saved && saved.ts === origTs,
-        updatedAtNewer: saved && saved.updatedAt > origTs, sentReset: saved && saved.sent, imageDeleted: !imageStillExists,
+        updatedAtNewer: saved && saved.updatedAt > origTs, imageDeleted: !imageStillExists,
       }));
       if (saved && saved.autoPathId) { try { await idbDeleteImage(saved.autoPathId); imgCache.delete(saved.autoPathId); } catch (e) {} }
       matches = matches.filter(m => m.id !== 'ct_edit1');
@@ -5155,95 +4793,6 @@ async function runSelfTests() {
       record('Merge: newer updatedAt replaces, older skipped, counts correct', pass,
         JSON.stringify(r.merged.map(e => ({ id: e.id, val: e.val }))) + ` added=${r.added} updated=${r.updated} skipped=${r.skipped}`);
     } catch (err) { record('Merge: newer updatedAt replaces, older skipped, counts correct', false, err.message); }
-
-    // QR: shorten/expand round trip, then the full encode -> split -> shuffle -> reassemble -> decode pipeline.
-    try {
-      const original = {
-        id: 'ct_qr1', schemaVersion: 6, matchType: 'Qualification', matchNumber: '901', teamNumber: '9101', alliance: 'blue',
-        scouter: 'Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, legacy: false,
-        leave: true, autoPark: false, teleopPark: true,
-        startX: 36, startY: 72, startTile: 'A3',
-        autoHiveMade: 3, teleopHiveMade: 2, teleopFlowerMade: 1, ownGarden: 1,
-        autoTips: 1, teleopTips: 2,
-        card: 'Yellow', defense: false, brokeDown: false,
-        ratingDriver: 4, ratingDefense: '',
-        notes: 'test note',
-        autoPathStrokes: [
-          { color: '#ffffff', width: 2, erase: false, pts: [[10, 10], [20, 20], [30, 15]] },
-          { color: '#f0c040', width: 24, erase: true, pts: [[15, 15], [25, 25]] },
-        ],
-      };
-      const expandedDirect = expandEntry(shortenEntry(original));
-      const fieldsMatch = QR_KEY_MAP.every(([long]) => JSON.stringify(expandedDirect[long]) === JSON.stringify(original[long]));
-      const strokesMatch = JSON.stringify(expandedDirect.autoPathStrokes) === JSON.stringify(original.autoPathStrokes);
-
-      const { b64url, compressed } = await encodeEntriesForQr([original], []);
-      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr1';
-      const urls = buildQrUrls(sessionId, b64url);
-      const partsInfo = urls.map(u => {
-        const bits = u.split('#import=')[1].split('.');
-        return { sessionId: bits[0], part: Number(bits[1]), total: Number(bits[2]), data: bits.slice(3).join('.') };
-      });
-      const shuffled = [...partsInfo].sort(() => Math.random() - 0.5);
-      let lastResult;
-      for (const p of shuffled) lastResult = await handleImportPart(p.sessionId, p.part, p.total, p.data);
-      const decoded = matches.find(m => m.id === 'ct_qr1');
-      const pass = fieldsMatch && strokesMatch && !!lastResult && lastResult.complete && lastResult.added === 1 &&
-        !!decoded && decoded.matchNumber === '901' && decoded.teamNumber === '9101' && decoded.sent === false &&
-        JSON.stringify(decoded.autoPathStrokes) === JSON.stringify(original.autoPathStrokes);
-      record('QR: encode -> split -> shuffle -> reassemble -> decode equals original', pass, JSON.stringify({
-        fieldsMatch, strokesMatch, complete: lastResult && lastResult.complete, added: lastResult && lastResult.added, compressed, urlCount: urls.length,
-      }));
-      matches = matches.filter(m => m.id !== 'ct_qr1');
-    } catch (err) { record('QR: encode -> split -> shuffle -> reassemble -> decode equals original', false, err.message); }
-
-    // QR: same pipeline with CompressionStream unavailable (uncompressed fallback).
-    try {
-      const realCS = window.CompressionStream;
-      window.CompressionStream = undefined;
-      const original2 = {
-        id: 'ct_qr2', schemaVersion: 5, matchType: 'Practice', matchNumber: '902', teamNumber: '9102', alliance: 'red',
-        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [],
-      };
-      const { b64url, compressed } = await encodeEntriesForQr([original2]);
-      window.CompressionStream = realCS;
-      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr2';
-      const urls = buildQrUrls(sessionId, b64url);
-      let lastResult;
-      for (const u of urls) {
-        const bits = u.split('#import=')[1].split('.');
-        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
-      }
-      const decoded = matches.find(m => m.id === 'ct_qr2');
-      const pass = compressed === false && !!decoded && decoded.matchNumber === '902' && decoded.teamNumber === '9102';
-      record('QR: round trip without CompressionStream (uncompressed fallback)', pass, JSON.stringify({ compressed, found: !!decoded }));
-      matches = matches.filter(m => m.id !== 'ct_qr2');
-    } catch (err) { record('QR: round trip without CompressionStream (uncompressed fallback)', false, err.message); }
-
-    // #import= hash path: parts simulated as arriving across separate calls (one per "page load") reassemble correctly, in order.
-    try {
-      const filler = Array.from({ length: 500 }, () => Math.random().toString(36).slice(2)).join(''); // incompressible-ish, forces multiple QR parts
-      const original3 = {
-        id: 'ct_qr3', schemaVersion: 5, matchType: 'Qualification', matchNumber: '903', teamNumber: '9103', alliance: 'blue',
-        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [], notes: filler,
-      };
-      const { b64url, compressed } = await encodeEntriesForQr([original3]);
-      const sessionId = (compressed ? 'g' : 'r') + 'selftestqr3';
-      const urls = buildQrUrls(sessionId, b64url);
-      const hasMultipleParts = urls.length >= 2;
-      const results = [];
-      for (const u of urls) {
-        const bits = u.split('#import=')[1].split('.');
-        results.push(await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.')));
-      }
-      const allButLastIncomplete = results.slice(0, -1).every(r => !r.complete);
-      const lastComplete = results.length > 0 && results[results.length - 1].complete;
-      const decoded = matches.find(m => m.id === 'ct_qr3');
-      const pass = hasMultipleParts && allButLastIncomplete && lastComplete && !!decoded && decoded.notes === filler;
-      record('#import= hash path: parts arriving across separate calls reassemble correctly', pass,
-        JSON.stringify({ parts: urls.length, allButLastIncomplete, lastComplete, found: !!decoded }));
-      matches = matches.filter(m => m.id !== 'ct_qr3');
-    } catch (err) { record('#import= hash path: parts arriving across separate calls reassemble correctly', false, err.message); }
 
     // Hi-DPI canvas: ink layer's backing buffer is PATH_W/H * DPR.
     try {
@@ -5456,35 +5005,6 @@ async function runSelfTests() {
       renderPitRoutines();
     } catch (err) { record('Pit routine round-trips including start position', false, err.message); }
 
-    // Pit entry round-trips through QR (photos deliberately excluded).
-    try {
-      const pitOriginal = {
-        id: 'ct_pitqr1', schemaVersion: 3, teamNumber: '8801', teamName: 'QR Pit Team', drivetrain: 'Tank / Differential',
-        scouter: 'QR Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false,
-        canHive: true, canFlower: false, canGarden: true, canParkLZ: false,
-        intake: ['Floor', 'Human Player'],
-        routines: [{ name: 'Left Auto', startX: 20, startY: 30, startTile: 'A2', description: 'desc', claimedPoints: 10, reliability: 'Always' }],
-        preferredSide: 'Audience wall', driverPractice: 'Lots', notes: 'pit note', photoIds: ['shouldNotTravel'],
-      };
-      const { b64url, compressed } = await encodeEntriesForQr([], [pitOriginal]);
-      const sessionId = (compressed ? 'g' : 'r') + 'selftestpitqr';
-      const urls = buildQrUrls(sessionId, b64url);
-      let lastResult;
-      for (const u of urls) {
-        const bits = u.split('#import=')[1].split('.');
-        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
-      }
-      const decoded = pits.find(p => p.id === 'ct_pitqr1');
-      const pass = !!lastResult && lastResult.complete && !!decoded &&
-        decoded.teamName === 'QR Pit Team' && decoded.canHive === true && decoded.canGarden === true &&
-        decoded.intake.length === 2 && decoded.routines.length === 1 && decoded.routines[0].name === 'Left Auto' &&
-        decoded.routines[0].startTile === 'A2' && decoded.photoIds.length === 0;
-      record('Pit entry round-trips through QR (photos excluded)', pass, JSON.stringify({
-        found: !!decoded, teamName: decoded && decoded.teamName, routines: decoded && decoded.routines, photoIds: decoded && decoded.photoIds,
-      }));
-      pits = pits.filter(p => p.id !== 'ct_pitqr1');
-    } catch (err) { record('Pit entry round-trips through QR (photos excluded)', false, err.message); }
-
     // Compatibility conflict warning fires for overlapping most-common start
     // squares, and stays silent for teams starting on opposite sides.
     try {
@@ -5535,13 +5055,11 @@ async function runSelfTests() {
     editingId = snapshot.editingId;
     editingPitId = snapshot.editingPitId;
     try { if (snapshot.lsSchedule !== null) localStorage.setItem(LS_SCHEDULE, snapshot.lsSchedule); else localStorage.removeItem(LS_SCHEDULE); } catch(e) {}
-    try { if (snapshot.lsQrBuffer !== null) localStorage.setItem(LS_QR_BUFFER, snapshot.lsQrBuffer); else localStorage.removeItem(LS_QR_BUFFER); } catch(e) {}
     renderStationUI();
     renderSchedulePreview();
     restoreDraftFieldsUI();
     restorePitFieldsUI();
     document.getElementById('editingBar').style.display = snapshot.editingBarDisplay;
-    document.getElementById('postSaveQrBanner').style.display = snapshot.postSaveQrBannerDisplay;
     renderData();
     document.getElementById('draftBanner').style.display = snapshot.draftBannerDisplay;
   }
@@ -5563,7 +5081,6 @@ async function runSelfTests() {
   await checkDraftRestore();
   maybeAutoFillSetup(); // re-run after migration/draft-restore settle so it sees final state
   restorePitDraftIfAny();
-  await checkImportHash();
   if (new URLSearchParams(location.search).get('test') === '1') {
     await runSelfTests();
   }
