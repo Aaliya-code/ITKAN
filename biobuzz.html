@@ -6086,6 +6086,145 @@ async function runSelfTests() {
         JSON.stringify({ beforeBox, afterBoxFixed, afterBoxBuggy, fixedMatches, buggyWasWrong }));
     } catch (err) { record('Hi-DPI draft-ink restore: bounding box matches before/after at simulated DPR=2 (not double-scaled)', false, err.message); }
 
+    /* ── Section A/B/C tests ── */
+
+    // Lead/Scouter mode: nav hiding, first-time PIN set, unlock, switch-back
+    // needs no PIN, a wrong PIN on re-entry is rejected, and the exact
+    // localStorage key init() reads on load is set (proves it'll survive a
+    // real reload without needing to actually reload the page).
+    try {
+      try { localStorage.removeItem(LS_LEAD_PIN); } catch(e) {}
+      deviceRole = 'scouter';
+      applyRoleUI();
+      const dataHiddenAsScouter = document.querySelector('nav button[data-page="data"]').style.display === 'none';
+      const exportHiddenAsScouter = document.querySelector('nav button[data-page="export"]').style.display === 'none';
+      const meVisibleAsScouter = document.getElementById('meBtn').style.display !== 'none';
+
+      openRoleGate();
+      const setPinTitle = document.getElementById('pinTitle').textContent;
+      document.getElementById('pinInput').value = '5678';
+      document.getElementById('pinSubmitBtn').click();
+      const isLeadAfterSet = deviceRole === 'lead';
+      const dataVisibleAsLead = document.querySelector('nav button[data-page="data"]').style.display !== 'none';
+      const persistedRole = localStorage.getItem(LS_ROLE) === 'lead';
+      const persistedPin = localStorage.getItem(LS_LEAD_PIN) === '5678';
+
+      openRoleGate();
+      const switchBackTitle = document.getElementById('pinTitle').textContent;
+      document.getElementById('pinSubmitBtn').click();
+      const isScouterAfterSwitchBack = deviceRole === 'scouter';
+
+      openRoleGate();
+      document.getElementById('pinInput').value = '0000';
+      document.getElementById('pinSubmitBtn').click();
+      const wrongPinRejected = deviceRole === 'scouter' && document.getElementById('pinHint').textContent === 'Wrong PIN.';
+      document.getElementById('pinCancelBtn').click();
+
+      openRoleGate();
+      document.getElementById('pinInput').value = '5678';
+      document.getElementById('pinSubmitBtn').click();
+      const correctPinReenters = deviceRole === 'lead';
+
+      const pass = dataHiddenAsScouter && exportHiddenAsScouter && meVisibleAsScouter &&
+        setPinTitle === 'Set a 4-digit Lead PIN' && isLeadAfterSet && dataVisibleAsLead &&
+        persistedRole && persistedPin && switchBackTitle === 'Switch to Scouter mode?' &&
+        isScouterAfterSwitchBack && wrongPinRejected && correctPinReenters;
+      record('Lead/Scouter mode: nav hiding, PIN set/unlock/switch-back, wrong-PIN rejection, persistence key', pass, JSON.stringify({
+        dataHiddenAsScouter, exportHiddenAsScouter, meVisibleAsScouter, setPinTitle, isLeadAfterSet, dataVisibleAsLead,
+        persistedRole, persistedPin, switchBackTitle, isScouterAfterSwitchBack, wrongPinRejected, correctPinReenters,
+      }));
+    } catch (err) { record('Lead/Scouter mode: nav hiding, PIN set/unlock/switch-back, wrong-PIN rejection, persistence key', false, err.message); }
+
+    // FTCScout: a sample response (shaped like the UNVERIFIED queries
+    // expect) parses into schedule/teams/rankings/OPR, and a failed
+    // refresh right after leaves all of that cached data untouched.
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData));
+      const origFetch = window.fetch;
+      let scheduleParsed, teamsParsed, rankParsed, oprParsed, noError, cacheSurvived;
+      try {
+        eventData.eventCode = 'ct_ev'; eventData.season = 2025;
+        const sampleEventDetail = { data: { eventByCode: {
+          name: 'CT Test Event', code: 'ct_ev',
+          teams: [{ team: { number: 111, name: 'Foo' } }, { team: { number: 222, name: 'Bar' } }],
+          matches: [{ matchNum: 1, tournamentLevel: 'Q', teams: [
+            { station: 'Red1', team: { number: 111 } }, { station: 'Red2', team: { number: 222 } },
+            { station: 'Blue1', team: { number: 333 } }, { station: 'Blue2', team: { number: 444 } },
+          ] }],
+          rankings: [{ rank: 1, rp: 18, team: { number: 111 } }],
+        } } };
+        const sampleOprResponse = { data: { eventByCode: { teams: [
+          { team: { number: 111, quickStats: { opr: { value: 50.5 } } } },
+        ] } } };
+        let callNum = 0;
+        window.fetch = async () => { callNum++; return { ok: true, json: async () => (callNum === 1 ? sampleEventDetail : sampleOprResponse) }; };
+        await fetchEventData(true);
+
+        scheduleParsed = schedule.length === 1 && schedule[0].type === 'Q' && schedule[0].match === '1' &&
+          schedule[0].red1 === '111' && schedule[0].red2 === '222' && schedule[0].blue1 === '333' && schedule[0].blue2 === '444';
+        teamsParsed = eventData.teams.length === 2 && eventData.teams[0].number === '111';
+        rankParsed = eventData.rankings.length === 1 && eventData.rankings[0].rank === 1 && eventData.rankings[0].rp === 18;
+        oprParsed = eventData.teamStats['111'] && eventData.teamStats['111'].opr === 50.5;
+        noError = eventData.lastError === null;
+
+        window.fetch = async () => { throw new Error('simulated failure'); };
+        await fetchEventData(true);
+        cacheSurvived = schedule.length === 1 && eventData.teams.length === 2 && eventData.rankings.length === 1 &&
+          eventData.teamStats['111'].opr === 50.5 && eventData.lastError === 'simulated failure';
+      } finally {
+        window.fetch = origFetch;
+      }
+      const pass = scheduleParsed && teamsParsed && rankParsed && oprParsed && noError && cacheSurvived;
+      record('FTCScout: sample response parses into schedule/teams/rankings/OPR; cache survives a failed refresh', pass,
+        JSON.stringify({ scheduleParsed, teamsParsed, rankParsed, oprParsed, noError, cacheSurvived }));
+      schedule = savedSchedule;
+      eventData = savedEventData;
+    } catch (err) { record('FTCScout: sample response parses into schedule/teams/rankings/OPR; cache survives a failed refresh', false, err.message); }
+
+    // Setup QR round trip via #import= parts: schedule/team list import,
+    // Who-Are-You shown, and re-importing a CHANGED setup QR replaces the
+    // schedule but never touches a saved match entry.
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData));
+      schedule = [{ type: 'Q', match: '1', red1: '501', red2: '502', blue1: '601', blue2: '602' }];
+      eventData.teams = [];
+
+      const { b64url, compressed } = await encodeSetupForQr();
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestsetup';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const importedCorrectly = !!lastResult && lastResult.complete && lastResult.setup === true &&
+        schedule.length === 1 && schedule[0].red1 === '501' && getEventTeamList().some(t => t.n === '501');
+      const whoAreYouShown = document.getElementById('whoAreYouOverlay').style.display !== 'none';
+
+      matches.push({ id: 'ct_setupqr_entry', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', alliance: 'red', schemaVersion: 6, updatedAt: new Date().toISOString(), ts: new Date().toISOString() });
+      const matchCountBeforeReimport = matches.length;
+
+      schedule = [{ type: 'Q', match: '9', red1: '701', red2: '702', blue1: '801', blue2: '802' }];
+      const { b64url: b2, compressed: c2 } = await encodeSetupForQr();
+      const sessionId2 = (c2 ? 'g' : 'r') + 'selftestsetup2';
+      const urls2 = buildQrUrls(sessionId2, b2);
+      for (const u of urls2) {
+        const bits = u.split('#import=')[1].split('.');
+        await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const reimportReplacedSchedule = schedule.length === 1 && schedule[0].match === '9';
+      const matchesUntouched = matches.length === matchCountBeforeReimport && matches.some(m => m.id === 'ct_setupqr_entry');
+
+      const pass = importedCorrectly && whoAreYouShown && reimportReplacedSchedule && matchesUntouched;
+      record('Setup QR round trip via #import= parts: schedule/teams import, Who-Are-You shown, re-import replaces schedule without touching saved entries', pass,
+        JSON.stringify({ importedCorrectly, whoAreYouShown, reimportReplacedSchedule, matchesUntouched }));
+
+      matches = matches.filter(m => m.id !== 'ct_setupqr_entry');
+      schedule = savedSchedule;
+      eventData = savedEventData;
+      document.getElementById('whoAreYouOverlay').style.display = 'none';
+    } catch (err) { record('Setup QR round trip via #import= parts: schedule/teams import, Who-Are-You shown, re-import replaces schedule without touching saved entries', false, err.message); }
+
   } finally {
     // Restore real state exactly as it was before any test ran.
     matches = snapshot.matches;
