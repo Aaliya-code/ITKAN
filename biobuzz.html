@@ -455,11 +455,12 @@
 </div>
 
 <header>
-  <div class="htext">
+  <div class="htext" id="headerTitle">
     <h1>ITKAN — <span>Scouting</span></h1>
     <div class="subtitle">BIOBUZZ 2026</div>
   </div>
   <div class="hright">
+    <button class="btn btn-secondary" id="meBtn" style="padding:6px 10px;display:none;">Me</button>
     <div id="netDot"></div>
     <img class="logo" src="itkaninstitute_logo.jpeg" alt="ITKAN" onerror="this.style.display='none'" />
   </div>
@@ -949,6 +950,45 @@
   </div>
 </div>
 
+<div class="review-overlay" id="pinOverlay" style="display:none;">
+  <h2 class="section-title" id="pinTitle">Enter Lead PIN</h2>
+  <div class="card" style="text-align:center;">
+    <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="pinInput" style="font-size:28px;text-align:center;letter-spacing:12px;width:100%;" placeholder="····" />
+    <div class="hint" id="pinHint" style="margin-top:8px;"></div>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="pinCancelBtn">Cancel</button>
+    <button class="btn btn-primary" id="pinSubmitBtn">Unlock</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="meSheet" style="display:none;">
+  <h2 class="section-title">Me</h2>
+  <div class="card">
+    <div class="field">
+      <label>Your Name</label>
+      <input type="text" id="me-scouterName" placeholder="Your name" />
+    </div>
+    <div class="field">
+      <label>Station</label>
+      <div class="seg-row" id="meStationRow">
+        <button data-station="Red 1">Red 1</button>
+        <button data-station="Red 2">Red 2</button>
+        <button data-station="Blue 1">Blue 1</button>
+        <button data-station="Blue 2">Blue 2</button>
+        <button data-station="">None</button>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="hint" id="meUnsentHint">0 unsent entries</div>
+    <button class="btn btn-primary" id="meSendQrBtn">Send my data (QR)</button>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="meCloseBtn">Close</button>
+  </div>
+</div>
+
 <script src="vendor/qrcode-generator.js"></script>
 <script src="vendor/jsQR.js"></script>
 <script>
@@ -960,6 +1000,8 @@ const LS_ALLIANCE_SIZE = 'biobuzz2026_alliancesize';
 const LS_OUR_TEAM = 'biobuzz2026_ourteam';
 const LS_SCOUTER = 'biobuzz2026_scouter';
 const LS_STATION = 'biobuzz2026_station';
+const LS_ROLE = 'biobuzz2026_role';
+const LS_LEAD_PIN = 'biobuzz2026_leadpin';
 const LS_SCHEDULE = 'biobuzz2026_schedule';
 
 /* ══════════ ESCAPING ══════════ */
@@ -3725,11 +3767,15 @@ renderAllianceSizeUI();
    there updates the default too — "keep it in sync" without extra state. */
 let persistedScouter = (() => { try { return localStorage.getItem(LS_SCOUTER) || ''; } catch(e) { return ''; } })();
 let station = (() => { try { return localStorage.getItem(LS_STATION) || ''; } catch(e) { return ''; } })();
-document.getElementById('s-scouterName').value = persistedScouter;
-document.getElementById('s-scouterName').addEventListener('input', e => {
+// Scouter name and station live in two places now (the Lead-only Settings
+// card and the Scouter-only Me sheet), so both are driven through these
+// shared setters instead of each owning its own listener.
+function setScouterName(name) {
   const oldName = persistedScouter;
-  persistedScouter = e.target.value;
+  persistedScouter = name;
   try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch(err) {}
+  document.getElementById('s-scouterName').value = persistedScouter;
+  document.getElementById('me-scouterName').value = persistedScouter;
   // Carry the new name into an in-progress draft too, but only if the
   // draft hasn't already been given a different name of its own.
   if (!draft.scouter || draft.scouter === oldName) {
@@ -3738,21 +3784,120 @@ document.getElementById('s-scouterName').addEventListener('input', e => {
     if (f) f.value = persistedScouter;
     saveDraftAutosave();
   }
-});
-document.querySelectorAll('#stationRow button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    station = btn.dataset.station;
-    try { localStorage.setItem(LS_STATION, station); } catch(e) {}
-    renderStationUI();
-    renderAllianceTipsVisibility();
-    maybeAutoFillSetup();
-    reapplyAutoFillIfTagged();
-  });
+}
+document.getElementById('s-scouterName').value = persistedScouter;
+document.getElementById('me-scouterName').value = persistedScouter;
+document.getElementById('s-scouterName').addEventListener('input', e => setScouterName(e.target.value));
+document.getElementById('me-scouterName').addEventListener('input', e => setScouterName(e.target.value));
+function setStation(st) {
+  station = st;
+  try { localStorage.setItem(LS_STATION, station); } catch(e) {}
+  renderStationUI();
+  renderAllianceTipsVisibility();
+  maybeAutoFillSetup();
+  reapplyAutoFillIfTagged();
+}
+document.querySelectorAll('#stationRow button, #meStationRow button').forEach(btn => {
+  btn.addEventListener('click', () => setStation(btn.dataset.station));
 });
 function renderStationUI() {
-  document.querySelectorAll('#stationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
+  document.querySelectorAll('#stationRow button, #meStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
 }
 renderStationUI();
+
+/* ══════════ DEVICE ROLE: SCOUTER / LEAD ══════════ */
+let deviceRole = (() => { try { return localStorage.getItem(LS_ROLE) || 'scouter'; } catch(e) { return 'scouter'; } })();
+function getLeadPin() { try { return localStorage.getItem(LS_LEAD_PIN) || ''; } catch(e) { return ''; } }
+function applyRoleUI() {
+  document.body.classList.toggle('role-lead', deviceRole === 'lead');
+  document.body.classList.toggle('role-scouter', deviceRole === 'scouter');
+  const isLead = deviceRole === 'lead';
+  document.querySelector('nav button[data-page="data"]').style.display = isLead ? '' : 'none';
+  document.querySelector('nav button[data-page="export"]').style.display = isLead ? '' : 'none';
+  document.getElementById('meBtn').style.display = isLead ? 'none' : '';
+  // A scouter device can't be left sitting on a page it no longer has nav access to.
+  if (!isLead) {
+    const activePage = document.querySelector('.page.active');
+    if (activePage && (activePage.id === 'page-data' || activePage.id === 'page-export')) {
+      document.querySelector('nav button[data-page="scout"]').click();
+    }
+  }
+}
+function openRoleGate() {
+  vib();
+  const overlay = document.getElementById('pinOverlay');
+  const input = document.getElementById('pinInput');
+  const title = document.getElementById('pinTitle');
+  const hint = document.getElementById('pinHint');
+  const submitBtn = document.getElementById('pinSubmitBtn');
+  input.value = '';
+  hint.textContent = '';
+  if (deviceRole === 'lead') {
+    title.textContent = 'Switch to Scouter mode?';
+    input.style.display = 'none';
+    submitBtn.textContent = 'Switch';
+  } else {
+    const hasPin = !!getLeadPin();
+    title.textContent = hasPin ? 'Enter Lead PIN' : 'Set a 4-digit Lead PIN';
+    input.style.display = '';
+    submitBtn.textContent = hasPin ? 'Unlock' : 'Set PIN';
+  }
+  overlay.style.display = 'block';
+  if (input.style.display !== 'none') setTimeout(() => input.focus(), 50);
+}
+document.getElementById('pinCancelBtn').addEventListener('click', () => {
+  document.getElementById('pinOverlay').style.display = 'none';
+});
+document.getElementById('pinSubmitBtn').addEventListener('click', () => {
+  const hint = document.getElementById('pinHint');
+  if (deviceRole === 'lead') {
+    deviceRole = 'scouter';
+    try { localStorage.setItem(LS_ROLE, deviceRole); } catch(e) {}
+    applyRoleUI();
+    document.getElementById('pinOverlay').style.display = 'none';
+    showToast('Switched to Scouter mode');
+    return;
+  }
+  const val = document.getElementById('pinInput').value.trim();
+  if (!/^\d{4}$/.test(val)) { hint.textContent = 'Enter exactly 4 digits.'; return; }
+  const hasPin = !!getLeadPin();
+  if (hasPin && val !== getLeadPin()) {
+    hint.textContent = 'Wrong PIN.';
+    document.getElementById('pinInput').value = '';
+    return;
+  }
+  if (!hasPin) {
+    try { localStorage.setItem(LS_LEAD_PIN, val); } catch(e) {}
+  }
+  deviceRole = 'lead';
+  try { localStorage.setItem(LS_ROLE, deviceRole); } catch(e) {}
+  applyRoleUI();
+  document.getElementById('pinOverlay').style.display = 'none';
+  showToast(hasPin ? 'Lead mode on' : 'Lead mode on — PIN set');
+});
+document.getElementById('pinInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('pinSubmitBtn').click();
+});
+(() => {
+  let pressTimer = null;
+  const titleEl = document.getElementById('headerTitle');
+  const start = () => { pressTimer = setTimeout(() => { pressTimer = null; openRoleGate(); }, 2000); };
+  const cancel = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+  titleEl.addEventListener('pointerdown', start);
+  titleEl.addEventListener('pointerup', cancel);
+  titleEl.addEventListener('pointerleave', cancel);
+  titleEl.addEventListener('pointercancel', cancel);
+})();
+
+/* ══════════ ME SHEET (Scouter mode) ══════════ */
+document.getElementById('meBtn').addEventListener('click', () => {
+  document.getElementById('meSheet').style.display = 'block';
+  updateUnsentCount();
+});
+document.getElementById('meCloseBtn').addEventListener('click', () => {
+  document.getElementById('meSheet').style.display = 'none';
+});
+document.getElementById('meSendQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
 
 // Alliance tips are only meaningful from whichever scout is tracking the
 // WHOLE alliance's hive tips — by convention, Red 1 / Blue 1.
@@ -4004,8 +4149,11 @@ document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
 });
 
 function updateUnsentCount() {
+  const n = matches.filter(m => !m.sent).length + pits.filter(p => !p.sent).length;
   const el = document.getElementById('unsentCountHint');
-  if (el) el.textContent = `${matches.filter(m => !m.sent).length + pits.filter(p => !p.sent).length} unsent entries`;
+  if (el) el.textContent = `${n} unsent entries`;
+  const meEl = document.getElementById('meUnsentHint');
+  if (meEl) meEl.textContent = `Unsent: ${n}`;
 }
 document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
 
@@ -4683,6 +4831,9 @@ async function runSelfTests() {
     lsQrBuffer: (() => { try { return localStorage.getItem(LS_QR_BUFFER); } catch(e) { return null; } })(),
     editingBarDisplay: document.getElementById('editingBar').style.display,
     postSaveQrBannerDisplay: document.getElementById('postSaveQrBanner').style.display,
+    deviceRole,
+    lsRole: (() => { try { return localStorage.getItem(LS_ROLE); } catch(e) { return null; } })(),
+    lsLeadPin: (() => { try { return localStorage.getItem(LS_LEAD_PIN); } catch(e) { return null; } })(),
   };
 
   try {
@@ -5638,6 +5789,12 @@ async function runSelfTests() {
     document.getElementById('postSaveQrBanner').style.display = snapshot.postSaveQrBannerDisplay;
     renderData();
     document.getElementById('draftBanner').style.display = snapshot.draftBannerDisplay;
+    deviceRole = snapshot.deviceRole;
+    try { if (snapshot.lsRole !== null) localStorage.setItem(LS_ROLE, snapshot.lsRole); else localStorage.removeItem(LS_ROLE); } catch(e) {}
+    try { if (snapshot.lsLeadPin !== null) localStorage.setItem(LS_LEAD_PIN, snapshot.lsLeadPin); else localStorage.removeItem(LS_LEAD_PIN); } catch(e) {}
+    document.getElementById('pinOverlay').style.display = 'none';
+    document.getElementById('meSheet').style.display = 'none';
+    applyRoleUI();
   }
 
   const passCount = results.filter(r => r.pass).length;
@@ -5651,6 +5808,7 @@ async function runSelfTests() {
   await runMigration();
   await sweepOrphanImages();
   await preloadAllImages();
+  applyRoleUI();
   renderData();
   initAutoPathCanvas();
   assertFieldSymmetry();
