@@ -1,0 +1,12 @@
+{
+  "name": "biobuzz-e2e-tests",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end event-day simulation against the live BIOBUZZ site. Not published by Deploy BIOBUZZ.command — that script only ever touches biobuzz.html/biobuzz-manifest.json/biobuzz-sw.js/itkaninstitute_logo.jpeg/vendor/ by exact name.",
+  "scripts": {
+    "test": "node e2e-event-day.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.0"
+  }
+}

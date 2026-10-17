@@ -1,0 +1,722 @@
+// End-to-end event-day simulation against the LIVE site, 3 real browser
+// contexts (LEAD / Scouter A / Scouter B) with separate storage. QR steps
+// render the sender's actual QR image and decode it with the real jsQR
+// library (not just the underlying string), feeding the decoded text to
+// both the in-app-scan and #import= receive paths across the run.
+//
+// "Hand-computed expected numbers" in step 7 are derived from the REAL
+// scoring formula read out of biobuzz.html's computeEstimate()/shareOf()/
+// reconcileAlliance() — independently reimplemented here, not borrowed
+// from the app's own functions — using a test schedule where every match
+// has only one scouted entry per alliance (no partner entry), which makes
+// shareOf() a flat 0.5 and reconcileAlliance() trivial (single candidate,
+// no disagreement). See the EXPECTED block below for the arithmetic.
+//
+// This file and tests/ are never published: Deploy BIOBUZZ.command only
+// ever touches biobuzz.html/biobuzz-manifest.json/biobuzz-sw.js/
+// itkaninstitute_logo.jpeg/vendor/ by exact name.
+import { chromium } from 'playwright';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LIVE_URL = 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
+const SHOT_DIR = path.join(__dirname, 'screenshots');
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+
+const results = [];
+const pageErrors = { LEAD: [], A: [], B: [] };
+function record(step, name, pass, detail) {
+  results.push({ step, name, pass: !!pass, detail });
+  const detailStr = detail !== undefined ? ' :: ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 500) : '';
+  console.log(`${pass ? '✅ PASS' : '❌ FAIL'} [step ${step}] ${name}${detailStr}`);
+}
+async function shot(page, name) {
+  try { await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) }); } catch (e) { console.log('screenshot failed:', name, e.message); }
+}
+
+// ══════════ QR helpers: render on sender, decode with real jsQR, feed receiver ══════════
+async function renderAndDecodeQr(senderPage, decoderPage) {
+  const partCount = await senderPage.evaluate(() => qrState.urls.length);
+  const decoded = [];
+  for (let i = 0; i < partCount; i++) {
+    if (i > 0) { await senderPage.click('#qrNextBtn'); await senderPage.waitForTimeout(100); }
+    const dataUrl = await senderPage.evaluate(() => document.getElementById('qrImage').src);
+    const text = await decoderPage.evaluate(async (durl) => {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = durl; });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, imageData.width, imageData.height);
+      return code ? code.data : null;
+    }, dataUrl);
+    decoded.push(text);
+  }
+  return decoded;
+}
+async function receiveViaInAppScan(receiverPage, decodedParts) {
+  for (const text of decodedParts) {
+    if (!text) throw new Error('jsQR failed to decode a rendered QR image part');
+    await receiverPage.evaluate(async (t) => { await handleScannedUrl(t); }, text);
+  }
+}
+async function receiveViaImportLink(receiverPage, decodedParts) {
+  for (const text of decodedParts) {
+    if (!text) throw new Error('jsQR failed to decode a rendered QR image part');
+    const hash = '#' + text.split('#')[1];
+    await receiverPage.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+  }
+}
+
+async function longPressTitle(page) {
+  const box = await page.locator('#headerTitle').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2200);
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+}
+async function enterLeadMode(page, pin) {
+  await longPressTitle(page);
+  await page.fill('#pinInput', pin);
+  await page.click('#pinSubmitBtn');
+  await page.waitForTimeout(300);
+}
+async function goScoutStep(page, step) {
+  await page.click(`#page-scout .step-nav button[data-step="${step}"]`);
+  await page.waitForTimeout(100);
+}
+async function goDataTab(page, tab) {
+  await page.click('nav button[data-page="data"]');
+  await page.click(`#page-data .step-nav button[data-dstep="${tab}"]`);
+  await page.waitForTimeout(150);
+}
+async function clickStepper(page, name, n) {
+  for (let i = 0; i < n; i++) {
+    await page.click(`[data-stepper="${name}"] button[data-d="1"]`);
+  }
+}
+async function setStart(page, alliance) {
+  await page.waitForTimeout(150); // let the step transition's layout settle before measuring the canvas
+  await page.click('#set-start-btn');
+  const box = await page.locator('#auto-path-canvas').boundingBox();
+  const fieldX = alliance === 'red' ? 30 : 114;
+  const fieldY = 20;
+  const px = box.x + (fieldX / 144) * box.width;
+  const py = box.y + (fieldY / 144) * box.height;
+  await page.mouse.click(px, py);
+  await page.waitForTimeout(100);
+  // "Set Start" is a toggle, not a one-shot mode — placing a start does NOT
+  // turn it off by itself (confirmed by design: the button stays visually
+  // "active" until tapped again). Toggle it back off here, otherwise the
+  // next canvas interaction (drawing a path) gets misread as repositioning
+  // the start square instead of drawing a stroke.
+  await page.click('#set-start-btn');
+  await page.waitForTimeout(50);
+}
+// Draws entirely on the caller's own alliance half of the field (left
+// quarter for red, right quarter for blue), not through the shared
+// center — otherwise every drawn path "comes within 0in" of every other
+// team's regardless of alliance, which is a real, correct conflict signal
+// from computeCompatConflicts() given paths that actually do converge,
+// not a stale/bugged warning.
+async function drawPath(page, alliance = 'red') {
+  const box = await page.locator('#auto-path-canvas').boundingBox();
+  const cy = box.y + box.height / 2;
+  const baseX = alliance === 'red' ? box.x + box.width * 0.18 : box.x + box.width * 0.82;
+  const dir = alliance === 'red' ? 1 : -1;
+  await page.mouse.move(baseX, cy - 60);
+  await page.mouse.down();
+  await page.mouse.move(baseX + dir * 20, cy, { steps: 5 });
+  await page.mouse.move(baseX + dir * 40, cy + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+}
+
+// Deterministic per-match input values (index 0/1/2 = match 1/2/3). Scoring
+// formula verified from source: in this test setup every entry is the only
+// scouted robot in its alliance/match, so shareOf() is always a flat 0.5 and
+// reconcileAlliance() just returns this entry's own tip values (single
+// candidate, no disagreement) — see the big comment at the top of this file.
+const MATCH_INPUTS = [
+  { leave: true, autoPark: true,  teleopPark: true,  autoTips: 1, teleopTips: 2, flowerMade: 3, garden: 1, card: '',       defense: false, driverStars: 4, defenseStars: null },
+  { leave: true, autoPark: false, teleopPark: true,  autoTips: 2, teleopTips: 1, flowerMade: 2, garden: 2, card: '',       defense: true,  driverStars: 5, defenseStars: 4 },
+  { leave: true, autoPark: true,  teleopPark: false, autoTips: 1, teleopTips: 3, flowerMade: 4, garden: 1, card: 'Yellow', defense: false, driverStars: 3, defenseStars: null },
+];
+function expectedEstimate(inp) {
+  const leavePts = inp.leave ? 3 : 0;
+  const autoParkPts = inp.autoPark ? 5 : 0;
+  const teleopParkPts = inp.teleopPark ? 5 : 0;
+  const autoTipPts = inp.autoTips * 20 * 0.5;
+  const teleopTipPts = inp.teleopTips * 20 * 0.5;
+  const flowerPts = inp.flowerMade * 2;
+  const gardenPts = inp.garden * 1;
+  const auto = leavePts + autoParkPts + autoTipPts;
+  const teleop = teleopTipPts;
+  const endgame = teleopParkPts + flowerPts + gardenPts;
+  return { auto, teleop, endgame, total: auto + teleop + endgame };
+}
+const EXPECTED = MATCH_INPUTS.map(expectedEstimate);
+// Each team in this schedule (101/103/105 for A, 201/203/205 for B) is
+// scouted in exactly ONE match, not the same team across all 3 — so the
+// expected Averages row for a team is that single match's own numbers,
+// not an average across all three MATCH_INPUTS profiles. matchIndex 0/1/2
+// corresponds to match 1/2/3's input profile.
+function expectedTeamStats(matchIndex) {
+  const inp = MATCH_INPUTS[matchIndex];
+  const est = EXPECTED[matchIndex];
+  return {
+    avgTotal: est.total, avgAuto: est.auto, avgTeleop: est.teleop, avgEndgame: est.endgame,
+    last3: est.total, // only one match -> last-3 average is just that match
+    leavePct: inp.leave ? 100 : 0,
+    parkPct: ((inp.autoPark ? 1 : 0) + (inp.teleopPark ? 1 : 0)) / 2 * 100,
+    defensePct: inp.defense ? 100 : 0,
+    driverAvg: inp.driverStars,
+    defenseAvg: inp.defenseStars, // null means N/A -> no defense rating to average
+    cardYellow: inp.card === 'Yellow' ? 1 : 0,
+    cardRed: inp.card === 'Red' ? 1 : 0,
+  };
+}
+
+async function scoutMatch(page, { team, alliance, station, matchNumber, inp }) {
+  await page.click('nav button[data-page="scout"]');
+  await goScoutStep(page, 'setup');
+  // Setup should already be pre-filled by schedule auto-fill; confirm then proceed.
+  await goScoutStep(page, 'auto');
+  await setStart(page, alliance);
+  await drawPath(page, alliance);
+  if (inp.leave) await page.click('[data-toggle="leave"]');
+  if (inp.autoPark) await page.click('[data-toggle="autoPark"]');
+  await goScoutStep(page, 'teleop');
+  if (inp.teleopPark) await page.click('[data-toggle="teleopPark"]');
+  await clickStepper(page, 'teleopFlowerMade', inp.flowerMade);
+  await clickStepper(page, 'ownGarden', inp.garden);
+  // Alliance tips card only shows for Red1/Blue1 — both A and B are station 1, so it's always present here.
+  await clickStepper(page, 'autoTips', inp.autoTips);
+  await clickStepper(page, 'teleopTips', inp.teleopTips);
+  await goScoutStep(page, 'endgame');
+  if (inp.card) await page.click(`#cardRow button[data-val="${inp.card}"]`);
+  if (inp.defense) await page.click('[data-toggle="defense"]');
+  await page.click(`[data-rating="ratingDriver"] button[data-star="${inp.driverStars}"]`);
+  if (inp.defenseStars !== null) await page.click(`[data-rating="ratingDefense"] button[data-star="${inp.defenseStars}"]`);
+  await page.fill('#f-notes', `Match ${matchNumber} note for ${team}`);
+  await page.click('#saveMatchBtn');
+  await page.waitForTimeout(200);
+  await page.click('#reviewConfirmBtn');
+  await page.waitForTimeout(300);
+}
+
+const DUMMY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+const DUMMY_PNG_PATH = path.join(__dirname, 'dummy.png');
+fs.writeFileSync(DUMMY_PNG_PATH, DUMMY_PNG);
+
+const browser = await chromium.launch();
+const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+const aCtx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
+const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6 });
+const lead = await leadCtx.newPage();
+const a = await aCtx.newPage();
+const b = await bCtx.newPage();
+for (const [label, page] of [['LEAD', lead], ['A', a], ['B', b]]) {
+  page.on('pageerror', err => pageErrors[label].push(err.message));
+  page.on('dialog', d => d.accept());
+}
+
+try {
+  console.log('=== Loading all three devices ===');
+  await lead.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await a.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await b.goto(LIVE_URL, { waitUntil: 'networkidle' });
+
+  // ══════════ STEP 1 ══════════
+  console.log('\n=== STEP 1: fresh devices, PIN flow ===');
+  for (const [label, page] of [['LEAD', lead], ['A', a], ['B', b]]) {
+    const nav = await page.evaluate(() => ({
+      data: getComputedStyle(document.querySelector('nav button[data-page="data"]')).display !== 'none',
+      exp: getComputedStyle(document.querySelector('nav button[data-page="export"]')).display !== 'none',
+      scout: getComputedStyle(document.querySelector('nav button[data-page="scout"]')).display !== 'none',
+      pit: getComputedStyle(document.querySelector('nav button[data-page="pit"]')).display !== 'none',
+    }));
+    record('1', `${label}: fresh device is Scouter mode (Scout+Pit only)`, !nav.data && !nav.exp && nav.scout && nav.pit, nav);
+  }
+  await shot(lead, '01_lead_fresh_scouter');
+  await shot(a, '01_scouterA_fresh');
+  await shot(b, '01_scouterB_fresh');
+
+  await longPressTitle(lead);
+  await lead.fill('#pinInput', '0000');
+  await lead.click('#pinSubmitBtn');
+  await lead.waitForTimeout(300);
+  record('1', 'LEAD: wrong PIN rejected', (await lead.evaluate(() => deviceRole)) === 'scouter');
+  await lead.click('#pinCancelBtn').catch(() => {});
+
+  await enterLeadMode(lead, '8462');
+  record('1', 'LEAD: PIN 8462 unlocks Lead mode', (await lead.evaluate(() => deviceRole)) === 'lead');
+  await shot(lead, '01_lead_unlocked');
+
+  await longPressTitle(lead);
+  await lead.click('#pinSubmitBtn');
+  await lead.waitForTimeout(200);
+  record('1', 'LEAD: switch back to Scouter works (no PIN)', (await lead.evaluate(() => deviceRole)) === 'scouter');
+  await enterLeadMode(lead, '8462');
+
+  // ══════════ STEP 2 ══════════
+  console.log('\n=== STEP 2: LEAD FTCScout offline message, CSV import, Setup QR ===');
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(200);
+  await lead.evaluate(() => { eventData.eventCode = 'TESTEVT'; eventData.season = 2025; saveEventData(); });
+  await lead.evaluate(async () => { await fetchEventData(false); });
+  await lead.waitForTimeout(4000);
+  const statusText = await lead.evaluate(() => document.getElementById('eventDataStatus').textContent);
+  record('2', 'LEAD: FTCScout unavailable shows a clear "showing saved data" message, no errors',
+    /unavailable|showing saved data/i.test(statusText) && pageErrors.LEAD.length === 0, { statusText, errors: pageErrors.LEAD.slice() });
+  await shot(lead, '02_lead_ftcscout_unavailable');
+  await lead.evaluate(() => { eventData.eventCode = ''; eventData.season = null; eventData.teams = []; saveEventData(); });
+
+  const csv = `type,match,red1,red2,blue1,blue2\nQ,1,101,102,201,202\nQ,2,103,104,203,204\nQ,3,105,106,205,206\nQ,4,101,103,201,203\nQ,5,102,104,202,204\nQ,6,105,101,205,201`;
+  await lead.fill('#scheduleCsvInput', csv);
+  await lead.click('#scheduleImportBtn');
+  await lead.waitForTimeout(300);
+  const scheduleState = await lead.evaluate(() => ({ len: schedule.length, teams: getEventTeamList().length }));
+  record('2', 'LEAD: CSV import — 6 matches, 12 teams', scheduleState.len === 6 && scheduleState.teams === 12, scheduleState);
+  await shot(lead, '02_lead_schedule_imported');
+
+  await lead.click('#showSetupQrBtn');
+  await lead.waitForTimeout(300);
+  await shot(lead, '02_lead_setup_qr');
+
+  // ══════════ STEP 3 ══════════
+  console.log('\n=== STEP 3: A (in-app scan) and B (#import=) import Setup QR, Who-Are-You ===');
+  const setupPartsForA = await renderAndDecodeQr(lead, a);
+  await receiveViaInAppScan(a, setupPartsForA);
+  record('3', 'Scouter A: Setup QR decoded via jsQR and imported (in-app scan path)', setupPartsForA.every(Boolean), { parts: setupPartsForA.length });
+  const wayVisibleA = await a.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
+  record('3', 'Scouter A: Who-Are-You appears after Setup QR import', wayVisibleA);
+  await shot(a, '03_scouterA_who_are_you');
+  await a.fill('#way-scouterName', 'Scouter A');
+  await a.click('#wayStationRow button[data-station="Red 1"]');
+  await a.click('#wayDoneBtn');
+  await a.waitForTimeout(200);
+  const aSetup = await a.evaluate(() => ({ station, team: draft.teamNumber, alliance: draft.alliance, matchNum: draft.matchNumber }));
+  record('3', 'Scouter A: Red 1 station, match 1 pre-fills team 101/red', aSetup.station === 'Red 1' && aSetup.alliance === 'red' && aSetup.team === '101' && aSetup.matchNum === '1', aSetup);
+
+  await lead.click('#qrCloseBtn');
+  await lead.waitForTimeout(150);
+  await lead.click('#showSetupQrBtn');
+  await lead.waitForTimeout(300);
+  const setupPartsForB = await renderAndDecodeQr(lead, b);
+  await receiveViaImportLink(b, setupPartsForB);
+  record('3', 'Scouter B: Setup QR decoded via jsQR and imported (#import= link path)', setupPartsForB.every(Boolean), { parts: setupPartsForB.length });
+  const wayVisibleB = await b.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
+  record('3', 'Scouter B: Who-Are-You appears after Setup QR import', wayVisibleB);
+  await shot(b, '03_scouterB_who_are_you');
+  await b.fill('#way-scouterName', 'Scouter B');
+  await b.click('#wayStationRow button[data-station="Blue 1"]');
+  await b.click('#wayDoneBtn');
+  await b.waitForTimeout(200);
+  const bSetup = await b.evaluate(() => ({ station, team: draft.teamNumber, alliance: draft.alliance, matchNum: draft.matchNumber }));
+  record('3', 'Scouter B: Blue 1 station, match 1 pre-fills team 201/blue', bSetup.station === 'Blue 1' && bSetup.alliance === 'blue' && bSetup.team === '201' && bSetup.matchNum === '1', bSetup);
+  await lead.click('#qrCloseBtn').catch(() => {});
+
+  // ══════════ STEP 4 ══════════
+  console.log('\n=== STEP 4: scout matches 1-3 on A and B ===');
+  const matchPlan = [
+    { matchNumber: '1', aTeam: '101', bTeam: '201' },
+    { matchNumber: '2', aTeam: '103', bTeam: '203' },
+    { matchNumber: '3', aTeam: '105', bTeam: '205' },
+  ];
+  for (let i = 0; i < matchPlan.length; i++) {
+    const { matchNumber, aTeam, bTeam } = matchPlan[i];
+    const inp = MATCH_INPUTS[i];
+
+    const aDraftBefore = await a.evaluate(() => ({ team: draft.teamNumber, match: draft.matchNumber, alliance: draft.alliance }));
+    record('4', `Scouter A: match ${matchNumber} pre-filled team ${aTeam}/red`, aDraftBefore.team === aTeam && aDraftBefore.match === matchNumber && aDraftBefore.alliance === 'red', aDraftBefore);
+    await scoutMatch(a, { team: aTeam, alliance: 'red', station: 'Red 1', matchNumber, inp });
+    const aMatchesLen = await a.evaluate(() => matches.length);
+    record('4', `Scouter A: match ${matchNumber} saved (entry count ${aMatchesLen})`, aMatchesLen === i + 1, { aMatchesLen });
+
+    const bDraftBefore = await b.evaluate(() => ({ team: draft.teamNumber, match: draft.matchNumber, alliance: draft.alliance }));
+    record('4', `Scouter B: match ${matchNumber} pre-filled team ${bTeam}/blue`, bDraftBefore.team === bTeam && bDraftBefore.match === matchNumber && bDraftBefore.alliance === 'blue', bDraftBefore);
+    await scoutMatch(b, { team: bTeam, alliance: 'blue', station: 'Blue 1', matchNumber, inp });
+    const bMatchesLen = await b.evaluate(() => matches.length);
+    record('4', `Scouter B: match ${matchNumber} saved (entry count ${bMatchesLen})`, bMatchesLen === i + 1, { bMatchesLen });
+
+    if (i === 0) {
+      // auto-advance check right after the first save
+      const aNext = await a.evaluate(() => ({ match: draft.matchNumber, team: draft.teamNumber }));
+      record('4', 'Scouter A: auto-advances to match 2 after saving match 1', aNext.match === '2' && aNext.team === '103', aNext);
+    }
+  }
+  await shot(a, '04_scouterA_after_3_matches');
+  await shot(b, '04_scouterB_after_3_matches');
+
+  // Mid-match close -> restore banner -> drawing restored at the correct size.
+  console.log('--- mid-match draft restore check on Scouter A ---');
+  await goScoutStep(a, 'auto');
+  await drawPath(a, 'red');
+  const beforeReloadInk = await a.evaluate(() => {
+    const d = document.getElementById('auto-path-canvas');
+    const ctx = d.getContext('2d');
+    const data = ctx.getImageData(0, 0, d.width, d.height).data;
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] > 10) { const px = (i / 4) % d.width; if (px < minX) minX = px; if (px > maxX) maxX = px; }
+    }
+    return { minX, maxX, width: d.width };
+  });
+  await a.evaluate(async () => { await saveDraftAutosave(); });
+  await a.waitForTimeout(300);
+  await a.reload({ waitUntil: 'networkidle' });
+  await a.waitForTimeout(500);
+  const bannerVisible = await a.evaluate(() => document.getElementById('draftBanner').style.display !== 'none');
+  record('4', 'Scouter A: mid-match close shows restore banner', bannerVisible);
+  if (bannerVisible) await a.click('#draftContinueBtn');
+  await a.waitForTimeout(300);
+  await goScoutStep(a, 'auto');
+  const afterReloadInk = await a.evaluate(() => {
+    const d = document.getElementById('auto-path-canvas');
+    const ctx = d.getContext('2d');
+    const data = ctx.getImageData(0, 0, d.width, d.height).data;
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] > 10) { const px = (i / 4) % d.width; if (px < minX) minX = px; if (px > maxX) maxX = px; }
+    }
+    return { minX, maxX, width: d.width };
+  });
+  const sameSize = beforeReloadInk.width === afterReloadInk.width &&
+    Math.abs(beforeReloadInk.minX - afterReloadInk.minX) <= 4 && Math.abs(beforeReloadInk.maxX - afterReloadInk.maxX) <= 4;
+  record('4', 'Scouter A: restored drawing is the correct size (not double-scaled)', sameSize, { beforeReloadInk, afterReloadInk, dpr: await a.evaluate(() => window.devicePixelRatio) });
+  await shot(a, '04_scouterA_draft_restored');
+  // Finish that draft off (don't leave an unsaved match 4 draft hanging around for later steps).
+  await a.click('#draftDiscardBtn').catch(async () => {
+    // if continue already consumed the banner, just reset via UI
+    await a.evaluate(() => resetScoutForm());
+  });
+
+  // ══════════ STEP 5 ══════════
+  console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
+  async function pitScout(page, team, { routine, photo } = {}) {
+    await page.click('nav button[data-page="pit"]');
+    await page.waitForTimeout(150);
+    await page.fill('#p-teamNumber', team);
+    await page.fill('#p-teamName', `Team ${team}`);
+    await page.selectOption('#p-drivetrain', 'Mecanum');
+    await page.click('[data-ptoggle="canHive"]');
+    if (routine) {
+      await page.click('#addRoutineBtn');
+      await page.waitForTimeout(100);
+      await page.fill('[data-routinefield="name"][data-idx="0"]', 'Left auto');
+      await page.click('[data-routinestepper="0"] button[data-d="1"]');
+      await page.click('[data-routinereliability="0"] button[data-val="Usually"]');
+    }
+    if (photo) {
+      await page.setInputFiles('#pitPhotoInput', DUMMY_PNG_PATH);
+      await page.waitForTimeout(200);
+    }
+    await page.click('#savePitBtn');
+    await page.waitForTimeout(300);
+  }
+
+  await pitScout(a, '101', { routine: true, photo: true });
+  const aPitsLen1 = await a.evaluate(() => pits.length);
+  record('5', 'Scouter A: pit-scouted team 101 with routine + photo', aPitsLen1 === 1, { aPitsLen1 });
+  await pitScout(a, '102', { routine: true, photo: true });
+  const aPitsLen2 = await a.evaluate(() => pits.length);
+  record('5', 'Scouter A: pit-scouted team 102 with routine + photo', aPitsLen2 === 2, { aPitsLen2 });
+  await shot(a, '05_scouterA_pits_done');
+
+  await pitScout(b, '101');
+  const bPitsLen1 = await b.evaluate(() => pits.length);
+  record('5', 'Scouter B: pit-scouted team 101 (overlaps A\'s team)', bPitsLen1 === 1, { bPitsLen1 });
+
+  // Exercise the real duplicate-warning UI: same device, re-entering a team
+  // it already has a local pit entry for (duplicate detection is local to
+  // a device's own pits[] — there is no cross-device "someone else already
+  // scouted this" signal before a QR sync, so this is the only way the
+  // feature can genuinely fire; cross-device overlap is what step 7's
+  // merge check covers instead).
+  await b.click('nav button[data-page="pit"]');
+  await b.evaluate(() => resetPitForm());
+  await b.fill('#p-teamNumber', '101');
+  await b.waitForTimeout(150);
+  const dupWarningVisible = await b.evaluate(() => document.getElementById('pitDupWarning').style.display !== 'none');
+  record('5', 'Scouter B: re-entering an already-pitted team number shows the duplicate warning', dupWarningVisible);
+  await shot(b, '05_scouterB_dup_warning');
+  await b.click('#pitDupEditBtn');
+  await b.waitForTimeout(150);
+  await b.fill('#p-teamName', 'Team 101 Updated');
+  await b.click('#savePitBtn');
+  await b.waitForTimeout(300);
+  const bPitsLenFinal = await b.evaluate(() => pits.length);
+  record('5', 'Scouter B: "Edit Existing" updated the entry rather than creating a duplicate', bPitsLenFinal === 1, { bPitsLenFinal });
+
+  // ══════════ STEP 6 ══════════
+  console.log('\n=== STEP 6: send unsent data by QR, already-up-to-date, edit + re-send ===');
+  await a.click('#meBtn');
+  await a.waitForTimeout(150);
+  const aUnsentText = await a.evaluate(() => document.getElementById('meUnsentHint').textContent);
+  record('6', 'Scouter A: Me sheet shows 5 unsent (3 matches + 2 pits)', aUnsentText === 'Unsent: 5', { aUnsentText });
+  await a.click('#meSendQrBtn');
+  await a.waitForTimeout(300);
+  const aSendParts1 = await renderAndDecodeQr(a, lead);
+  await receiveViaInAppScan(lead, aSendParts1);
+  const leadAfterAFirst = await lead.evaluate(() => matches.length + '/' + pits.length);
+  record('6', 'LEAD: first receive from A adds all 5 entries', leadAfterAFirst === '3/2', { leadAfterAFirst });
+  await a.click('#qrCloseBtn');
+
+  await b.click('#meBtn');
+  await b.waitForTimeout(150);
+  const bUnsentText = await b.evaluate(() => document.getElementById('meUnsentHint').textContent);
+  record('6', 'Scouter B: Me sheet shows 4 unsent (3 matches + 1 pit)', bUnsentText === 'Unsent: 4', { bUnsentText });
+  await b.click('#meSendQrBtn');
+  await b.waitForTimeout(300);
+  const bSendParts1 = await renderAndDecodeQr(b, lead);
+  await receiveViaImportLink(lead, bSendParts1);
+  const leadAfterBFirst = await lead.evaluate(() => matches.length + '/' + pits.length);
+  record('6', 'LEAD: first receive from B adds all 4 entries (6 matches, 3 pits total)', leadAfterBFirst === '6/3', { leadAfterBFirst });
+  await b.click('#qrCloseBtn');
+  await shot(lead, '06_lead_after_first_receive');
+
+  // Re-send the identical data from A — LEAD should report everything as
+  // already up to date (merge-by-updatedAt sees no newer version).
+  await a.click('#meBtn');
+  await a.click('#meSendQrBtn');
+  await a.waitForTimeout(300);
+  const aSendParts2 = await renderAndDecodeQr(a, lead);
+  const reimportResult = await lead.evaluate(async (parts) => {
+    let last;
+    for (const text of parts) {
+      const bits = text.split('#import=')[1].split('.');
+      last = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+    }
+    return last;
+  }, aSendParts2);
+  record('6', 'LEAD: re-sending identical data shows "already up to date" (0 new, 0 updated)', reimportResult.added === 0 && reimportResult.updated === 0 && reimportResult.skipped === 5, reimportResult);
+  await a.click('#qrCloseBtn');
+
+  // Edit match 2 on A, re-send, LEAD should see exactly 1 updated with the new
+  // value. Note: a Scouter-role device has no UI path to this at all — Data
+  // is Lead-only nav (by design, Section A) — so this calls the real
+  // startEditMatch() function directly rather than through nav, which
+  // itself switches to the Scout page internally (same as the UI would).
+  const match2Id = await a.evaluate(() => matches.find(m => m.matchNumber === '2').id);
+  await a.evaluate((id) => startEditMatch(id), match2Id);
+  await a.waitForTimeout(200);
+  await goScoutStep(a, 'endgame');
+  const NEW_NOTE = 'Match 2 note EDITED by Scouter A';
+  await a.fill('#f-notes', NEW_NOTE);
+  await a.click('#saveMatchBtn');
+  await a.waitForTimeout(200);
+  await a.click('#reviewConfirmBtn');
+  await a.waitForTimeout(300);
+
+  await a.click('#meBtn');
+  await a.click('#meSendQrBtn');
+  await a.waitForTimeout(300);
+  const aSendParts3 = await renderAndDecodeQr(a, lead);
+  await receiveViaInAppScan(lead, aSendParts3);
+  const match2OnLead = await lead.evaluate(() => matches.find(m => m.matchNumber === '2' && m.alliance === 'red').notes);
+  record('6', 'LEAD: edited match 2 re-send shows the new value after sync', match2OnLead === NEW_NOTE, { match2OnLead });
+  await a.click('#qrCloseBtn');
+
+  // ══════════ STEP 7 ══════════
+  console.log('\n=== STEP 7: LEAD data checks against hand-computed expected numbers ===');
+  await lead.evaluate(() => { ourTeamNumber = '101'; renderData(); });
+  await goDataTab(lead, 'averages');
+  const closeEnough = (actual, expected, tol = 0.05) => expected === null ? actual === null : Math.abs(actual - expected) < tol;
+  // Each team below was scouted in exactly one match, using MATCH_INPUTS[idx] —
+  // not the same team across all three profiles. Checks all 3 distinct
+  // profiles across both scouters this way.
+  const teamsToCheck = [['101', 0, 'A'], ['103', 1, 'A'], ['105', 2, 'A'], ['201', 0, 'B'], ['203', 1, 'B'], ['205', 2, 'B']];
+  for (const [team, idx, who] of teamsToCheck) {
+    const row = await lead.evaluate((t) => teamAverages().find(r => r.team === t), team);
+    const exp = expectedTeamStats(idx);
+    const pass = row && closeEnough(row.avgTotal, exp.avgTotal) && closeEnough(row.avgAuto, exp.avgAuto) &&
+      closeEnough(row.avgTeleop, exp.avgTeleop) && closeEnough(row.avgEndgame, exp.avgEndgame) &&
+      closeEnough(row.total.last3, exp.last3) && closeEnough(row.leavePct, exp.leavePct) &&
+      closeEnough(row.parkPct, exp.parkPct) && closeEnough(row.avgRatingDriver, exp.driverAvg) &&
+      closeEnough(row.avgRatingDefense, exp.defenseAvg) && row.cardCounts.Yellow === exp.cardYellow && row.cardCounts.Red === exp.cardRed;
+    record('7', `LEAD Averages: team ${team} (${who}, match ${idx + 1} profile) matches hand-computed expected numbers`, pass, { actual: row, expected: exp });
+  }
+  await shot(lead, '07_lead_averages');
+
+  await goDataTab(lead, 'byteam');
+  await lead.selectOption('#teamSelect', '101');
+  await lead.waitForTimeout(200);
+  const team101Strokes = await lead.evaluate(() => matches.filter(m => normTeam(m.teamNumber) === '101').some(m => (m.autoPathStrokes || []).length > 0));
+  await lead.selectOption('#teamSelect', '201');
+  await lead.waitForTimeout(200);
+  const team201Strokes = await lead.evaluate(() => matches.filter(m => normTeam(m.teamNumber) === '201').some(m => (m.autoPathStrokes || []).length > 0));
+  record('7', 'LEAD By Team: auto paths synced from both scouters render (team 101 from A, team 201 from B)', team101Strokes && team201Strokes, { team101Strokes, team201Strokes });
+  await shot(lead, '07_lead_byteam');
+
+  await goDataTab(lead, 'compat');
+  await lead.selectOption('#compatTeamSelect', '103'); // same red half, same fixed start -> overlap
+  await lead.waitForTimeout(200);
+  const overlapWarning = await lead.evaluate(() => document.querySelector('.setup-warning')?.textContent || '');
+  record('7', 'LEAD Compatibility: overlapping start (same red-half team) fires a conflict warning', /overlap/i.test(overlapWarning), { overlapWarning });
+  await lead.selectOption('#compatTeamSelect', '201'); // opposite side -> no warning
+  await lead.waitForTimeout(200);
+  const noWarning = await lead.evaluate(() => document.querySelector('.setup-warning')?.textContent || '');
+  record('7', 'LEAD Compatibility: opposite-side team does NOT fire a conflict warning', noWarning === '', { noWarning });
+  await shot(lead, '07_lead_compatibility');
+
+  await goDataTab(lead, 'picker');
+  await lead.waitForTimeout(150);
+  await lead.click('[data-add="201"]');
+  await lead.waitForTimeout(200);
+  const pickerState = await lead.evaluate(() => pickList.slice());
+  record('7', 'LEAD Picker: adding team 201 updates the pick list', pickerState.includes('201'), { pickerState });
+  await shot(lead, '07_lead_picker');
+
+  await goDataTab(lead, 'pit');
+  const merged101 = await lead.evaluate(() => mergePitEntriesForTeam('101'));
+  // Photos never travel over QR by design (backup JSON only) — A's and B's
+  // pit entries both arrived via QR, so photoIds is correctly empty here;
+  // only the routine (also QR-transferable) is checked.
+  record('7', 'LEAD Pit: team 101 merges A + B into one record (routine from A preserved)', merged101.entryCount === 2 && merged101.routines.length === 1, merged101);
+  await shot(lead, '07_lead_pit_merged');
+
+  // ══════════ STEP 8 ══════════
+  console.log('\n=== STEP 8: exports — CSVs, full backup round trip ===');
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
+
+  async function downloadAndRead(page, buttonId) {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(buttonId)]);
+    const p = await download.path();
+    return fs.readFileSync(p, 'utf8');
+  }
+  const matchCsv = await downloadAndRead(lead, '#exportMatchCsv');
+  const matchCsvLines = matchCsv.trim().split('\n');
+  const matchCsvTeams = matchCsvLines.slice(1).map(l => l.split(',')[0] || '');
+  record('8', 'LEAD: Match CSV has every row (6 matches)', matchCsvLines.length === 7, { lines: matchCsvLines.length });
+
+  const allianceCsv = await downloadAndRead(lead, '#exportAllianceCsv');
+  record('8', 'LEAD: Alliance CSV downloaded with content', allianceCsv.trim().split('\n').length > 1, { lines: allianceCsv.trim().split('\n').length });
+
+  const pitCsv = await downloadAndRead(lead, '#exportPitCsv');
+  const pitCsvLines = pitCsv.trim().split('\n');
+  // Pit CSV exports one merged row per distinct team (with an entryCount
+  // column), not one row per raw pit submission — so 2 teams (101 merged
+  // from A+B, 102 from A alone) means header + 2 rows, not + 3.
+  record('8', 'LEAD: Pit CSV has one merged row per team (2 teams: header + 2)', pitCsvLines.length === 3, { lines: pitCsvLines.length, content: pitCsvLines });
+
+  const beforeClear = await lead.evaluate(() => ({ matches: matches.length, pits: pits.length, ids: matches.map(m => m.id).sort() }));
+  const backupJson = await downloadAndRead(lead, '#exportJson');
+  const backupPath = path.join(__dirname, 'backup-download.json');
+  fs.writeFileSync(backupPath, backupJson);
+
+  await lead.click('#clearAllBtn'); // two confirm() dialogs auto-accepted by the page.on('dialog') handler
+  await lead.waitForTimeout(300);
+  const afterClear = await lead.evaluate(() => ({ matches: matches.length, pits: pits.length }));
+  record('8', 'LEAD: Clear All actually clears local data', afterClear.matches === 0 && afterClear.pits === 0, afterClear);
+
+  await lead.setInputFiles('#importJsonInput', backupPath);
+  await lead.waitForTimeout(500);
+  const afterRestore = await lead.evaluate(() => ({ matches: matches.length, pits: pits.length, ids: matches.map(m => m.id).sort() }));
+  record('8', 'LEAD: restoring the backup brings back identical data', afterRestore.matches === beforeClear.matches && afterRestore.pits === beforeClear.pits && JSON.stringify(afterRestore.ids) === JSON.stringify(beforeClear.ids), { beforeClear, afterRestore });
+  await shot(lead, '08_lead_restored');
+
+  // ══════════ STEP 9 ══════════
+  console.log('\n=== STEP 9: offline mode ===');
+  await leadCtx.setOffline(true);
+  await aCtx.setOffline(true);
+  await lead.reload({ waitUntil: 'load' }).catch(e => console.log('lead offline reload note:', e.message));
+  await lead.waitForTimeout(500);
+  const leadOfflineLoaded = await lead.evaluate(() => document.getElementById('page-scout') !== null).catch(() => false);
+  record('9', 'LEAD: reload while offline still loads the app (served from the service worker)', leadOfflineLoaded);
+  await shot(lead, '09_lead_offline');
+
+  await a.reload({ waitUntil: 'load' }).catch(e => console.log('a offline reload note:', e.message));
+  await a.waitForTimeout(500);
+  const aOfflineLoaded = await a.evaluate(() => document.getElementById('page-scout') !== null).catch(() => false);
+  record('9', 'Scouter A: reload while offline still loads the app', aOfflineLoaded);
+
+  if (aOfflineLoaded) {
+    const aMatchesBeforeOffline = await a.evaluate(() => matches.length);
+    await a.click('nav button[data-page="scout"]');
+    await goScoutStep(a, 'setup');
+    const draftInfo = await a.evaluate(() => ({ team: draft.teamNumber, match: draft.matchNumber }));
+    await goScoutStep(a, 'auto');
+    await setStart(a, 'red');
+    await drawPath(a, 'red');
+    await goScoutStep(a, 'endgame');
+    await a.click('[data-rating="ratingDriver"] button[data-star="3"]');
+    await a.click('#saveMatchBtn');
+    await a.waitForTimeout(200);
+    await a.click('#reviewConfirmBtn');
+    await a.waitForTimeout(300);
+    const aMatchesAfterOffline = await a.evaluate(() => matches.length);
+    record('9', 'Scouter A: can scout and save a match while offline', aMatchesAfterOffline === aMatchesBeforeOffline + 1, { aMatchesBeforeOffline, aMatchesAfterOffline, draftInfo });
+    await shot(a, '09_scouterA_offline_saved');
+  }
+  await leadCtx.setOffline(false);
+  await aCtx.setOffline(false);
+  await lead.reload({ waitUntil: 'networkidle' });
+  await a.reload({ waitUntil: 'networkidle' });
+  await lead.waitForTimeout(300);
+  await a.waitForTimeout(300);
+
+  // ══════════ STEP 10 ══════════
+  console.log('\n=== STEP 10: re-import an updated Setup QR on Scouter A ===');
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
+  const newCsv = `type,match,red1,red2,blue1,blue2\nQ,1,101,102,201,202\nQ,2,103,104,203,204\nQ,3,105,106,205,206\nQ,4,101,103,201,203\nQ,5,102,104,202,204\nQ,6,105,101,205,201\nQ,7,106,102,206,202`;
+  await lead.fill('#scheduleCsvInput', newCsv);
+  await lead.click('#scheduleImportBtn');
+  await lead.waitForTimeout(300);
+  await lead.click('#showSetupQrBtn');
+  await lead.waitForTimeout(300);
+  const aMatchesBeforeReimport = await a.evaluate(() => matches.length);
+  const updatedSetupParts = await renderAndDecodeQr(lead, a);
+  await receiveViaInAppScan(a, updatedSetupParts);
+  await a.waitForTimeout(300);
+  await a.click('#wayDoneBtn').catch(() => {}); // Who-Are-You reappears on every setup import
+  const aAfterReimport = await a.evaluate(() => ({ scheduleLen: schedule.length, hasMatch7: schedule.some(r => r.match === '7'), matchesLen: matches.length }));
+  record('10', 'Scouter A: re-imported Setup QR replaces the schedule (now has match 7)', aAfterReimport.scheduleLen === 7 && aAfterReimport.hasMatch7, aAfterReimport);
+  record('10', 'Scouter A: saved match entries untouched by the schedule re-import', aAfterReimport.matchesLen === aMatchesBeforeReimport, { aMatchesBeforeReimport, matchesLen: aAfterReimport.matchesLen });
+  await lead.click('#qrCloseBtn').catch(() => {});
+  await shot(a, '10_scouterA_reimported');
+
+  // ══════════ STEP 11 ══════════
+  console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
+  for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
+    await page.goto(ctxUrl + '?test=1', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(3000);
+    const testResults = await page.evaluate(async () => await runSelfTests());
+    const fails = testResults.filter(r => !r.pass);
+    record('11', `${label}: ?test=1 self-tests pass`, fails.length === 0, { total: testResults.length, pass: testResults.length - fails.length, fails: fails.map(f => f.name) });
+  }
+
+  console.log('\n=== ALL 11 STEPS COMPLETE ===');
+} catch (err) {
+  console.error('FATAL ERROR during run:', err);
+  record('FATAL', 'Script crashed', false, err.message + '\n' + (err.stack || ''));
+} finally {
+  await browser.close();
+}
+
+// ══════════ FINAL REPORT ══════════
+console.log('\n' + '='.repeat(70));
+console.log('PASS/FAIL TABLE');
+console.log('='.repeat(70));
+const byStep = {};
+for (const r of results) { (byStep[r.step] = byStep[r.step] || []).push(r); }
+for (const step of Object.keys(byStep)) {
+  for (const r of byStep[step]) {
+    console.log(`[${step}] ${r.pass ? 'PASS' : 'FAIL'} — ${r.name}`);
+  }
+}
+const totalPass = results.filter(r => r.pass).length;
+console.log('='.repeat(70));
+console.log(`TOTAL: ${results.length}, PASS: ${totalPass}, FAIL: ${results.length - totalPass}`);
+for (const label of ['LEAD', 'A', 'B']) {
+  if (pageErrors[label].length) console.log(`${label} page errors: ${JSON.stringify(pageErrors[label])}`);
+}
+fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify({ results, pageErrors }, null, 2));
+process.exitCode = results.every(r => r.pass) ? 0 : 1;
