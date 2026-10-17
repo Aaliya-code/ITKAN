@@ -848,6 +848,22 @@
       </div>
     </div>
     <div class="card">
+      <div class="card-title">Event Data</div>
+      <div class="hint">Data from <a href="https://ftcscout.org" target="_blank" rel="noopener">FTCScout</a>, an independent free FTC stats site — not an official FIRST service. Feeds the match schedule below and shows official Rank/RP/OPR next to your scouted numbers in Averages, Team, and Compatibility.</div>
+      <div class="field">
+        <label>Season</label>
+        <input type="number" id="ev-season" inputmode="numeric" placeholder="e.g. 2025" />
+      </div>
+      <div class="field">
+        <label>Find Event</label>
+        <input type="text" id="ev-search" placeholder="Event name or code" />
+      </div>
+      <div class="btn-row"><button class="btn btn-secondary" id="eventSearchBtn">Search</button></div>
+      <div id="eventSearchResults" class="chip-row"></div>
+      <div class="hint" id="eventDataStatus" style="margin-top:8px;">No event selected.</div>
+      <div class="btn-row"><button class="btn btn-secondary" id="eventRefreshBtn">Refresh Now</button></div>
+    </div>
+    <div class="card">
       <div class="card-title">Scouter Setup</div>
       <div class="hint">One QR code gets a scouter device fully set up offline: event info, team list, and the match schedule below. Re-show it any time the schedule changes — re-importing replaces the schedule but never touches a scouter's saved entries.</div>
       <div class="btn-row">
@@ -2646,8 +2662,24 @@ function teamAverages() {
   return Object.values(byTeam).map(entries => computeTeamStats(entries));
 }
 
+// Official (FTCScout) numbers, as opposed to everything else in this table
+// which is scouted. Returns null fields when Section B hasn't fetched (or
+// couldn't reach) event data for that team — callers render '—'.
+function getOfficialStats(teamNumber) {
+  const n = normTeam(teamNumber);
+  const ranking = (eventData.rankings || []).find(r => normTeam(r.team) === n);
+  const stats = (eventData.teamStats || {})[n];
+  return {
+    rank: ranking ? ranking.rank : null,
+    rp: ranking ? ranking.rp : null,
+    opr: (stats && stats.opr != null) ? stats.opr : null,
+  };
+}
 const AVG_COLUMNS = [
   { key: 'team',              label: 'Team',      fmt: r => '#' + esc(r.team) },
+  { key: 'offRank',           label: 'Rank (official)', fmt: r => { const v = getOfficialStats(r.team).rank; return v === null ? '—' : v; }, val: r => { const v = getOfficialStats(r.team).rank; return v === null ? 9999 : -v; } },
+  { key: 'offRp',             label: 'RP (official)',   fmt: r => { const v = getOfficialStats(r.team).rp; return v === null ? '—' : v.toFixed(1); }, val: r => { const v = getOfficialStats(r.team).rp; return v === null ? -1 : v; } },
+  { key: 'offOpr',            label: 'OPR (official)',  fmt: r => { const v = getOfficialStats(r.team).opr; return v === null ? '—' : v.toFixed(1); }, val: r => { const v = getOfficialStats(r.team).opr; return v === null ? -1 : v; } },
   { key: 'matches',           label: 'Matches',   fmt: r => r.matches },
   { key: 'avgTotal',          label: 'Avg Total', fmt: r => r.avgTotal.toFixed(1) },
   { key: 'avgAuto',           label: 'Auto',      fmt: r => r.avgAuto.toFixed(1) },
@@ -2785,11 +2817,17 @@ function renderTeamDetail() {
         </tr>
       `).join('')}
     </table>`;
+  const official = getOfficialStats(team);
   el.innerHTML = `
     <div class="card">
       <div class="card-title">Team #${esc(team)} Summary${includePractice ? '' : ' (excl. Practice)'}</div>
+      <div class="entry-stats" style="font-size:13px;color:var(--text-dim);">
+        <span>Official Rank: <b>${official.rank === null ? '—' : official.rank}</b></span>
+        <span>Official RP: <b>${official.rp === null ? '—' : official.rp.toFixed(1)}</b></span>
+        <span>Official OPR: <b>${official.opr === null ? '—' : official.opr.toFixed(1)}</b></span>
+      </div>
       <div class="entry-stats" style="font-size:13px;">
-        <span>Matches: <b>${stats.matches}</b></span>
+        <span>Matches (scouted): <b>${stats.matches}</b></span>
         <span>Leave: <b>${stats.leavePct.toFixed(0)}%</b></span>
         <span>Park: <b>${stats.parkPct.toFixed(0)}%</b></span>
         <span>Most Common Start: <b>${esc(stats.mostCommonStartTile || '—')}</b></span>
@@ -2919,9 +2957,16 @@ function renderTeamOverlay(team) {
 
 function renderPitList() {
   const el = document.getElementById('pitList');
-  if (!pits.length) { el.innerHTML = '<div class="empty-state">No pit entries yet.</div>'; return; }
+  const scoutedNorms = new Set(pits.map(p => normTeam(p.teamNumber)));
+  const missing = getEventTeamList().filter(t => !scoutedNorms.has(t.n));
+  const missingHtml = missing.length ? `
+    <div class="card">
+      <div class="card-title">Not Pit-Scouted Yet (${missing.length})</div>
+      <div class="chip-row">${missing.map(t => `<span class="btn btn-secondary btn-sm" style="pointer-events:none;">#${esc(t.n)}${t.nm ? ' · ' + esc(t.nm) : ''}</span>`).join('')}</div>
+    </div>` : '';
+  if (!pits.length) { el.innerHTML = missingHtml || '<div class="empty-state">No pit entries yet.</div>'; return; }
   const sorted = [...pits].sort((a,b) => Number(normTeam(a.teamNumber))-Number(normTeam(b.teamNumber)));
-  el.innerHTML = sorted.map(p => `
+  el.innerHTML = missingHtml + sorted.map(p => `
     <div class="entry">
       <div class="entry-top"><span class="team">#${esc(p.teamNumber)}</span><span class="entry-meta">${esc(p.teamName||'')}</span></div>
       <div class="entry-stats">
@@ -4035,6 +4080,139 @@ function getEventTeamList() {
   return Array.from(seen, ([n, nm]) => ({ n, nm }));
 }
 
+/* ══════════ FTCSCOUT EVENT DATA (Section B, Lead only) ══════════
+   UNVERIFIED — api.ftcscout.org/graphql was down (a genuine Cloudflare
+   "Host: Error" on the origin, not a CORS block — confirmed via GET/POST/
+   OPTIONS all failing identically) for the entire duration this was
+   written, so none of the three queries below have been checked against
+   the live schema. They're a best-effort based on general FTCScout API
+   conventions. Needs a live-verify pass once the API is reachable again:
+     1. SEARCH_EVENTS_QUERY  — event search by season + text
+     2. EVENT_DETAIL_QUERY   — teams, match schedule w/ stations, rankings
+     3. EVENT_OPR_QUERY      — per-team OPR at the event
+   Every failure mode here is handled defensively on purpose: a bad field
+   name surfaces as a GraphQL "errors" entry, which is treated exactly
+   like a network failure — the cache is never wiped, only lastError is
+   set, and the UI falls back to "FTCScout unavailable — showing saved
+   data". CSV schedule import and Setup QR do not depend on any of this. */
+const FTCSCOUT_GRAPHQL_URL = 'https://api.ftcscout.org/graphql';
+async function ftcscoutQuery(query, variables) {
+  const res = await fetch(FTCSCOUT_GRAPHQL_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  });
+  if (!res.ok) throw new Error(`FTCScout HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.errors && json.errors.length) throw new Error(json.errors.map(e => e.message).join('; '));
+  return json.data;
+}
+// UNVERIFIED
+const SEARCH_EVENTS_QUERY = `query($season: Int!, $search: String!) {
+  eventsSearch(season: $season, searchText: $search) { code name start }
+}`;
+// UNVERIFIED
+const EVENT_DETAIL_QUERY = `query($season: Int!, $code: String!) {
+  eventByCode(season: $season, code: $code) {
+    name code
+    teams { team { number name } }
+    matches { matchNum tournamentLevel teams { station team { number } } }
+    rankings { rank rp team { number } }
+  }
+}`;
+// UNVERIFIED
+const EVENT_OPR_QUERY = `query($season: Int!, $code: String!) {
+  eventByCode(season: $season, code: $code) {
+    teams { team { number quickStats(season: $season) { opr { value } } } }
+  }
+}`;
+async function searchFTCScoutEvents(season, searchText) {
+  const data = await ftcscoutQuery(SEARCH_EVENTS_QUERY, { season, search: searchText });
+  return (data && data.eventsSearch) || [];
+}
+const FTCSCOUT_STATION_MAP = { Red1: 'red1', Red2: 'red2', Blue1: 'blue1', Blue2: 'blue2' };
+async function fetchEventData(silent) {
+  if (!eventData.eventCode || !eventData.season) return;
+  let coreOk = false;
+  try {
+    const data = await ftcscoutQuery(EVENT_DETAIL_QUERY, { season: eventData.season, code: eventData.eventCode });
+    const ev = data && data.eventByCode;
+    if (!ev) throw new Error('Event not found');
+    eventData.eventName = ev.name || eventData.eventName;
+    eventData.teams = (ev.teams || []).filter(t => t.team).map(t => ({ number: String(t.team.number), name: t.team.name || '' }));
+    schedule = (ev.matches || []).map(m => {
+      const row = { type: m.tournamentLevel || 'Q', match: String(m.matchNum), red1: '', red2: '', blue1: '', blue2: '' };
+      (m.teams || []).forEach(ts => {
+        const key = FTCSCOUT_STATION_MAP[ts.station];
+        if (key && ts.team) row[key] = String(ts.team.number);
+      });
+      return row;
+    });
+    try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+    eventData.rankings = (ev.rankings || []).filter(r => r.team).map(r => ({ team: String(r.team.number), rank: r.rank, rp: r.rp }));
+    eventData.lastError = null;
+    coreOk = true;
+  } catch (err) {
+    eventData.lastError = err.message || 'Fetch failed';
+  }
+  // OPR is fetched and can fail independently of the core event data above
+  // — a wrong field name here must not block rank/RP/schedule from updating.
+  try {
+    const oprData = await ftcscoutQuery(EVENT_OPR_QUERY, { season: eventData.season, code: eventData.eventCode });
+    const teams = (oprData && oprData.eventByCode && oprData.eventByCode.teams) || [];
+    teams.forEach(t => {
+      if (!t.team) return;
+      const n = normTeam(t.team.number);
+      const opr = t.team.quickStats && t.team.quickStats.opr && t.team.quickStats.opr.value;
+      if (n && opr != null) eventData.teamStats[n] = { ...(eventData.teamStats[n] || {}), opr };
+    });
+  } catch (err) { /* OPR left blank — not fatal, core event data above is unaffected */ }
+  if (coreOk) eventData.lastUpdated = new Date().toISOString();
+  saveEventData();
+  renderSchedulePreview();
+  renderPitTeamSuggestions();
+  renderEventDataUI();
+  renderData();
+  if (!silent) showToast(coreOk ? 'Event data refreshed' : 'FTCScout unavailable — showing saved data', !coreOk);
+}
+function renderEventDataUI() {
+  const el = document.getElementById('eventDataStatus');
+  if (!el) return;
+  if (!eventData.eventCode) { el.textContent = 'No event selected.'; return; }
+  const lines = [`${eventData.eventName || eventData.eventCode} (${eventData.eventCode})`];
+  lines.push(eventData.lastUpdated ? `Last updated ${new Date(eventData.lastUpdated).toLocaleString()}` : 'Never fetched yet');
+  if (eventData.lastError) lines.push(`⚠ FTCScout unavailable — showing saved data (${eventData.lastError})`);
+  el.innerHTML = lines.map(esc).join('<br>');
+}
+document.getElementById('eventSearchBtn').addEventListener('click', async () => {
+  const season = Number(document.getElementById('ev-season').value);
+  const text = document.getElementById('ev-search').value.trim();
+  const wrap = document.getElementById('eventSearchResults');
+  if (!season || !text) { showToast('Enter a season and search text', true); return; }
+  wrap.innerHTML = '<span class="hint">Searching…</span>';
+  try {
+    const events = await searchFTCScoutEvents(season, text);
+    if (!events.length) { wrap.innerHTML = '<span class="hint">No events found.</span>'; return; }
+    wrap.innerHTML = events.map(e => `<button type="button" class="btn btn-secondary btn-sm" data-ev-code="${esc(e.code)}" data-ev-name="${esc(e.name)}">${esc(e.name)} (${esc(e.code)})</button>`).join('');
+    wrap.querySelectorAll('[data-ev-code]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        eventData.season = season;
+        eventData.eventCode = btn.dataset.evCode;
+        eventData.eventName = btn.dataset.evName;
+        eventData.lastError = null;
+        saveEventData();
+        renderEventDataUI();
+        wrap.innerHTML = '';
+        fetchEventData();
+      });
+    });
+  } catch (err) {
+    wrap.innerHTML = `<span class="hint">⚠ FTCScout unavailable right now (${esc(err.message)}). Try again later, or use CSV schedule import / Setup QR in the meantime.</span>`;
+  }
+});
+document.getElementById('eventRefreshBtn').addEventListener('click', () => fetchEventData());
+renderEventDataUI();
+
 function renderSchedulePreview() {
   const wrap = document.getElementById('schedulePreviewWrap');
   const table = document.getElementById('schedulePreviewTable');
@@ -4762,6 +4940,9 @@ function renderCompatDetail() {
   const theirPit = mergePitEntriesForTeam(theirNorm);
   const conflicts = computeCompatConflicts(ourStats, theirStats);
   const ratingTxt = (v) => v === null ? '—' : v.toFixed(1);
+  const ourOfficial = getOfficialStats(ourNorm);
+  const theirOfficial = getOfficialStats(theirNorm);
+  const offTxt = (v) => v === null ? '—' : (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(1) : v);
 
   el.innerHTML = `
     ${conflicts.length ? `<div class="setup-warning">⚠ Autos may conflict: ${esc(conflicts.join('; '))}</div>` : ''}
@@ -4769,7 +4950,10 @@ function renderCompatDetail() {
       <div class="card-title">Us (#${esc(ourNorm)}) vs Them (#${esc(theirNorm)})</div>
       <table class="stats-grid">
         <tr><th></th><th class="num">Us</th><th class="num">Them</th></tr>
-        ${compatRow('Avg Total', ourStats.avgTotal.toFixed(1), theirStats.avgTotal.toFixed(1))}
+        ${compatRow('Official Rank', offTxt(ourOfficial.rank), offTxt(theirOfficial.rank))}
+        ${compatRow('Official RP', offTxt(ourOfficial.rp), offTxt(theirOfficial.rp))}
+        ${compatRow('Official OPR', offTxt(ourOfficial.opr), offTxt(theirOfficial.opr))}
+        ${compatRow('Avg Total (scouted)', ourStats.avgTotal.toFixed(1), theirStats.avgTotal.toFixed(1))}
         ${compatRow('Avg Auto', ourStats.avgAuto.toFixed(1), theirStats.avgAuto.toFixed(1))}
         ${compatRow('Last-3', ourStats.total.last3.toFixed(1), theirStats.total.last3.toFixed(1))}
         ${compatRow('Leave%', ourStats.leavePct.toFixed(0)+'%', theirStats.leavePct.toFixed(0)+'%')}
@@ -5975,7 +6159,13 @@ async function runSelfTests() {
   maybeAutoFillSetup(); // re-run after migration/draft-restore settle so it sees final state
   restorePitDraftIfAny();
   await checkImportHash();
-  if (new URLSearchParams(location.search).get('test') === '1') {
+  renderEventDataUI();
+  const isTestRun = new URLSearchParams(location.search).get('test') === '1';
+  if (!isTestRun && eventData.eventCode) {
+    fetchEventData(true); // silent: refresh whatever's cached without blocking the UI
+    setInterval(() => { if (eventData.eventCode) fetchEventData(true); }, 5 * 60 * 1000);
+  }
+  if (isTestRun) {
     await runSelfTests();
   }
 })();
