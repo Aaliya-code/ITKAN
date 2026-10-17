@@ -343,6 +343,7 @@
 
   /* ── SEGMENTED CONTROL (match type, flower owner/bottom-nectar) ── */
   .seg-row { display: flex; gap: 6px; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .seg-row button {
     flex: 1; min-height: 44px; padding: 10px 6px; border-radius: 8px; border: 2px solid var(--border);
     background: var(--surface2); color: var(--text-dim); font-weight: 700; font-size: 12px; cursor: pointer;
@@ -665,6 +666,7 @@
       <div class="field">
         <label>Team Number</label>
         <input type="number" id="p-teamNumber" inputmode="numeric" placeholder="e.g. 12345" />
+        <div class="chip-row" id="pitTeamSuggestions" style="display:none;"></div>
       </div>
       <div class="field">
         <label>Team Name</label>
@@ -846,6 +848,13 @@
       </div>
     </div>
     <div class="card">
+      <div class="card-title">Scouter Setup</div>
+      <div class="hint">One QR code gets a scouter device fully set up offline: event info, team list, and the match schedule below. Re-show it any time the schedule changes — re-importing replaces the schedule but never touches a scouter's saved entries.</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="showSetupQrBtn">Show Setup QR</button>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-title">Match Schedule</div>
       <div class="hint">Paste or upload a CSV: <code>type,match,red1,red2,blue1,blue2</code>. When a station is set above, Setup auto-fills from this.</div>
       <textarea id="scheduleCsvInput" rows="4" placeholder="type,match,red1,red2,blue1,blue2&#10;Q,1,101,102,201,202"></textarea>
@@ -989,6 +998,28 @@
   </div>
 </div>
 
+<div class="review-overlay" id="whoAreYouOverlay" style="display:none;">
+  <h2 class="section-title">Who are you?</h2>
+  <div class="card">
+    <div class="field">
+      <label>Your Name</label>
+      <input type="text" id="way-scouterName" placeholder="Your name" />
+    </div>
+    <div class="field">
+      <label>Station</label>
+      <div class="seg-row" id="wayStationRow">
+        <button data-station="Red 1">Red 1</button>
+        <button data-station="Red 2">Red 2</button>
+        <button data-station="Blue 1">Blue 1</button>
+        <button data-station="Blue 2">Blue 2</button>
+      </div>
+    </div>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-primary" id="wayDoneBtn">Done</button>
+  </div>
+</div>
+
 <script src="vendor/qrcode-generator.js"></script>
 <script src="vendor/jsQR.js"></script>
 <script>
@@ -1003,6 +1034,7 @@ const LS_STATION = 'biobuzz2026_station';
 const LS_ROLE = 'biobuzz2026_role';
 const LS_LEAD_PIN = 'biobuzz2026_leadpin';
 const LS_SCHEDULE = 'biobuzz2026_schedule';
+const LS_EVENTDATA = 'biobuzz2026_eventdata';
 
 /* ══════════ ESCAPING ══════════ */
 function esc(s) {
@@ -2122,6 +2154,7 @@ document.getElementById('p-teamNumber').addEventListener('input', e => {
   pitDraft.teamNumber = e.target.value;
   savePitDraftAutosave();
   checkPitDuplicate();
+  renderPitTeamSuggestions();
 });
 document.getElementById('p-teamName').addEventListener('input', e => { pitDraft.teamName = e.target.value; savePitDraftAutosave(); });
 document.getElementById('p-drivetrain').addEventListener('change', e => { pitDraft.drivetrain = e.target.value; savePitDraftAutosave(); });
@@ -2390,6 +2423,30 @@ function restorePitFieldsUI() {
   document.getElementById('p-notes').value = pitDraft.notes || '';
   renderPitPhotoGrid();
   renderPitRoutines();
+  renderPitTeamSuggestions();
+}
+// Team-number suggestions from the event's team list (Section C: either an
+// FTCScout fetch on the lead's device, or whatever a Setup QR brought in on
+// a scouter's) — tap a chip instead of typing.
+function renderPitTeamSuggestions() {
+  const wrap = document.getElementById('pitTeamSuggestions');
+  const list = getEventTeamList();
+  if (!list.length) { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
+  const typed = (pitDraft.teamNumber || '').trim();
+  const filtered = (typed ? list.filter(t => t.n.startsWith(typed)) : list).slice(0, 12);
+  if (!filtered.length) { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
+  wrap.style.display = '';
+  wrap.innerHTML = filtered.map(t => `<button type="button" class="btn btn-secondary btn-sm" data-pick-team="${esc(t.n)}">${esc(t.n)}${t.nm ? ' · ' + esc(t.nm) : ''}</button>`).join('');
+  wrap.querySelectorAll('[data-pick-team]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const n = btn.dataset.pickTeam;
+      pitDraft.teamNumber = n;
+      document.getElementById('p-teamNumber').value = n;
+      savePitDraftAutosave();
+      checkPitDuplicate();
+      renderPitTeamSuggestions();
+    });
+  });
 }
 
 function resetPitForm() {
@@ -3776,6 +3833,7 @@ function setScouterName(name) {
   try { localStorage.setItem(LS_SCOUTER, persistedScouter); } catch(err) {}
   document.getElementById('s-scouterName').value = persistedScouter;
   document.getElementById('me-scouterName').value = persistedScouter;
+  document.getElementById('way-scouterName').value = persistedScouter;
   // Carry the new name into an in-progress draft too, but only if the
   // draft hasn't already been given a different name of its own.
   if (!draft.scouter || draft.scouter === oldName) {
@@ -3787,8 +3845,10 @@ function setScouterName(name) {
 }
 document.getElementById('s-scouterName').value = persistedScouter;
 document.getElementById('me-scouterName').value = persistedScouter;
+document.getElementById('way-scouterName').value = persistedScouter;
 document.getElementById('s-scouterName').addEventListener('input', e => setScouterName(e.target.value));
 document.getElementById('me-scouterName').addEventListener('input', e => setScouterName(e.target.value));
+document.getElementById('way-scouterName').addEventListener('input', e => setScouterName(e.target.value));
 function setStation(st) {
   station = st;
   try { localStorage.setItem(LS_STATION, station); } catch(e) {}
@@ -3797,11 +3857,11 @@ function setStation(st) {
   maybeAutoFillSetup();
   reapplyAutoFillIfTagged();
 }
-document.querySelectorAll('#stationRow button, #meStationRow button').forEach(btn => {
+document.querySelectorAll('#stationRow button, #meStationRow button, #wayStationRow button').forEach(btn => {
   btn.addEventListener('click', () => setStation(btn.dataset.station));
 });
 function renderStationUI() {
-  document.querySelectorAll('#stationRow button, #meStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
+  document.querySelectorAll('#stationRow button, #meStationRow button, #wayStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
 }
 renderStationUI();
 
@@ -3949,6 +4009,31 @@ function parseScheduleCsv(text) {
 }
 
 let schedule = (() => { try { return JSON.parse(localStorage.getItem(LS_SCHEDULE)) || []; } catch(e) { return []; } })();
+
+// Event info (name/code, team list, official rank/RP/OPR) — populated either
+// by a lead's FTCScout fetch (Section B) or by importing a Setup QR on a
+// scouter device (Section C). Neither depends on the other: a scouter's
+// Setup QR pulls from whatever schedule/team data the lead's device already
+// has, regardless of where it came from.
+function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], rankings: [], teamStats: {}, lastUpdated: null, lastError: null }; }
+let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
+function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
+// Team list for Setup QR / pit suggestions: prefer FTCScout's fetched
+// roster when present, otherwise derive it from whichever team numbers
+// already appear in the imported schedule.
+function getEventTeamList() {
+  if (Array.isArray(eventData.teams) && eventData.teams.length) {
+    return eventData.teams.map(t => ({ n: normTeam(t.number), nm: t.name || '' })).filter(t => t.n);
+  }
+  const seen = new Map();
+  schedule.forEach(row => {
+    ['red1', 'red2', 'blue1', 'blue2'].forEach(k => {
+      const n = normTeam(row[k]);
+      if (n && !seen.has(n)) seen.set(n, '');
+    });
+  });
+  return Array.from(seen, ([n, nm]) => ({ n, nm }));
+}
 
 function renderSchedulePreview() {
   const wrap = document.getElementById('schedulePreviewWrap');
@@ -4112,16 +4197,49 @@ function buildQrUrls(sessionId, b64url) {
                            : [`${origin}#import=${sessionId}.1.1.`];
 }
 
-let qrState = { urls: [], index: 0, entryIds: [], pitIds: [] };
+let qrState = { urls: [], index: 0, entryIds: [], pitIds: [], kind: 'entries' };
 async function openQrForEntries(matchEntries, pitEntries) {
   pitEntries = pitEntries || [];
   if (!matchEntries.length && !pitEntries.length) { showToast('Nothing to show', true); return; }
   const { b64url, compressed } = await encodeEntriesForQr(matchEntries, pitEntries);
   const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
-  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: matchEntries.map(e => String(e.id)), pitIds: pitEntries.map(p => String(p.id)) };
+  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: matchEntries.map(e => String(e.id)), pitIds: pitEntries.map(p => String(p.id)), kind: 'entries' };
+  document.querySelector('#qrOverlay .section-title').textContent = 'Show QR to Receiving Device';
+  document.getElementById('qrMarkSentBtn').style.display = '';
   renderQrPart();
   document.getElementById('qrOverlay').style.display = 'block';
 }
+
+// Setup QR (Section C): a separate payload shape — event info, team list,
+// schedule — that rides the exact same encode/URL/multi-part/overlay
+// machinery as a match/pit QR, distinguished only by a `k: 'setup'` tag in
+// the decoded JSON (match/pit payloads never have that key).
+async function encodeSetupForQr() {
+  const payload = {
+    k: 'setup',
+    ev: { name: eventData.eventName || '', code: eventData.eventCode || '' },
+    tm: getEventTeamList(),
+    sc: schedule.map(r => ({ t: r.type, m: r.match, r1: r.red1, r2: r.red2, b1: r.blue1, b2: r.blue2 })),
+  };
+  const json = JSON.stringify(payload);
+  let bytes = new TextEncoder().encode(json);
+  let compressed = false;
+  if (typeof CompressionStream !== 'undefined') {
+    try { bytes = await gzipBytes(bytes); compressed = true; } catch (err) { compressed = false; }
+  }
+  return { b64url: bytesToBase64Url(bytes), compressed };
+}
+async function openSetupQr() {
+  if (!schedule.length && !getEventTeamList().length) { showToast('Nothing to set up yet — import a schedule first', true); return; }
+  const { b64url, compressed } = await encodeSetupForQr();
+  const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
+  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: [], pitIds: [], kind: 'setup' };
+  document.querySelector('#qrOverlay .section-title').textContent = 'Setup QR — scan on each scouter device';
+  document.getElementById('qrMarkSentBtn').style.display = 'none';
+  renderQrPart();
+  document.getElementById('qrOverlay').style.display = 'block';
+}
+document.getElementById('showSetupQrBtn').addEventListener('click', openSetupQr);
 function renderQrPart() {
   const url = qrState.urls[qrState.index];
   const qr = qrcode(0, 'L');
@@ -4192,6 +4310,12 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   if (compressed) { try { bytes = await gunzipBytes(bytes); } catch (err) { return { complete: true, error: 'Decompression failed' }; } }
   let payload;
   try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
+
+  if (payload.k === 'setup') {
+    applySetupPayload(payload);
+    return { complete: true, setup: true };
+  }
+
   const fullEntries = (payload.m || []).map(expandEntry);
   for (const e of fullEntries) await migrateEntryFull(e);
   const rm = mergeEntriesByUpdatedAt(matches, fullEntries);
@@ -4212,6 +4336,33 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   };
 }
 
+// Applying a Setup QR replaces event info/teams/schedule only — it never
+// touches matches/pits, so re-showing the Setup QR after a schedule change
+// is always safe to re-scan.
+function applySetupPayload(payload) {
+  eventData.eventName = (payload.ev && payload.ev.name) || '';
+  eventData.eventCode = (payload.ev && payload.ev.code) || '';
+  eventData.teams = Array.isArray(payload.tm) ? payload.tm.map(t => ({ number: t.n, name: t.nm || '' })) : [];
+  saveEventData();
+  schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2 })) : schedule;
+  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+  renderSchedulePreview();
+  renderPitTeamSuggestions();
+  showWhoAreYouScreen();
+}
+function showWhoAreYouScreen() {
+  document.getElementById('way-scouterName').value = persistedScouter;
+  document.querySelectorAll('#wayStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
+  document.getElementById('whoAreYouOverlay').style.display = 'block';
+}
+document.getElementById('wayDoneBtn').addEventListener('click', () => {
+  document.getElementById('whoAreYouOverlay').style.display = 'none';
+  document.querySelector('nav button[data-page="scout"]').click();
+  document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
+  maybeAutoFillSetup();
+  reapplyAutoFillIfTagged();
+});
+
 // #import=<sessionId>.<part>.<total>.<data> on load (e.g. the iPad Camera
 // app scanned a code and opened this URL). Clears the hash immediately so
 // a reload never reprocesses the same part.
@@ -4231,7 +4382,7 @@ async function checkImportHash() {
   if (!sessionId || !partNum || !total) return;
   const result = await handleImportPart(sessionId, partNum, total, data);
   if (result.complete) {
-    showToast(result.error || `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`, !!result.error);
+    showToast(result.error || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error);
   } else {
     showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
   }
@@ -4295,7 +4446,7 @@ async function handleScannedUrl(text) {
   if (!sessionId || !partNum || !total) return;
   const result = await handleImportPart(sessionId, partNum, total, data);
   document.getElementById('scannerStatus').textContent = result.complete
-    ? (result.error || `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`)
+    ? (result.error || (result.setup ? 'Event setup loaded' : `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`))
     : `${result.received} of ${result.total} received — keep scanning`;
   if (result.complete) setTimeout(stopQrScanner, 1500);
 }
@@ -4834,6 +4985,9 @@ async function runSelfTests() {
     deviceRole,
     lsRole: (() => { try { return localStorage.getItem(LS_ROLE); } catch(e) { return null; } })(),
     lsLeadPin: (() => { try { return localStorage.getItem(LS_LEAD_PIN); } catch(e) { return null; } })(),
+    eventData: JSON.parse(JSON.stringify(eventData)),
+    lsEventData: (() => { try { return localStorage.getItem(LS_EVENTDATA); } catch(e) { return null; } })(),
+    whoAreYouDisplay: document.getElementById('whoAreYouOverlay').style.display,
   };
 
   try {
@@ -5795,6 +5949,11 @@ async function runSelfTests() {
     document.getElementById('pinOverlay').style.display = 'none';
     document.getElementById('meSheet').style.display = 'none';
     applyRoleUI();
+    eventData = snapshot.eventData;
+    try { if (snapshot.lsEventData !== null) localStorage.setItem(LS_EVENTDATA, snapshot.lsEventData); else localStorage.removeItem(LS_EVENTDATA); } catch(e) {}
+    document.getElementById('whoAreYouOverlay').style.display = snapshot.whoAreYouDisplay;
+    renderSchedulePreview();
+    renderPitTeamSuggestions();
   }
 
   const passCount = results.filter(r => r.pass).length;
