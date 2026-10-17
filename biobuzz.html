@@ -397,6 +397,21 @@
   }
   .review-actions .btn { flex: 1; min-height: 48px; }
 
+  /* ── SECTION E: SCANNER FILLS THE SCREEN ── */
+  #scannerOverlay { padding: 0; overflow: hidden; }
+  #scannerOverlay #scannerVideo {
+    width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0;
+  }
+  #scannerOverlay .section-title {
+    position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 16px; right: 16px; z-index: 2;
+    margin: 0; text-shadow: 0 1px 4px rgba(0,0,0,.8);
+  }
+  #scannerOverlay #scannerStatus {
+    position: absolute; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 2;
+    margin: 0; background: rgba(0,0,0,.6); padding: 8px 10px; border-radius: 8px;
+  }
+  #scannerOverlay .review-actions .btn { min-height: 56px; font-size: 16px; }
+
   /* ── PHASE 4: editing bar, schedule-fill tags, warnings ── */
   .editing-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -967,11 +982,11 @@
 
 <div class="review-overlay" id="scannerOverlay" style="display:none;">
   <h2 class="section-title">Scan QR</h2>
-  <video id="scannerVideo" playsinline muted style="width:100%;border-radius:8px;background:#000;"></video>
+  <video id="scannerVideo" playsinline muted></video>
   <canvas id="scannerCanvas" style="display:none;"></canvas>
-  <div class="hint" id="scannerStatus" style="margin-top:8px;"></div>
+  <div class="hint" id="scannerStatus"></div>
   <div class="review-actions">
-    <button class="btn btn-secondary" id="scannerCloseBtn">Close</button>
+    <button class="btn btn-primary" id="scannerCloseBtn">Done</button>
   </div>
 </div>
 
@@ -1039,6 +1054,13 @@
 <script src="vendor/qrcode-generator.js"></script>
 <script src="vendor/jsQR.js"></script>
 <script>
+// Section E: the live, hosted https URL — not location.origin, since that
+// varies by how THIS particular device opened the app (file://, a LAN IP
+// during practice, localhost, etc). A QR code's #import= link must resolve
+// the same way no matter whose screen it's scanned from, so it always
+// points at the one hosted copy on GitHub Pages, which also gets camera
+// access working (https-only) wherever it's scanned.
+const HOSTED_APP_URL = 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
 const LS_MATCHES = 'biobuzz2026';
 const LS_PIT = 'biobuzz2026_pit';
 const LS_DRAFT = 'biobuzz2026_draft';
@@ -4370,9 +4392,8 @@ function buildQrUrls(sessionId, b64url) {
   const dataParts = [];
   for (let i = 0; i < b64url.length; i += QR_CHUNK_CHARS) dataParts.push(b64url.slice(i, i + QR_CHUNK_CHARS));
   const total = dataParts.length || 1;
-  const origin = location.origin + location.pathname;
-  return dataParts.length ? dataParts.map((p, idx) => `${origin}#import=${sessionId}.${idx + 1}.${total}.${p}`)
-                           : [`${origin}#import=${sessionId}.1.1.`];
+  return dataParts.length ? dataParts.map((p, idx) => `${HOSTED_APP_URL}#import=${sessionId}.${idx + 1}.${total}.${p}`)
+                           : [`${HOSTED_APP_URL}#import=${sessionId}.1.1.`];
 }
 
 let qrState = { urls: [], index: 0, entryIds: [], pitIds: [], kind: 'entries' };
