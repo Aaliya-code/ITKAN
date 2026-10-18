@@ -554,15 +554,51 @@ try {
   record('7', 'LEAD By Team: auto paths synced from both scouters render (team 101 from A, team 201 from B)', team101Strokes && team201Strokes, { team101Strokes, team201Strokes });
   await shot(lead, '07_lead_byteam');
 
+  // Independently verify the actual geometry (not just the absence of a
+  // warning string) — pulls each team's real saved start position and
+  // first-half-of-auto-path points straight from `matches` and computes
+  // the same "closest pair of points" distance the app's own
+  // computeCompatConflicts() uses, so this test would catch a regression
+  // where both teams' draws happen to coincide (which earlier WAS
+  // happening, before drawPath() became alliance-aware) rather than just
+  // trusting that no warning happened to render.
+  const geom = await lead.evaluate(() => {
+    function firstHalfPoints(team) {
+      const entries = matches.filter(m => normTeam(m.teamNumber) === team && (m.autoPathStrokes || []).length);
+      if (!entries.length) return [];
+      const strokes = entries[entries.length - 1].autoPathStrokes;
+      const pts = [];
+      strokes.forEach(st => { if (!st.erase) pts.push(...st.pts); });
+      return pts.slice(0, Math.ceil(pts.length / 2));
+    }
+    function minDist(a, b) {
+      let min = Infinity;
+      a.forEach(([ax, ay]) => b.forEach(([bx, by]) => { const d = Math.hypot(ax - bx, ay - by); if (d < min) min = d; }));
+      return min;
+    }
+    const e101 = matches.find(m => normTeam(m.teamNumber) === '101');
+    const e103 = matches.find(m => normTeam(m.teamNumber) === '103');
+    const e201 = matches.find(m => normTeam(m.teamNumber) === '201');
+    const startDist = (a, b) => Math.hypot(a.startX - b.startX, a.startY - b.startY);
+    return {
+      startDist_101_103: startDist(e101, e103),
+      startDist_101_201: startDist(e101, e201),
+      pathDist_101_103: minDist(firstHalfPoints('101'), firstHalfPoints('103')),
+      pathDist_101_201: minDist(firstHalfPoints('101'), firstHalfPoints('201')),
+    };
+  });
+  record('7', 'LEAD Compatibility test data: same-alliance teams (101/103) really do have near-identical starts and paths', geom.startDist_101_103 < 1 && geom.pathDist_101_103 < 12, geom);
+  record('7', 'LEAD Compatibility test data: opposite-alliance teams (101/201) really are far apart in both start and path', geom.startDist_101_201 > 50 && geom.pathDist_101_201 > 50, geom);
+
   await goDataTab(lead, 'compat');
   await lead.selectOption('#compatTeamSelect', '103'); // same red half, same fixed start -> overlap
   await lead.waitForTimeout(200);
   const overlapWarning = await lead.evaluate(() => document.querySelector('.setup-warning')?.textContent || '');
   record('7', 'LEAD Compatibility: overlapping start (same red-half team) fires a conflict warning', /overlap/i.test(overlapWarning), { overlapWarning });
-  await lead.selectOption('#compatTeamSelect', '201'); // opposite side -> no warning
+  await lead.selectOption('#compatTeamSelect', '201'); // opposite side, genuinely separated geometry -> no warning
   await lead.waitForTimeout(200);
   const noWarning = await lead.evaluate(() => document.querySelector('.setup-warning')?.textContent || '');
-  record('7', 'LEAD Compatibility: opposite-side team does NOT fire a conflict warning', noWarning === '', { noWarning });
+  record('7', 'LEAD Compatibility: opposite-side team (genuinely separated) does NOT fire a conflict warning', noWarning === '', { noWarning });
   await shot(lead, '07_lead_compatibility');
 
   await goDataTab(lead, 'picker');
