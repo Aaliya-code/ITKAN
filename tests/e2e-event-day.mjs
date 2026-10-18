@@ -1,8 +1,15 @@
 // End-to-end event-day simulation against the LIVE site, 3 real browser
 // contexts (LEAD / Scouter A / Scouter B) with separate storage. QR steps
 // render the sender's actual QR image and decode it with the real jsQR
-// library (not just the underlying string), feeding the decoded text to
-// both the in-app-scan and #import= receive paths across the run.
+// library (not just the underlying string). The in-app-scan receive path
+// is reached by TAPPING the real, visible scan-entry button for whatever
+// mode the receiver is in (openScanner()) — never by calling the decode
+// function cold — so a button that's hidden/unreachable in some mode
+// fails the step instead of silently passing (this is what caught the
+// scouters-can't-reach-the-scanner bug in the first place). The #import=
+// link path (OS Camera app scanning, no in-app button involved at all)
+// is simulated by setting location.hash directly, which is what actually
+// happens when iOS hands that URL to the browser.
 //
 // "Hand-computed expected numbers" in step 7 are derived from the REAL
 // scoring formula read out of biobuzz.html's computeEstimate()/shareOf()/
@@ -21,7 +28,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LIVE_URL = 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
+const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
 const SHOT_DIR = path.join(__dirname, 'screenshots');
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -58,11 +65,39 @@ async function renderAndDecodeQr(senderPage, decoderPage) {
   }
   return decoded;
 }
+// Opens the scanner via whatever REAL, visible button is reachable in the
+// receiver's current mode — Lead: Export page's "Scan QR"; Scouter: the
+// Me sheet's "Scan Setup QR" — instead of calling handleScannedUrl() cold.
+// A hidden/unreachable button now fails this step instead of silently
+// passing, which is exactly the bug class this rewrite exists to catch.
+// There's no headless-safe way to feed a literal camera pixel stream, so
+// each decoded part is still handed to handleScannedUrl() — the same
+// function the real scan-frame loop calls once jsQR decodes a frame — but
+// only after a real tap has confirmed the scanner is reachable and open.
+// The short wait lets getUserMedia's (fast, camera-less) rejection settle
+// BEFORE we inject our own status text, so a later status-text read can't
+// race against "Camera access denied" landing after the fact.
+async function openScanner(page) {
+  const role = await page.evaluate(() => deviceRole);
+  if (role === 'lead') {
+    await page.click('nav button[data-page="export"]');
+    await page.waitForTimeout(100);
+    await page.click('#scanQrBtn');
+  } else {
+    await page.click('#meBtn');
+    await page.waitForTimeout(100);
+    await page.click('#meScanSetupBtn');
+  }
+  await page.waitForSelector('#scannerOverlay', { state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300);
+}
 async function receiveViaInAppScan(receiverPage, decodedParts) {
+  await openScanner(receiverPage);
   for (const text of decodedParts) {
     if (!text) throw new Error('jsQR failed to decode a rendered QR image part');
     await receiverPage.evaluate(async (t) => { await handleScannedUrl(t); }, text);
   }
+  await receiverPage.click('#scannerCloseBtn').catch(() => {});
 }
 async function receiveViaImportLink(receiverPage, decodedParts) {
   for (const text of decodedParts) {
@@ -263,6 +298,45 @@ try {
   await lead.waitForTimeout(200);
   record('1', 'LEAD: switch back to Scouter works (no PIN)', (await lead.evaluate(() => deviceRole)) === 'scouter');
   await enterLeadMode(lead, '8462');
+
+  // ══════════ SCOUTER REACHABILITY AUDIT ══════════
+  // Every action a scouter needs must be reachable via a real, visible,
+  // tappable UI element in Scouter mode — not just a function that happens
+  // to work if called directly. This is what originally caught "scouters
+  // can't reach the in-app QR scanner" (Scan QR only existed on the
+  // Lead-only Export page). Run on B's fresh, not-yet-set-up device, before
+  // Step 2/3 give it a real schedule ("edit" is audited in step 6 instead,
+  // once there's a real saved entry to edit).
+  console.log('\n=== SCOUTER REACHABILITY AUDIT: scan setup (both entry points), send data, pit ===');
+  const notSetUpVisible = await b.locator('#scoutNotSetUpCard').isVisible();
+  record('1', 'Scouter: "Not set up yet" card with Scan Setup QR is visible on the Scout tab before any schedule is loaded', notSetUpVisible);
+  await b.click('#scoutScanSetupBtn');
+  await b.waitForSelector('#scannerOverlay', { state: 'visible', timeout: 5000 }).catch(() => {});
+  record('1', 'Scouter: tapping Scan Setup QR on the Scout tab opens the real scanner', await b.locator('#scannerOverlay').isVisible());
+  await b.click('#scannerCloseBtn').catch(() => {});
+  await b.waitForTimeout(150);
+
+  await b.click('#meBtn');
+  await b.waitForTimeout(150);
+  record('1', 'Scouter: "Scan Setup QR" button is visible on the Me sheet', await b.locator('#meScanSetupBtn').isVisible());
+  await b.click('#meScanSetupBtn');
+  await b.waitForSelector('#scannerOverlay', { state: 'visible', timeout: 5000 }).catch(() => {});
+  const scannerOpenFromMe = await b.locator('#scannerOverlay').isVisible();
+  const meSheetClosedWhileScanning = await b.locator('#meSheet').evaluate(el => el.style.display === 'none');
+  record('1', 'Scouter: tapping Scan Setup QR on the Me sheet opens the real scanner (and closes the Me sheet first, no overlay stacking)', scannerOpenFromMe && meSheetClosedWhileScanning);
+  await b.click('#scannerCloseBtn').catch(() => {});
+  await b.waitForTimeout(150);
+
+  await b.click('#meBtn');
+  await b.waitForTimeout(150);
+  record('1', 'Scouter: "Send my data (QR)" button is visible on the Me sheet', await b.locator('#meSendQrBtn').isVisible());
+  await b.click('#meCloseBtn');
+
+  await b.click('nav button[data-page="pit"]');
+  await b.waitForTimeout(150);
+  record('1', 'Scouter: Pit page is reachable via nav', await b.locator('#page-pit').evaluate(el => el.classList.contains('active')));
+  await b.click('nav button[data-page="scout"]');
+  await b.waitForTimeout(150);
 
   // ══════════ STEP 2 ══════════
   console.log('\n=== STEP 2: LEAD FTCScout offline message, CSV import, Setup QR ===');
@@ -482,30 +556,37 @@ try {
   await shot(lead, '06_lead_after_first_receive');
 
   // Re-send the identical data from A — LEAD should report everything as
-  // already up to date (merge-by-updatedAt sees no newer version).
+  // already up to date (merge-by-updatedAt sees no newer version). Reads
+  // the same status line a real user watching the scanner would see,
+  // rather than a structured return value, since the receive now goes
+  // through a real tap on the scanner button.
   await a.click('#meBtn');
   await a.click('#meSendQrBtn');
   await a.waitForTimeout(300);
   const aSendParts2 = await renderAndDecodeQr(a, lead);
-  const reimportResult = await lead.evaluate(async (parts) => {
-    let last;
-    for (const text of parts) {
-      const bits = text.split('#import=')[1].split('.');
-      last = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
-    }
-    return last;
-  }, aSendParts2);
-  record('6', 'LEAD: re-sending identical data shows "already up to date" (0 new, 0 updated)', reimportResult.added === 0 && reimportResult.updated === 0 && reimportResult.skipped === 5, reimportResult);
+  await openScanner(lead);
+  for (const text of aSendParts2) await lead.evaluate(async (t) => { await handleScannedUrl(t); }, text);
+  const reimportStatus = await lead.evaluate(() => document.getElementById('scannerStatus').textContent);
+  record('6', 'LEAD: re-sending identical data shows "already up to date" (0 new, 0 updated)', /Done: 0 new, 0 updated, 5 already up to date/.test(reimportStatus), { reimportStatus });
+  await lead.click('#scannerCloseBtn').catch(() => {});
   await a.click('#qrCloseBtn');
 
-  // Edit match 2 on A, re-send, LEAD should see exactly 1 updated with the new
-  // value. Note: a Scouter-role device has no UI path to this at all — Data
-  // is Lead-only nav (by design, Section A) — so this calls the real
-  // startEditMatch() function directly rather than through nav, which
-  // itself switches to the Scout page internally (same as the UI would).
+  // Edit match 2 on A via the Me sheet's "My Saved Entries" list — a real,
+  // tappable Edit button (not a direct startEditMatch() call). This is the
+  // 4th and last reachability-audit item: "edit" needs a real saved entry
+  // to be meaningful, which A only has from here on, so it's checked here
+  // rather than alongside the others back in step 1. Re-send afterward,
+  // LEAD should see exactly 1 updated with the new value.
   const match2Id = await a.evaluate(() => matches.find(m => m.matchNumber === '2').id);
-  await a.evaluate((id) => startEditMatch(id), match2Id);
+  await a.click('#meBtn');
+  await a.waitForTimeout(150);
+  const match2EditVisible = await a.locator(`[data-edit-kind="match"][data-edit-id="${match2Id}"]`).isVisible();
+  record('6', 'Scouter: "My Saved Entries" lists match 2 with a real, tappable Edit button', match2EditVisible);
+  await a.click(`[data-edit-kind="match"][data-edit-id="${match2Id}"]`);
   await a.waitForTimeout(200);
+  const editReachedScout = await a.locator('#page-scout').evaluate(el => el.classList.contains('active'));
+  const editingBarShown = await a.locator('#editingBar').isVisible();
+  record('6', 'Scouter: tapping Edit opens the Scout page with the entry loaded for editing', editReachedScout && editingBarShown);
   await goScoutStep(a, 'endgame');
   const NEW_NOTE = 'Match 2 note EDITED by Scouter A';
   await a.fill('#f-notes', NEW_NOTE);
