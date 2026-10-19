@@ -21,7 +21,8 @@
 //
 // This file and tests/ are never published: Deploy BIOBUZZ.command only
 // ever touches biobuzz.html/biobuzz-manifest.json/biobuzz-sw.js/
-// itkaninstitute_logo.jpeg/vendor/ by exact name.
+// Velocity.png/Delta.png/icon-192.png/icon-512.png/apple-touch-icon.png/
+// vendor/ by exact name.
 import { chromium } from 'playwright';
 import fs from 'fs';
 import path from 'path';

@@ -9,7 +9,7 @@ echo "╚═══════════════════════�
 echo ""
 
 # Published files only — nothing else from this folder ever goes out.
-PUBLISHED_FILES=(biobuzz.html biobuzz-manifest.json biobuzz-sw.js Velocity.png Delta.png vendor)
+PUBLISHED_FILES=(biobuzz.html biobuzz-manifest.json biobuzz-sw.js Velocity.png Delta.png icon-192.png icon-512.png apple-touch-icon.png vendor)
 LIVE_URL="https://aaliya-code.github.io/ITKAN/biobuzz.html"
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
