@@ -257,9 +257,10 @@ const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, d
 const lead = await leadCtx.newPage();
 const a = await aCtx.newPage();
 const b = await bCtx.newPage();
+const defaultDialogHandler = d => d.accept();
 for (const [label, page] of [['LEAD', lead], ['A', a], ['B', b]]) {
   page.on('pageerror', err => pageErrors[label].push(err.message));
-  page.on('dialog', d => d.accept());
+  page.on('dialog', defaultDialogHandler);
 }
 
 try {
@@ -729,11 +730,78 @@ try {
   const backupPath = path.join(__dirname, 'backup-download.json');
   fs.writeFileSync(backupPath, backupJson);
 
-  await lead.click('#clearAllBtn'); // two confirm() dialogs auto-accepted by the page.on('dialog') handler
-  await lead.waitForTimeout(300);
-  const afterClear = await lead.evaluate(() => ({ matches: matches.length, pits: pits.length }));
-  record('8', 'LEAD: Clear All actually clears local data', afterClear.matches === 0 && afterClear.pits === 0, afterClear);
+  // Give Rankings something real to show before the reset, independent of
+  // whatever earlier steps happened to leave in eventData.
+  await lead.evaluate(() => {
+    eventData.eventCode = 'RESETTEST'; eventData.season = 2026; eventData.eventName = 'Reset Test Event';
+    eventData.teams = [{ number: '9941', name: 'Reset Co' }];
+    eventData.teamStats = { '9941': { rank: 1, rp: 5, opr: 20, wins: 1, losses: 0, ties: 0 } };
+    saveEventData();
+    renderData();
+  });
+  await goDataTab(lead, 'rankings');
+  const rankingsBeforeReset = await lead.evaluate(() => document.querySelectorAll('#rankingsTable tr.rankings-row').length);
+  record('8', 'LEAD: Rankings has data before reset (sanity check for the reset assertions below)', rankingsBeforeReset > 0, { rankingsBeforeReset });
 
+  // ══════════ RESET DEVICE (Clear All / wipe to fresh install) ══════════
+  // Three real dialogs now: two confirm()s plus a prompt() requiring the
+  // literal text "DELETE". The suite-wide default dialog handler would
+  // submit an empty string for the prompt — which must NOT be treated as
+  // confirming — so it's swapped out just for this one click.
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
+  lead.off('dialog', defaultDialogHandler);
+  const resetDialogTypes = [];
+  const resetDialogHandler = async (dialog) => {
+    resetDialogTypes.push(dialog.type());
+    if (dialog.type() === 'prompt') await dialog.accept('DELETE');
+    else await dialog.accept();
+  };
+  lead.on('dialog', resetDialogHandler);
+  await Promise.all([
+    lead.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
+    lead.click('#clearAllBtn'),
+  ]);
+  await lead.waitForTimeout(500);
+  lead.off('dialog', resetDialogHandler);
+  lead.on('dialog', defaultDialogHandler);
+  record('8', 'LEAD: Reset device shows all 3 real dialogs (2 confirm + 1 prompt for DELETE)', JSON.stringify(resetDialogTypes) === JSON.stringify(['confirm', 'confirm', 'prompt']), { resetDialogTypes });
+
+  const afterResetStorage = await lead.evaluate(() => {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++;
+    }
+    return n;
+  });
+  record('8', 'LEAD: reset leaves no biobuzz2026-prefixed localStorage keys', afterResetStorage === 0, { afterResetStorage });
+
+  const afterResetImgCount = await lead.evaluate(() => idbGetAllKeys().then(k => k.length));
+  record('8', 'LEAD: reset empties the IndexedDB image store', afterResetImgCount === 0, { afterResetImgCount });
+
+  const afterResetNav = await lead.evaluate(() => ({
+    data: getComputedStyle(document.querySelector('nav button[data-page="data"]')).display !== 'none',
+    exp: getComputedStyle(document.querySelector('nav button[data-page="export"]')).display !== 'none',
+    role: deviceRole,
+  }));
+  record('8', 'LEAD: reset returns the device to Scouter mode', afterResetNav.role === 'scouter' && !afterResetNav.data && !afterResetNav.exp, afterResetNav);
+
+  await lead.click('nav button[data-page="pit"]');
+  await lead.waitForTimeout(150);
+  const pitSuggestionsAfterReset = await lead.evaluate(() => document.getElementById('pitTeamSuggestions').children.length);
+  record('8', 'LEAD: Pit shows no team suggestions after reset', pitSuggestionsAfterReset === 0, { pitSuggestionsAfterReset });
+  await shot(lead, '08_lead_reset_device');
+
+  // Re-enter Lead mode (the reset logged this device out of it) to check
+  // Rankings and restore the backup saved before the reset.
+  await enterLeadMode(lead, '8462');
+  await goDataTab(lead, 'rankings');
+  const rankingsAfterReset = await lead.evaluate(() => document.querySelectorAll('#rankingsTable tr.rankings-row').length);
+  record('8', 'LEAD: Rankings is empty after reset', rankingsAfterReset === 0, { rankingsAfterReset });
+
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
   await lead.setInputFiles('#importJsonInput', backupPath);
   await lead.waitForTimeout(500);
   const afterRestore = await lead.evaluate(() => ({ matches: matches.length, pits: pits.length, ids: matches.map(m => m.id).sort() }));
