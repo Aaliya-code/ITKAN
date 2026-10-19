@@ -340,6 +340,46 @@ try {
   await b.click('nav button[data-page="scout"]');
   await b.waitForTimeout(150);
 
+  // ══════════ SCOUT TAB NOT-SET-UP STATE ══════════
+  // With no schedule, only the banner/"Not set up yet"/Scan Setup QR/
+  // manual-entry link show — the step tabs and Match Info form are
+  // hidden entirely, not just visually de-emphasized.
+  const notSetUpState = await b.evaluate(() => ({
+    stepNavVisible: getComputedStyle(document.querySelector('#page-scout .step-nav')).display !== 'none',
+    matchInfoVisible: getComputedStyle(document.getElementById('matchInfoCard')).display !== 'none',
+    notSetUpVisible: getComputedStyle(document.getElementById('scoutNotSetUpCard')).display !== 'none',
+  }));
+  record('1', 'Scouter: not-set-up state hides the step tabs and Match Info form', !notSetUpState.stepNavVisible && !notSetUpState.matchInfoVisible && notSetUpState.notSetUpVisible, notSetUpState);
+
+  await b.click('#scoutManualEntryLink');
+  await b.waitForTimeout(150);
+  const manualRevealedState = await b.evaluate(() => ({
+    stepNavVisible: getComputedStyle(document.querySelector('#page-scout .step-nav')).display !== 'none',
+    matchInfoVisible: getComputedStyle(document.getElementById('matchInfoCard')).display !== 'none',
+    notSetUpVisible: getComputedStyle(document.getElementById('scoutNotSetUpCard')).display !== 'none',
+  }));
+  record('1', 'Scouter: "Enter match info manually instead" reveals the step tabs and Match Info form', manualRevealedState.stepNavVisible && manualRevealedState.matchInfoVisible && !manualRevealedState.notSetUpVisible, manualRevealedState);
+
+  // manualEntryRevealed is in-memory only — reload to clear it so B goes
+  // into step 3's real Setup QR receive from a clean not-set-up state,
+  // same as a real scouter who never found the manual link.
+  await b.reload({ waitUntil: 'load' });
+  await b.waitForTimeout(300);
+
+  // Screenshots of the not-set-up state at 390px (LEAD, still schedule-
+  // less at this point — CSV import happens in step 2, right after this)
+  // and 820px (A), plus a one-off 1440px desktop context.
+  await shot(lead, '01b_scout_notsetup_390');
+  await a.click('nav button[data-page="scout"]');
+  await a.waitForTimeout(150);
+  await shot(a, '01b_scout_notsetup_820');
+  const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const desktop = await desktopCtx.newPage();
+  await desktop.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await desktop.waitForTimeout(300);
+  await shot(desktop, '01b_scout_notsetup_1440_desktop');
+  await desktopCtx.close();
+
   // ══════════ STEP 2 ══════════
   console.log('\n=== STEP 2: LEAD FTCScout offline message, CSV import, Setup QR ===');
   await lead.click('nav button[data-page="export"]');
@@ -379,6 +419,13 @@ try {
   await a.waitForTimeout(200);
   const aSetup = await a.evaluate(() => ({ station, team: draft.teamNumber, alliance: draft.alliance, matchNum: draft.matchNumber }));
   record('3', 'Scouter A: Red 1 station, match 1 pre-fills team 101/red', aSetup.station === 'Red 1' && aSetup.alliance === 'red' && aSetup.team === '101' && aSetup.matchNum === '1', aSetup);
+  const aFormAfterSetup = await a.evaluate(() => ({
+    matchInfoVisible: getComputedStyle(document.getElementById('matchInfoCard')).display !== 'none',
+    stepNavVisible: getComputedStyle(document.querySelector('#page-scout .step-nav')).display !== 'none',
+    teamFieldValue: document.getElementById('f-teamNumber').value,
+    matchFieldValue: document.getElementById('f-matchNumber').value,
+  }));
+  record('3', 'Scouter A: after Setup QR import, the Match Info form is visible and shows pre-filled values', aFormAfterSetup.matchInfoVisible && aFormAfterSetup.stepNavVisible && aFormAfterSetup.teamFieldValue === '101' && aFormAfterSetup.matchFieldValue === '1', aFormAfterSetup);
 
   await lead.click('#qrCloseBtn');
   await lead.waitForTimeout(150);
