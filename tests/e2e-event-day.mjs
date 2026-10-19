@@ -916,6 +916,140 @@ try {
   await lead.click('#qrCloseBtn').catch(() => {});
   await shot(a, '10_scouterA_reimported');
 
+  // ══════════ STEP 10B ══════════
+  // Reset QR: lead shows a code once, any scouter device can scan it (in
+  // one case tapping the real button via openScanner(), in another via
+  // the #import= link, covering both receive paths) to wipe itself
+  // without ever entering Lead mode. A fresh throwaway device (C) keeps
+  // this fully separate from A/B's ongoing data, which later steps still
+  // depend on.
+  console.log('\n=== STEP 10B: Reset QR — lead-controlled scouter wipe ===');
+  const cCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const c = await cCtx.newPage();
+  c.on('dialog', defaultDialogHandler);
+  await c.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await c.waitForTimeout(300);
+
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
+  const leadBeforeReset = await lead.evaluate(() => JSON.stringify({ matches, pits, schedule, eventData }));
+  lead.off('dialog', defaultDialogHandler);
+  lead.once('dialog', d => d.accept()); // the single confirm() for Show Reset QR
+  await lead.click('#showResetQrBtn');
+  await lead.waitForTimeout(300);
+  lead.on('dialog', defaultDialogHandler);
+  const leadAfterReset = await lead.evaluate(() => JSON.stringify({ matches, pits, schedule, eventData }));
+  record('10B', "LEAD: showing the Reset QR doesn't touch the lead's own data", leadBeforeReset === leadAfterReset);
+  record('10B', 'LEAD: Show Reset QR opens the real QR overlay', await lead.locator('#qrOverlay').isVisible());
+  await shot(lead, '10b_lead_reset_qr');
+
+  const resetParts = await renderAndDecodeQr(lead, c);
+  await lead.click('#qrCloseBtn').catch(() => {});
+
+  // C is a fresh device (0 unsent) -> scanning via the real Me-sheet
+  // button (openScanner) should show the confirm screen, not blocked.
+  await openScanner(c);
+  for (const text of resetParts) await c.evaluate(async (t) => { await handleScannedUrl(t); }, text);
+  await c.waitForTimeout(300);
+  const confirmState = await c.evaluate(() => ({
+    overlayVisible: document.getElementById('resetConfirmOverlay').style.display !== 'none',
+    blockedVisible: document.getElementById('resetBlockedCard').style.display !== 'none',
+    actionsVisible: document.getElementById('resetConfirmActions').style.display !== 'none',
+  }));
+  record('10B', 'Scouter C (0 unsent): scanning the Reset QR (in-app scanner) shows the confirm screen, not blocked', confirmState.overlayVisible && !confirmState.blockedVisible && confirmState.actionsVisible, confirmState);
+  await shot(c, '10b_scouterC_reset_confirm');
+
+  // Complete the reset for real: tap "Reset this device", type DELETE, reload.
+  c.off('dialog', defaultDialogHandler);
+  const deleteDialogHandler = async (dialog) => { await dialog.accept('DELETE'); };
+  c.on('dialog', deleteDialogHandler);
+  await Promise.all([
+    c.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
+    c.click('#resetConfirmGoBtn'),
+  ]);
+  await c.waitForTimeout(500);
+  c.off('dialog', deleteDialogHandler);
+  c.on('dialog', defaultDialogHandler);
+  const cAfterReset = await c.evaluate(() => {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++; }
+    return { role: deviceRole, scheduleLen: schedule.length, remainingKeys: n };
+  });
+  record('10B', 'Scouter C: tapping Reset this device + typing DELETE wipes the device and reloads to fresh Scouter state', cAfterReset.role === 'scouter' && cAfterReset.scheduleLen === 0 && cAfterReset.remainingKeys === 0, cAfterReset);
+  await shot(c, '10b_scouterC_reset_done');
+
+  // Blocked path: an unsent entry must block the reset. First scan uses
+  // the #import= link path (OS Camera app equivalent) for coverage of
+  // the other receive route.
+  await c.evaluate(() => {
+    const now = new Date().toISOString();
+    matches.push({ id: 'ct_resetqr_e2e_m1', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', alliance: 'red', schemaVersion: 7, scouter: 'T', leave: false, autoPark: false, autoHiveMade: 0, teleopHiveMade: 0, teleopFlowerMade: 0, ownGarden: 0, teleopPark: false, autoTips: 0, teleopTips: 0, card: '', defense: false, brokeDown: false, ratingDriver: '', ratingDefense: '', notes: '', eventCode: '', season: null, updatedAt: now, ts: now, sent: false });
+    save(LS_MATCHES, matches);
+  });
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(150);
+  lead.off('dialog', defaultDialogHandler);
+  lead.once('dialog', d => d.accept());
+  await lead.click('#showResetQrBtn');
+  await lead.waitForTimeout(300);
+  lead.on('dialog', defaultDialogHandler);
+  const resetParts2 = await renderAndDecodeQr(lead, c);
+  await lead.click('#qrCloseBtn').catch(() => {});
+  await receiveViaImportLink(c, resetParts2);
+  await c.waitForTimeout(300);
+  const blockedState = await c.evaluate(() => ({
+    overlayVisible: document.getElementById('resetConfirmOverlay').style.display !== 'none',
+    blockedVisible: document.getElementById('resetBlockedCard').style.display !== 'none',
+    actionsVisible: document.getElementById('resetConfirmActions').style.display !== 'none',
+    hintText: document.getElementById('resetBlockedHint').textContent,
+  }));
+  record('10B', 'Scouter C (1 unsent): scanning the Reset QR (#import= link) is blocked, shows the unsent count', blockedState.overlayVisible && blockedState.blockedVisible && !blockedState.actionsVisible && /1 unsent entry/.test(blockedState.hintText), blockedState);
+  await shot(c, '10b_scouterC_reset_blocked');
+
+  // Tap "Send my data (QR)" from the blocked screen (opens the real QR
+  // overlay via openQrForEntries), then mark it sent and re-scan the
+  // SAME code — must now reach the confirm screen, not be rejected.
+  await c.click('#resetBlockedSendBtn');
+  await c.waitForTimeout(300);
+  const sendQrOpened = await c.locator('#qrOverlay').isVisible();
+  record('10B', 'Scouter C: "Send my data (QR)" on the blocked screen opens the real QR overlay', sendQrOpened);
+  await c.click('#qrCloseBtn').catch(() => {});
+  await c.evaluate(() => { matches = matches.map(m => ({ ...m, sent: true })); save(LS_MATCHES, matches); });
+  await openScanner(c);
+  for (const text of resetParts2) await c.evaluate(async (t) => { await handleScannedUrl(t); }, text);
+  await c.waitForTimeout(300);
+  const afterSendState = await c.evaluate(() => ({
+    overlayVisible: document.getElementById('resetConfirmOverlay').style.display !== 'none',
+    blockedVisible: document.getElementById('resetBlockedCard').style.display !== 'none',
+    actionsVisible: document.getElementById('resetConfirmActions').style.display !== 'none',
+  }));
+  record('10B', 'Scouter C: re-scanning the SAME Reset QR after sending (now 0 unsent) shows the confirm screen', afterSendState.overlayVisible && !afterSendState.blockedVisible && afterSendState.actionsVisible, afterSendState);
+  await c.click('#resetConfirmCancelBtn').catch(() => {});
+  await c.click('#scannerCloseBtn').catch(() => {});
+
+  // Already-used: re-scanning that same code again (now confirmed once,
+  // still 0 unsent) must be rejected.
+  await openScanner(c);
+  for (const text of resetParts2) await c.evaluate(async (t) => { await handleScannedUrl(t); }, text);
+  await c.waitForTimeout(300);
+  const usedStatus = await c.evaluate(() => document.getElementById('scannerStatus').textContent);
+  record('10B', 'Scouter C: re-scanning an already-confirmed Reset QR is rejected as already used', /already used/i.test(usedStatus), { usedStatus });
+  await c.click('#scannerCloseBtn').catch(() => {});
+
+  // Expired code: construct one directly (encoded the same way the real
+  // payload is) rather than waiting 15 real minutes.
+  const expiredStatus = await c.evaluate(async () => {
+    const payload = { k: 'reset', id: 'e2e_expired_' + Date.now(), ts: new Date(Date.now() - 16 * 60 * 1000).toISOString() };
+    const b64url = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+    const url = buildQrUrls('r' + Math.random().toString(36).slice(2, 8), b64url)[0];
+    lastScannedText = null;
+    await handleScannedUrl(url);
+    return document.getElementById('scannerStatus').textContent;
+  });
+  record('10B', 'Scouter C: an expired Reset QR is rejected with a clear message', /expired/i.test(expiredStatus), { expiredStatus });
+
+  await cCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
