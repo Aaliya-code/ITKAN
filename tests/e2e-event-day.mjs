@@ -836,8 +836,11 @@ try {
 
   await lead.click('nav button[data-page="pit"]');
   await lead.waitForTimeout(150);
-  const pitSuggestionsAfterReset = await lead.evaluate(() => document.getElementById('pitTeamSuggestions').children.length);
-  record('8', 'LEAD: Pit shows no team suggestions after reset', pitSuggestionsAfterReset === 0, { pitSuggestionsAfterReset });
+  const pitPickerAfterReset = await lead.evaluate(() => ({
+    pickerVisible: getComputedStyle(document.getElementById('pitTeamPicker')).display !== 'none',
+    gridChildren: document.getElementById('pitTeamGrid').children.length,
+  }));
+  record('8', 'LEAD: Pit shows no team picker after reset (no event teams left)', !pitPickerAfterReset.pickerVisible && pitPickerAfterReset.gridChildren === 0, pitPickerAfterReset);
   await shot(lead, '08_lead_reset_device');
 
   // Re-enter Lead mode (the reset logged this device out of it) to check
