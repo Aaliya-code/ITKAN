@@ -16,7 +16,7 @@
 // and what these check: the element becomes document.activeElement after
 // a real tap, AND it accepts typed text.
 //
-// TESTS 4-5 (title long-press, both emulations): the 2s title long-press
+// TESTS 4-5 (title long-press, both emulations): the 1s title long-press
 // (Scouter -> Lead PIN gate) used to let the browser's native text
 // selection and iOS's copy/lookup/magnifier popup / Android's long-press
 // context menu fire mid-hold, which could interrupt or visually clutter
@@ -25,7 +25,7 @@
 // visible hold indicator (#titleHoldIndicator, CSS width transition on a
 // .growing class). Checked on a single continuous real long-press, mid-
 // hold and at completion: no text selection, the indicator growing, the
-// PIN prompt opening at 2s, and the indicator resetting to 0 on release.
+// PIN prompt opening at 1s, and the indicator resetting to 0 on release.
 import { webkit, chromium, devices } from 'playwright';
 
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -39,7 +39,7 @@ async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(1200);
   await page.mouse.up();
   await page.waitForTimeout(150);
 }
@@ -53,7 +53,7 @@ async function checkTitleLongPress(page, labelPrefix) {
   const box = await page.locator('#headerTitle').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(300);
   const midHold = await page.evaluate(() => ({
     selection: window.getSelection().toString(),
     holdBarGrowing: document.getElementById('titleHoldIndicator').classList.contains('growing'),
@@ -62,9 +62,9 @@ async function checkTitleLongPress(page, labelPrefix) {
   record(`${labelPrefix}: no text selection mid-hold (window.getSelection() empty)`, midHold.selection === '', midHold);
   record(`${labelPrefix}: hold indicator is growing mid-hold`, midHold.holdBarGrowing && midHold.holdBarWidth > 0, midHold);
 
-  await page.waitForTimeout(1600); // total ~2200ms held
+  await page.waitForTimeout(900); // total ~1200ms held
   const pinVisible = await page.locator('#pinOverlay').isVisible();
-  record(`${labelPrefix}: PIN prompt opens after a 2s hold`, pinVisible);
+  record(`${labelPrefix}: PIN prompt opens after a 1s hold`, pinVisible);
   await page.mouse.up();
   await page.waitForTimeout(150);
   const afterRelease = await page.evaluate(() => document.getElementById('titleHoldIndicator').getBoundingClientRect().width);

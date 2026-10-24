@@ -112,7 +112,7 @@ async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(1200);
   await page.mouse.up();
   await page.waitForTimeout(150);
 }
