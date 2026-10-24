@@ -1,20 +1,32 @@
-// WebKit-specific regression test for a real-iPad bug: after scanning the
-// Setup QR, tapping "Your Name" on Who-Are-You didn't bring up the
-// keyboard. Chromium (used by e2e-event-day.mjs) doesn't reproduce iOS
-// Safari's keyboard-on-focus quirks at all, so this needs actual WebKit
-// with touch/mobile emulation (hasTouch, isMobile — Playwright's
-// 'iPad (gen 7)' device preset). Root cause: the scanner overlay (with a
-// still-live camera stream underneath) stayed open for 1.5s after a
-// successful scan before auto-closing, overlapping with Who-Are-You being
-// shown immediately — see showWhoAreYouScreen()'s stopQrScanner() call.
+// Real-touch-device regression tests that plain desktop Chromium (used by
+// e2e-event-day.mjs) can't reproduce, since it doesn't share iOS
+// Safari's/Android Chrome's touch, selection, or keyboard-on-focus
+// quirks. Two device emulations: WebKit + Playwright's 'iPad (gen 7)'
+// preset, and Chromium + the 'Pixel 5' preset (hasTouch/isMobile on
+// both).
 //
-// Headless WebKit-on-macOS has no actual iOS virtual keyboard to
-// (not-)show, so "the keyboard appears" isn't directly observable here.
-// The best available proxy, and what this checks: the element becomes
-// document.activeElement after a real tap, AND it accepts typed text —
-// both would be in a broken state if a hidden/transparent element were
-// still covering it or intercepting the tap.
-import { webkit, devices } from 'playwright';
+// TESTS 1-3 (WebKit iPad): after scanning the Setup QR, tapping "Your
+// Name" on Who-Are-You didn't bring up the keyboard on a real iPad. Root
+// cause: the scanner overlay (with a still-live camera stream underneath)
+// stayed open for 1.5s after a successful scan before auto-closing,
+// overlapping with Who-Are-You being shown immediately — see
+// showWhoAreYouScreen()'s stopQrScanner() call. Headless WebKit-on-macOS
+// has no actual iOS virtual keyboard to (not-)show, so "the keyboard
+// appears" isn't directly observable here — the best available proxy,
+// and what these check: the element becomes document.activeElement after
+// a real tap, AND it accepts typed text.
+//
+// TESTS 4-5 (title long-press, both emulations): the 2s title long-press
+// (Scouter -> Lead PIN gate) used to let the browser's native text
+// selection and iOS's copy/lookup/magnifier popup / Android's long-press
+// context menu fire mid-hold, which could interrupt or visually clutter
+// the gesture. Fixed with user-select:none/-webkit-touch-callout:none on
+// the header plus a contextmenu preventDefault(), and replaced with a
+// visible hold indicator (#titleHoldIndicator, CSS width transition on a
+// .growing class). Checked on a single continuous real long-press, mid-
+// hold and at completion: no text selection, the indicator growing, the
+// PIN prompt opening at 2s, and the indicator resetting to 0 on release.
+import { webkit, chromium, devices } from 'playwright';
 
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
 const results = [];
@@ -30,6 +42,34 @@ async function longPressTitle(page) {
   await page.waitForTimeout(2200);
   await page.mouse.up();
   await page.waitForTimeout(150);
+}
+
+// One continuous title long-press, checking mid-hold (no text selection,
+// the hold indicator growing) and at completion (PIN prompt opens) —
+// real touch/mobile emulation is what actually exercises the iOS
+// copy/lookup/magnifier popup and Android's long-press context menu this
+// is guarding against; plain desktop Chromium wouldn't trigger either.
+async function checkTitleLongPress(page, labelPrefix) {
+  const box = await page.locator('#headerTitle').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  const midHold = await page.evaluate(() => ({
+    selection: window.getSelection().toString(),
+    holdBarGrowing: document.getElementById('titleHoldIndicator').classList.contains('growing'),
+    holdBarWidth: document.getElementById('titleHoldIndicator').getBoundingClientRect().width,
+  }));
+  record(`${labelPrefix}: no text selection mid-hold (window.getSelection() empty)`, midHold.selection === '', midHold);
+  record(`${labelPrefix}: hold indicator is growing mid-hold`, midHold.holdBarGrowing && midHold.holdBarWidth > 0, midHold);
+
+  await page.waitForTimeout(1600); // total ~2200ms held
+  const pinVisible = await page.locator('#pinOverlay').isVisible();
+  record(`${labelPrefix}: PIN prompt opens after a 2s hold`, pinVisible);
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const afterRelease = await page.evaluate(() => document.getElementById('titleHoldIndicator').getBoundingClientRect().width);
+  record(`${labelPrefix}: hold indicator resets to 0 after release`, afterRelease === 0, { afterRelease });
+  await page.click('#pinCancelBtn').catch(() => {});
 }
 
 // Simulates a successful QR scan completing (same handleScannedUrl() path
@@ -163,8 +203,33 @@ try {
 
   await leadCtx.close();
   await scoutCtx.close();
+
+  // ══════════ TEST 4: title long-press — no selection, hold indicator, PIN prompt (WebKit iPad) ══════════
+  const ctx4 = await browser.newContext({ ...iPad });
+  const page4 = await ctx4.newPage();
+  await page4.goto(LIVE_URL, { waitUntil: 'load' });
+  await page4.waitForTimeout(400);
+  await checkTitleLongPress(page4, 'WebKit iPad');
+  await ctx4.close();
 } finally {
   await browser.close();
+}
+
+// ══════════ TEST 5: same title long-press checks, Chromium + Android emulation ══════════
+// A second, separate real-device-emulation pass — WebKit-on-macOS and
+// Chromium-on-Android are different enough (different touch/selection
+// stacks) that a fix verified only in one isn't verified for the other.
+const androidBrowser = await chromium.launch();
+try {
+  const pixel5 = devices['Pixel 5'];
+  const ctx5 = await androidBrowser.newContext({ ...pixel5 });
+  const page5 = await ctx5.newPage();
+  await page5.goto(LIVE_URL, { waitUntil: 'load' });
+  await page5.waitForTimeout(400);
+  await checkTitleLongPress(page5, 'Chromium Android');
+  await ctx5.close();
+} finally {
+  await androidBrowser.close();
 }
 
 console.log('\n' + '='.repeat(70));
