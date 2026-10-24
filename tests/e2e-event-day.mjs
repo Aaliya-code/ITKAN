@@ -1053,6 +1053,80 @@ try {
 
   await cCtx.close();
 
+  // ══════════ STEP 10C ══════════
+  // Scouter self-reset: the Me sheet's "Reset this device" link, a
+  // different entry point into the same protections as the Reset QR —
+  // no scanning involved, just real taps on a fresh throwaway device.
+  console.log('\n=== STEP 10C: Scouter self-reset (Me sheet link) ===');
+  const dCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const d = await dCtx.newPage();
+  d.on('dialog', defaultDialogHandler);
+  await d.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await d.waitForTimeout(300);
+
+  // Blocked path: give it one unsent match entry first.
+  await d.evaluate(() => {
+    const now = new Date().toISOString();
+    matches.push({ id: 'ct_selfreset_m1', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', alliance: 'red', schemaVersion: 7, scouter: 'T', leave: false, autoPark: false, autoHiveMade: 0, teleopHiveMade: 0, teleopFlowerMade: 0, ownGarden: 0, teleopPark: false, autoTips: 0, teleopTips: 0, card: '', defense: false, brokeDown: false, ratingDriver: '', ratingDefense: '', notes: '', eventCode: '', season: null, updatedAt: now, ts: now, sent: false });
+    save(LS_MATCHES, matches);
+  });
+  await d.click('#meBtn');
+  await d.waitForTimeout(150);
+  const dLinkVisible = await d.locator('#meSelfResetLink').isVisible();
+  record('10C', 'Scouter D: "Reset this device" link is visible on the Me sheet', dLinkVisible);
+  await d.click('#meSelfResetLink');
+  await d.waitForTimeout(200);
+  const dBlockedState = await d.evaluate(() => ({
+    overlayVisible: document.getElementById('resetConfirmOverlay').style.display !== 'none',
+    blockedVisible: document.getElementById('resetBlockedCard').style.display !== 'none',
+    actionsVisible: document.getElementById('resetConfirmActions').style.display !== 'none',
+    hintText: document.getElementById('resetBlockedHint').textContent,
+  }));
+  record('10C', 'Scouter D (1 unsent): tapping the self-reset link is blocked, shows the unsent count', dBlockedState.overlayVisible && dBlockedState.blockedVisible && !dBlockedState.actionsVisible && /1 unsent entry/.test(dBlockedState.hintText), dBlockedState);
+  await shot(d, '10c_scouterD_selfreset_blocked');
+
+  await d.click('#resetBlockedSendBtn');
+  await d.waitForTimeout(300);
+  const dSendQrOpened = await d.locator('#qrOverlay').isVisible();
+  record('10C', 'Scouter D: "Send my data (QR)" on the blocked screen opens the real QR overlay', dSendQrOpened);
+  await d.click('#qrCloseBtn').catch(() => {});
+
+  // Mark it sent (0 unsent now) and try again via the real link.
+  await d.evaluate(() => { matches = matches.map(m => ({ ...m, sent: true })); save(LS_MATCHES, matches); });
+  await d.click('#meBtn');
+  await d.waitForTimeout(150);
+  await d.click('#meSelfResetLink');
+  await d.waitForTimeout(200);
+  const dConfirmState = await d.evaluate(() => ({
+    overlayVisible: document.getElementById('resetConfirmOverlay').style.display !== 'none',
+    blockedVisible: document.getElementById('resetBlockedCard').style.display !== 'none',
+    actionsVisible: document.getElementById('resetConfirmActions').style.display !== 'none',
+    message: document.getElementById('resetConfirmMessage').textContent,
+  }));
+  record('10C', 'Scouter D (0 unsent): tapping the self-reset link shows the confirm screen with the itemized message', dConfirmState.overlayVisible && !dConfirmState.blockedVisible && dConfirmState.actionsVisible && /permanently delete EVERYTHING/.test(dConfirmState.message), dConfirmState);
+  await shot(d, '10c_scouterD_selfreset_confirm');
+
+  // Complete it for real: tap "Reset this device", type DELETE, reload.
+  d.off('dialog', defaultDialogHandler);
+  const dDeleteDialogHandler = async (dialog) => { await dialog.accept('DELETE'); };
+  d.on('dialog', dDeleteDialogHandler);
+  await Promise.all([
+    d.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
+    d.click('#resetConfirmGoBtn'),
+  ]);
+  await d.waitForTimeout(500);
+  d.off('dialog', dDeleteDialogHandler);
+  d.on('dialog', defaultDialogHandler);
+  const dAfterReset = await d.evaluate(() => {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++; }
+    return { role: deviceRole, scheduleLen: schedule.length, matchesLen: matches.length, remainingKeys: n };
+  });
+  record('10C', 'Scouter D: self-reset wipes the device and reloads to fresh-install Scouter state', dAfterReset.role === 'scouter' && dAfterReset.scheduleLen === 0 && dAfterReset.matchesLen === 0 && dAfterReset.remainingKeys === 0, dAfterReset);
+  await shot(d, '10c_scouterD_selfreset_done');
+
+  await dCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
