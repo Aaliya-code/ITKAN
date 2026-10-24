@@ -1127,6 +1127,107 @@ try {
 
   await dCtx.close();
 
+  // ══════════ STEP 10D ══════════
+  console.log('\n=== STEP 10D: Event Picker — our events / this week / search, tap-to-select, Recent, offline ===');
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(200);
+
+  const pickerSeason = await lead.evaluate(() => FTCSCOUT_CURRENT_SEASON);
+  const mkPickerEv = (code, name, city, state, startOffset, endOffset) => {
+    const iso = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    return { season: pickerSeason, code, name, start: iso(startOffset), end: iso(endOffset), location: { city, state, country: 'USA' }, type: 'Qualifier', regionCode: 'USXX', started: startOffset <= 0, ongoing: startOffset <= 0 && endOffset >= 0, finished: endOffset < 0 };
+  };
+  const weekEv = mkPickerEv('WEEKEV1', 'This Week Qualifier', 'Springfield', 'IL', 2, 2);
+  const pastEv = mkPickerEv('PASTEV1', 'Old Qualifier', 'Springfield', 'IL', -40, -40);
+  const farEv = mkPickerEv('FAREV1', 'Far Future Championship', 'Austin', 'TX', 60, 61);
+  const ourUpEv = mkPickerEv('OURUP1', 'Our Upcoming Qualifier', 'Topeka', 'KS', 5, 5);
+  const ourPastEv = mkPickerEv('OURPAST1', 'Our Past Qualifier', 'Topeka', 'KS', -10, -10);
+
+  // Fixture responses for team events / this week / search — real
+  // FTCScout eventsSearch(searchText:) does fuzzy/tokenized matching that
+  // doesn't reliably match an exact name/code/city (see the EVENT PICKER
+  // doc comment in biobuzz.html), so the app fetches+caches the whole
+  // season once and filters client-side; this mock covers both endpoints.
+  await lead.evaluate(({ allFixture, oursFixture }) => {
+    window.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.query.includes('teamByNumber')) return { ok: true, json: async () => ({ data: { teamByNumber: { events: oursFixture.map(event => ({ event })) } } }) };
+      return { ok: true, json: async () => ({ data: { eventsSearch: allFixture } }) };
+    };
+  }, { allFixture: [weekEv, pastEv, farEv], oursFixture: [ourUpEv, ourPastEv] });
+
+  await lead.fill('#ourTeamNumber', '9999');
+  await lead.waitForTimeout(100);
+  await lead.click('#pickEventBtn');
+  await lead.waitForTimeout(600); // background cache refresh lands
+  await shot(lead, '10d_lead_event_picker_sections');
+
+  const sectionsHtml = await lead.evaluate(() => ({
+    week: document.getElementById('eventPickerWeekList').innerHTML,
+    ours: document.getElementById('eventPickerOursList').innerHTML,
+  }));
+  record('10D', 'Event Picker: "Happening this week" (date-range fixture) shows only the in-window event',
+    sectionsHtml.week.includes('This Week Qualifier') && !sectionsHtml.week.includes('Old Qualifier') && !sectionsHtml.week.includes('Far Future Championship'));
+  record('10D', 'Event Picker: "Our Events" (team-events fixture) sorts upcoming before past',
+    sectionsHtml.ours.includes('Our Upcoming Qualifier') && sectionsHtml.ours.includes('Our Past Qualifier') &&
+    sectionsHtml.ours.indexOf('Our Upcoming Qualifier') < sectionsHtml.ours.indexOf('Our Past Qualifier'));
+
+  await lead.fill('#eventPickerSearchInput', 'Austin');
+  await lead.waitForTimeout(500); // debounce
+  await shot(lead, '10d_lead_event_picker_search');
+  const searchHtml = await lead.evaluate(() => document.getElementById('eventPickerSearchResultsList').innerHTML);
+  record('10D', 'Event Picker: search-as-you-type matches name/city/state over the cached fixture (not just the typed query\'s own FTCScout search)',
+    searchHtml.includes('Far Future Championship') && !searchHtml.includes('This Week Qualifier'));
+
+  await lead.fill('#eventPickerSearchInput', '');
+  await lead.waitForTimeout(500);
+  await lead.click('#eventPickerWeekList .event-pick-row');
+  await lead.waitForTimeout(300);
+  const afterSelect = await lead.evaluate(() => ({
+    code: eventData.eventCode, season: eventData.season,
+    overlayVisible: document.getElementById('eventPickerOverlay').style.display !== 'none',
+    recentLen: recentEvents.length, recentCode: recentEvents[0] && recentEvents[0].code,
+  }));
+  record('10D', 'Event Picker: tapping a result selects it (eventData set, picker closes) and adds it to Recent',
+    afterSelect.code === 'WEEKEV1' && afterSelect.season === pickerSeason && !afterSelect.overlayVisible && afterSelect.recentLen === 1 && afterSelect.recentCode === 'WEEKEV1', afterSelect);
+
+  await lead.evaluate(() => { eventData = blankEventData(); });
+  await lead.click('#pickEventBtn');
+  await lead.waitForTimeout(300);
+  await shot(lead, '10d_lead_event_picker_recent');
+  const recentHtml = await lead.evaluate(() => document.getElementById('eventPickerRecentList').innerHTML);
+  record('10D', 'Event Picker: Recent list shows the just-picked event on reopen, with no network involved', recentHtml.includes('This Week Qualifier'));
+
+  await lead.click('#eventPickerCloseBtn');
+  const errorsBeforeOffline = pageErrors.LEAD.length;
+  await lead.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    window.fetch = async () => { throw new Error('must not fetch while offline'); };
+  });
+  await lead.click('#pickEventBtn');
+  await lead.waitForTimeout(300);
+  await shot(lead, '10d_lead_event_picker_offline');
+  const offlineState = await lead.evaluate(() => ({
+    noteVisible: document.getElementById('eventPickerOfflineNote').style.display === 'block',
+    noteText: document.getElementById('eventPickerOfflineNote').textContent,
+    recentHtml: document.getElementById('eventPickerRecentList').innerHTML,
+  }));
+  record('10D', 'Event Picker offline: shows the offline note, still renders Recent/cached lists from before, never crashes',
+    offlineState.noteVisible && /offline/i.test(offlineState.noteText) && offlineState.recentHtml.includes('This Week Qualifier') && pageErrors.LEAD.length === errorsBeforeOffline,
+    offlineState);
+
+  await lead.evaluate(() => { Object.defineProperty(navigator, 'onLine', { value: true, configurable: true }); });
+  await lead.click('#eventPickerCloseBtn');
+  // STEP 11 navigates lead to a fresh document right after, which gets its
+  // own un-mocked window.fetch automatically — no manual restore needed.
+  // eventData DOES need resetting though (same as step 2's cleanup after
+  // its own FTCScout test): rankableMatches() filters matches by
+  // eventData.eventCode, and a handful of ?test=1's OWN self-tests push
+  // fake matches with no eventCode of their own, expecting eventData's to
+  // be blank too — leaving WEEKEV1 selected made two unrelated self-tests
+  // fail in step 11 (their fake matches got event-filtered out).
+  await lead.evaluate(() => { eventData.eventCode = ''; eventData.season = null; eventData.teams = []; saveEventData(); });
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {

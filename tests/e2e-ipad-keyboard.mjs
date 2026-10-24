@@ -27,12 +27,21 @@
 // hold and at completion: no text selection, the indicator growing, the
 // PIN prompt opening at 1s, and the indicator resetting to 0 on release.
 import { webkit, chromium, devices } from 'playwright';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
+const SHOT_DIR = path.join(__dirname, 'screenshots');
+fs.mkdirSync(SHOT_DIR, { recursive: true });
 const results = [];
 function record(name, pass, detail) {
   results.push({ name, pass: !!pass });
   console.log((pass ? '✅ PASS' : '❌ FAIL') + ' — ' + name + (detail ? ' :: ' + JSON.stringify(detail) : ''));
+}
+async function shot(page, name) {
+  try { await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) }); } catch (e) { console.log('screenshot failed:', name, e.message); }
 }
 
 async function longPressTitle(page) {
@@ -211,6 +220,46 @@ try {
   await page4.waitForTimeout(400);
   await checkTitleLongPress(page4, 'WebKit iPad');
   await ctx4.close();
+
+  // ══════════ TEST 4B: Event Picker renders on a real iPad viewport ══════════
+  // Fixture-mocked (same shape as tests/e2e-event-day.mjs step 10D) so this
+  // doesn't depend on live FTCScout data — just confirms the picker's
+  // sections lay out correctly at iPad width/touch, for the required
+  // screenshot alongside the 390px phone one from step 10D.
+  const ctx4b = await browser.newContext({ ...iPad });
+  const page4b = await ctx4b.newPage();
+  const pageErrors4b = [];
+  page4b.on('pageerror', err => pageErrors4b.push(err.message));
+  await page4b.goto(LIVE_URL, { waitUntil: 'load' });
+  await page4b.waitForTimeout(400);
+  const season4b = await page4b.evaluate(() => FTCSCOUT_CURRENT_SEASON);
+  const mkEv4b = (code, name, city, state, startOffset, endOffset) => {
+    const iso = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    return { season: season4b, code, name, start: iso(startOffset), end: iso(endOffset), location: { city, state, country: 'USA' }, type: 'Qualifier', regionCode: 'USXX', started: startOffset <= 0, ongoing: startOffset <= 0 && endOffset >= 0, finished: endOffset < 0 };
+  };
+  await page4b.evaluate(({ allFixture, oursFixture }) => {
+    window.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.query.includes('teamByNumber')) return { ok: true, json: async () => ({ data: { teamByNumber: { events: oursFixture.map(event => ({ event })) } } }) };
+      return { ok: true, json: async () => ({ data: { eventsSearch: allFixture } }) };
+    };
+  }, {
+    allFixture: [mkEv4b('WEEKEV1', 'This Week Qualifier', 'Springfield', 'IL', 2, 2), mkEv4b('FAREV1', 'Far Future Championship', 'Austin', 'TX', 60, 61)],
+    oursFixture: [mkEv4b('OURUP1', 'Our Upcoming Qualifier', 'Topeka', 'KS', 5, 5)],
+  });
+  await longPressTitle(page4b);
+  await page4b.fill('#pinInput', '8462');
+  await page4b.click('#pinSubmitBtn');
+  await page4b.waitForTimeout(300);
+  await page4b.click('nav button[data-page="export"]');
+  await page4b.waitForTimeout(150);
+  await page4b.fill('#ourTeamNumber', '9999');
+  await page4b.click('#pickEventBtn');
+  await page4b.waitForTimeout(600);
+  await shot(page4b, '10d_ipad_event_picker');
+  const pickerRowCount4b = await page4b.locator('.event-pick-row').count();
+  record('Event Picker on a real iPad viewport: Recent/Our Events/This Week sections render with fixture data, no page errors', pickerRowCount4b > 0 && pageErrors4b.length === 0, { pickerRowCount4b, pageErrors4b });
+  await ctx4b.close();
 } finally {
   await browser.close();
 }
