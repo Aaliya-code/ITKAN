@@ -1337,6 +1337,133 @@ try {
   record('10E', 'Sticky Team column step: no page errors', pageErrorsSticky.length === 0, pageErrorsSticky);
   await stickyCtx.close();
 
+  // ══════════ STEP 10F ══════════
+  console.log('\n=== STEP 10F: real-iPad bug — Driver Skill stars stay tappable after save/reload/edit ===');
+  const ratingCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const rating = await ratingCtx.newPage();
+  const pageErrorsRating = [];
+  rating.on('pageerror', err => pageErrorsRating.push(err.message));
+  rating.on('dialog', defaultDialogHandler);
+  await rating.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await rating.waitForTimeout(300);
+
+  async function revealManualEntryAndGoToEndgame(page) {
+    await page.click('nav button[data-page="scout"]');
+    await page.waitForTimeout(150);
+    await page.click('#scoutManualEntryLink').catch(() => {}); // no-op once already revealed (e.g. right after a save)
+    await page.waitForTimeout(100);
+    await goScoutStep(page, 'endgame');
+  }
+  async function starOn(page, key, n) {
+    return page.evaluate(({ key, n }) => document.querySelector(`[data-rating="${key}"] [data-star="${n}"]`).classList.contains('on'), { key, n });
+  }
+  async function rowIsTappable(page, key) {
+    return page.evaluate((key) => {
+      const row = document.querySelector(`.stars-row[data-rating="${key}"]`);
+      return getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('locked');
+    }, key);
+  }
+
+  // Match 1: fill Setup/Auto minimally, rate Driver Skill 4, save.
+  await revealManualEntryAndGoToEndgame(rating);
+  await goScoutStep(rating, 'setup');
+  await rating.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await rating.fill('#f-matchNumber', '1');
+  await rating.fill('#f-teamNumber', '9601');
+  await rating.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(rating, 'auto');
+  await setStart(rating, 'red');
+  await drawPath(rating, 'red');
+  await goScoutStep(rating, 'endgame');
+  await rating.click('[data-rating="ratingDriver"] [data-star="4"]');
+  await rating.waitForTimeout(100);
+  const match1RatingSet = await rating.evaluate(() => draft.ratingDriver === 4);
+  await rating.click('#saveMatchBtn');
+  await rating.waitForTimeout(200);
+  await rating.click('#reviewConfirmBtn');
+  await rating.waitForTimeout(300);
+
+  // Match 2 (right after save — resetScoutForm + auto-fill's own re-render):
+  // Driver Skill must start unrated AND genuinely tappable, not silently
+  // N/A-locked.
+  await goScoutStep(rating, 'endgame');
+  await shot(rating, '10f_match2_after_save');
+  const match2StateAfterSave = await rating.evaluate(() => ({
+    ratingDriver: draft.ratingDriver,
+    rowHasNa: document.querySelector('.stars-row[data-rating="ratingDriver"]').classList.contains('na'),
+  }));
+  const match2TappableAfterSave = await rowIsTappable(rating, 'ratingDriver');
+  await rating.click('[data-rating="ratingDriver"] [data-star="3"]');
+  await rating.waitForTimeout(100);
+  const match2TapWorkedAfterSave = (await rating.evaluate(() => draft.ratingDriver)) === 3 && await starOn(rating, 'ratingDriver', 3);
+  record('10F', 'Match 1 saved with Driver Skill 4★; match 2 starts unrated (not N/A) and is immediately tappable',
+    match1RatingSet && match2StateAfterSave.ratingDriver === '' && !match2StateAfterSave.rowHasNa && match2TappableAfterSave && match2TapWorkedAfterSave,
+    { match1RatingSet, match2StateAfterSave, match2TappableAfterSave, match2TapWorkedAfterSave });
+
+  // N/A toggles on and off; a star tap always overrides N/A.
+  await rating.click('[data-rating="ratingDriver"] .na-btn');
+  await rating.waitForTimeout(100);
+  const naOnState = await rating.evaluate(() => ({ val: draft.ratingDriver, active: document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active') }));
+  await rating.click('[data-rating="ratingDriver"] .na-btn');
+  await rating.waitForTimeout(100);
+  const naOffState = await rating.evaluate(() => ({ val: draft.ratingDriver, active: document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active') }));
+  await rating.click('[data-rating="ratingDriver"] .na-btn'); // back on
+  await rating.click('[data-rating="ratingDriver"] [data-star="5"]'); // star tap must override N/A
+  await rating.waitForTimeout(100);
+  const starOverrideState = await rating.evaluate(() => ({ val: draft.ratingDriver, naActive: document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active') }));
+  record('10F', 'N/A toggles on/off on tap, and a star tap always overrides an active N/A',
+    naOnState.val === 'na' && naOnState.active && naOffState.val === '' && !naOffState.active && starOverrideState.val === 5 && !starOverrideState.naActive,
+    { naOnState, naOffState, starOverrideState });
+
+  // Reload mid-draft (simulates iOS reloading a backgrounded PWA tab) ->
+  // draft restore must leave Driver Skill unrated-and-tappable, not locked.
+  // #f-teamNumber lives on the Setup step, not Endgame (where the test
+  // currently is after the N/A checks above) — has to navigate there first.
+  await goScoutStep(rating, 'setup');
+  await rating.fill('#f-teamNumber', '9602');
+  await rating.waitForTimeout(300); // let the debounced autosave actually write
+  await rating.reload({ waitUntil: 'networkidle' });
+  await rating.waitForTimeout(400);
+  const draftBannerVisible = await rating.locator('#draftBanner').isVisible();
+  if (draftBannerVisible) { await rating.click('#draftContinueBtn'); await rating.waitForTimeout(300); }
+  await revealManualEntryAndGoToEndgame(rating);
+  await shot(rating, '10f_after_reload_restore');
+  const afterRestoreTappable = await rowIsTappable(rating, 'ratingDriver');
+  const afterRestoreHasNa = await rating.evaluate(() => document.querySelector('.stars-row[data-rating="ratingDriver"]').classList.contains('na'));
+  await rating.click('[data-rating="ratingDriver"] [data-star="2"]');
+  await rating.waitForTimeout(100);
+  const afterRestoreTapWorked = (await rating.evaluate(() => draft.ratingDriver)) === 2;
+  record('10F', 'After a reload + draft restore, Driver Skill is still tappable (not locked by the just-restored unrated state)',
+    draftBannerVisible && afterRestoreTappable && !afterRestoreHasNa && afterRestoreTapWorked,
+    { draftBannerVisible, afterRestoreTappable, afterRestoreHasNa, afterRestoreTapWorked });
+
+  // Editing the saved match 1 entry: its own rating (4) shows correctly,
+  // AND the row is still tappable (overriding to a new value works).
+  // Edit lives on the Data tab, which is Lead-only.
+  await enterLeadMode(rating, '8462');
+  await rating.click('nav button[data-page="data"]');
+  await rating.waitForTimeout(150);
+  await rating.click('#page-data .step-nav button[data-dstep="matches"]');
+  await rating.waitForTimeout(150);
+  await rating.click('[data-editmatch]');
+  await rating.waitForTimeout(300);
+  await goScoutStep(rating, 'endgame');
+  await shot(rating, '10f_edit_entry');
+  const editEntryState = await rating.evaluate(() => ({
+    ratingDriver: draft.ratingDriver,
+    star4On: document.querySelector('[data-rating="ratingDriver"] [data-star="4"]').classList.contains('on'),
+  }));
+  const editEntryTappable = await rowIsTappable(rating, 'ratingDriver');
+  await rating.click('[data-rating="ratingDriver"] [data-star="1"]');
+  await rating.waitForTimeout(100);
+  const editEntryTapWorked = (await rating.evaluate(() => draft.ratingDriver)) === 1;
+  record('10F', 'Editing a saved entry shows its real rating and the row stays tappable (can be changed)',
+    editEntryState.ratingDriver === 4 && editEntryState.star4On && editEntryTappable && editEntryTapWorked,
+    { editEntryState, editEntryTappable, editEntryTapWorked });
+
+  record('10F', 'Rating stars step: no page errors', pageErrorsRating.length === 0, pageErrorsRating);
+  await ratingCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {

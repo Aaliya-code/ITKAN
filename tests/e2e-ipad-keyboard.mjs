@@ -43,6 +43,35 @@ function record(name, pass, detail) {
 async function shot(page, name) {
   try { await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) }); } catch (e) { console.log('screenshot failed:', name, e.message); }
 }
+async function goScoutStep(page, step) {
+  await page.click(`#page-scout .step-nav button[data-step="${step}"]`);
+  await page.waitForTimeout(100);
+}
+async function setStart(page, alliance) {
+  await page.waitForTimeout(150);
+  await page.click('#set-start-btn');
+  const box = await page.locator('#auto-path-canvas').boundingBox();
+  const fieldX = alliance === 'red' ? 30 : 114;
+  const fieldY = 20;
+  const px = box.x + (fieldX / 144) * box.width;
+  const py = box.y + (fieldY / 144) * box.height;
+  await page.mouse.click(px, py);
+  await page.waitForTimeout(100);
+  await page.click('#set-start-btn');
+  await page.waitForTimeout(50);
+}
+async function drawPath(page, alliance = 'red') {
+  const box = await page.locator('#auto-path-canvas').boundingBox();
+  const cy = box.y + box.height / 2;
+  const baseX = alliance === 'red' ? box.x + box.width * 0.18 : box.x + box.width * 0.82;
+  const dir = alliance === 'red' ? 1 : -1;
+  await page.mouse.move(baseX, cy - 60);
+  await page.mouse.down();
+  await page.mouse.move(baseX + dir * 20, cy, { steps: 5 });
+  await page.mouse.move(baseX + dir * 40, cy + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+}
 
 async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
@@ -260,6 +289,116 @@ try {
   const pickerRowCount4b = await page4b.locator('.event-pick-row').count();
   record('Event Picker on a real iPad viewport: Recent/Our Events/This Week sections render with fixture data, no page errors', pickerRowCount4b > 0 && pageErrors4b.length === 0, { pickerRowCount4b, pageErrors4b });
   await ctx4b.close();
+
+  // ══════════ TEST 4C: real-iPad bug — Driver Skill stars stay tappable after save/reload/edit (WebKit) ══════════
+  const ctx4c = await browser.newContext({ ...iPad });
+  const page4c = await ctx4c.newPage();
+  const pageErrors4c = [];
+  page4c.on('pageerror', err => pageErrors4c.push(err.message));
+  page4c.on('dialog', d => d.accept());
+  await page4c.goto(LIVE_URL, { waitUntil: 'load' });
+  await page4c.waitForTimeout(300);
+
+  async function revealManualEntryAndGoToEndgame(page) {
+    await page.click('nav button[data-page="scout"]');
+    await page.waitForTimeout(150);
+    await page.click('#scoutManualEntryLink').catch(() => {});
+    await page.waitForTimeout(100);
+    await goScoutStep(page, 'endgame');
+  }
+  async function rowIsTappable(page, key) {
+    return page.evaluate((key) => {
+      const row = document.querySelector(`.stars-row[data-rating="${key}"]`);
+      return getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('locked');
+    }, key);
+  }
+
+  await revealManualEntryAndGoToEndgame(page4c);
+  await goScoutStep(page4c, 'setup');
+  await page4c.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await page4c.fill('#f-matchNumber', '1');
+  await page4c.fill('#f-teamNumber', '9701');
+  await page4c.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(page4c, 'auto');
+  await setStart(page4c, 'red');
+  await drawPath(page4c, 'red');
+  await goScoutStep(page4c, 'endgame');
+  await page4c.click('[data-rating="ratingDriver"] [data-star="4"]');
+  await page4c.waitForTimeout(100);
+  await page4c.click('#saveMatchBtn');
+  await page4c.waitForTimeout(200);
+  await page4c.click('#reviewConfirmBtn');
+  await page4c.waitForTimeout(300);
+
+  await goScoutStep(page4c, 'endgame');
+  await shot(page4c, '10f_ipad_match2_after_save');
+  const match2State = await page4c.evaluate(() => ({
+    ratingDriver: draft.ratingDriver,
+    rowHasNa: document.querySelector('.stars-row[data-rating="ratingDriver"]').classList.contains('na'),
+  }));
+  const match2Tappable = await rowIsTappable(page4c, 'ratingDriver');
+  await page4c.click('[data-rating="ratingDriver"] [data-star="3"]');
+  await page4c.waitForTimeout(100);
+  const match2TapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 3;
+  record('iPad: match 2 Driver Skill starts unrated (not N/A) and is immediately tappable after saving match 1 with a rating',
+    match2State.ratingDriver === '' && !match2State.rowHasNa && match2Tappable && match2TapWorked, { match2State, match2Tappable, match2TapWorked });
+
+  // N/A toggles on/off; a star tap always overrides it.
+  await page4c.click('[data-rating="ratingDriver"] .na-btn');
+  await page4c.waitForTimeout(100);
+  const naOn = await page4c.evaluate(() => draft.ratingDriver === 'na' && document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+  await page4c.click('[data-rating="ratingDriver"] .na-btn');
+  await page4c.waitForTimeout(100);
+  const naOff = await page4c.evaluate(() => draft.ratingDriver === '' && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+  await page4c.click('[data-rating="ratingDriver"] .na-btn');
+  await page4c.click('[data-rating="ratingDriver"] [data-star="5"]');
+  await page4c.waitForTimeout(100);
+  const starOverridesNa = await page4c.evaluate(() => draft.ratingDriver === 5 && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+  record('iPad: N/A toggles on/off, and a star tap always overrides an active N/A', naOn && naOff && starOverridesNa, { naOn, naOff, starOverridesNa });
+
+  // Reload mid-draft -> restored draft must stay tappable.
+  await goScoutStep(page4c, 'setup');
+  await page4c.fill('#f-teamNumber', '9702');
+  await page4c.waitForTimeout(300);
+  await page4c.reload({ waitUntil: 'load' });
+  await page4c.waitForTimeout(500);
+  const bannerVisible = await page4c.locator('#draftBanner').isVisible();
+  if (bannerVisible) { await page4c.click('#draftContinueBtn'); await page4c.waitForTimeout(300); }
+  await revealManualEntryAndGoToEndgame(page4c);
+  await shot(page4c, '10f_ipad_after_reload_restore');
+  const afterRestoreTappable = await rowIsTappable(page4c, 'ratingDriver');
+  await page4c.click('[data-rating="ratingDriver"] [data-star="2"]');
+  await page4c.waitForTimeout(100);
+  const afterRestoreTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 2;
+  record('iPad: after a reload + draft restore, Driver Skill is still tappable', bannerVisible && afterRestoreTappable && afterRestoreTapWorked,
+    { bannerVisible, afterRestoreTappable, afterRestoreTapWorked });
+
+  // Editing the saved match 1 entry shows its real rating and stays tappable.
+  await longPressTitle(page4c);
+  await page4c.fill('#pinInput', '8462');
+  await page4c.click('#pinSubmitBtn');
+  await page4c.waitForTimeout(300);
+  await page4c.click('nav button[data-page="data"]');
+  await page4c.waitForTimeout(150);
+  await page4c.click('#page-data .step-nav button[data-dstep="matches"]');
+  await page4c.waitForTimeout(150);
+  await page4c.click('[data-editmatch]');
+  await page4c.waitForTimeout(300);
+  await goScoutStep(page4c, 'endgame');
+  await shot(page4c, '10f_ipad_edit_entry');
+  const editState = await page4c.evaluate(() => ({
+    ratingDriver: draft.ratingDriver,
+    star4On: document.querySelector('[data-rating="ratingDriver"] [data-star="4"]').classList.contains('on'),
+  }));
+  const editTappable = await rowIsTappable(page4c, 'ratingDriver');
+  await page4c.click('[data-rating="ratingDriver"] [data-star="1"]');
+  await page4c.waitForTimeout(100);
+  const editTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 1;
+  record('iPad: editing a saved entry shows its real rating and the row stays tappable', editState.ratingDriver === 4 && editState.star4On && editTappable && editTapWorked,
+    { editState, editTappable, editTapWorked });
+
+  record('iPad rating stars step: no page errors', pageErrors4c.length === 0, pageErrors4c);
+  await ctx4c.close();
 } finally {
   await browser.close();
 }
