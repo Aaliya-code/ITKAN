@@ -1228,6 +1228,115 @@ try {
   // fail in step 11 (their fake matches got event-filtered out).
   await lead.evaluate(() => { eventData.eventCode = ''; eventData.season = null; eventData.teams = []; saveEventData(); });
 
+  // ══════════ STEP 10E ══════════
+  console.log('\n=== STEP 10E: Sticky Team column — Rankings/Averages at 360/390/820px ===');
+  const stickyCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const sticky = await stickyCtx.newPage();
+  const pageErrorsSticky = [];
+  sticky.on('pageerror', err => pageErrorsSticky.push(err.message));
+  await sticky.goto(LIVE_URL, { waitUntil: 'load' });
+  await sticky.waitForTimeout(300);
+  await longPressTitle(sticky);
+  await sticky.fill('#pinInput', '8462');
+  await sticky.click('#pinSubmitBtn');
+  await sticky.waitForTimeout(300);
+
+  // Long team names across several teams (not just one row), so sorting
+  // and real column widths are exercised the way a real event would.
+  await sticky.evaluate(() => {
+    eventData.eventCode = 'STICKYCOL1'; eventData.season = 2026;
+    eventData.teams = [
+      { number: '19201', name: 'Ultra Super Robotics Longname Team' },
+      { number: '19202', name: 'Another Extremely Long Team Name LLC' },
+      { number: '19203', name: 'Short' },
+    ];
+    eventData.teamStats = { '19201': { rank: 1, rp: 2, opr: 45.5, wins: 3, losses: 0, ties: 0 } };
+    saveEventData();
+    const mk = (id, team, num) => ({
+      id, matchType: 'Qualification', matchNumber: String(num), teamNumber: team, alliance: 'red',
+      eventCode: 'STICKYCOL1', season: 2026, scouter: 'T', leave: true, autoPark: true,
+      autoHiveMade: 2, teleopHiveMade: 1, teleopFlowerMade: 1, ownGarden: 1, teleopPark: true,
+      autoTips: 1, teleopTips: 1, card: '', defense: false, brokeDown: false,
+      ratingDriver: '4', ratingDefense: '3', notes: '', updatedAt: Date.now(), ts: Date.now(), sent: false, schemaVersion: 7,
+    });
+    matches = [mk('stk1', '19201', 1), mk('stk2', '19202', 2), mk('stk3', '19203', 3)];
+    save(LS_MATCHES, matches);
+    renderData(); renderEventDataUI();
+  });
+  await sticky.click('nav button[data-page="data"]');
+  await sticky.waitForTimeout(150);
+
+  async function checkStickyTable(page, dstep, tableSel, widthPx, checkRowHeight) {
+    await page.click(`#page-data .step-nav button[data-dstep="${dstep}"]`);
+    await page.waitForTimeout(150);
+    const headerCells = await page.locator(`${tableSel} tr:first-child > *`).all();
+    const stickyBox = headerCells.length ? await headerCells[0].boundingBox() : null;
+    let visibleCount = 0;
+    for (const cell of headerCells) {
+      const box = await cell.boundingBox();
+      if (box && box.x >= 0 && box.x + box.width <= widthPx + 1) visibleCount++;
+    }
+    const stickyPct = stickyBox ? (stickyBox.width / widthPx * 100) : null;
+    let rowHeight = null;
+    if (checkRowHeight) {
+      const rowBox = await page.locator('tr.rankings-row').first().boundingBox();
+      rowHeight = rowBox ? rowBox.height : null;
+    }
+    return { stickyPct, visibleCount, rowHeight };
+  }
+
+  for (const width of [360, 390, 820]) {
+    await sticky.setViewportSize({ width, height: 844 });
+    await sticky.waitForTimeout(100);
+    const narrow = width < 600;
+
+    const rankingsRes = await checkStickyTable(sticky, 'rankings', '#rankingsTable', width, true);
+    if (narrow) {
+      record('10E', `Rankings @ ${width}px: sticky Team column is <=25% of viewport width`, rankingsRes.stickyPct !== null && rankingsRes.stickyPct <= 25.5, rankingsRes);
+      record('10E', `Rankings @ ${width}px: at least 3-4 data columns visible next to Team`, rankingsRes.visibleCount >= 4, rankingsRes);
+      record('10E', `Rankings @ ${width}px: row height >= 44px (tap target)`, rankingsRes.rowHeight !== null && rankingsRes.rowHeight >= 44, rankingsRes);
+    } else {
+      record('10E', `Rankings @ ${width}px (above 600px): today's layout — sticky column NOT artificially constrained to 25%`, rankingsRes.stickyPct !== null && rankingsRes.stickyPct > 25, rankingsRes);
+    }
+    await shot(sticky, `10e_rankings_${width}`);
+
+    const avgRes = await checkStickyTable(sticky, 'averages', '#avgTable', width, false);
+    if (narrow) {
+      record('10E', `Averages @ ${width}px: sticky Team column is <=25% of viewport width`, avgRes.stickyPct !== null && avgRes.stickyPct <= 25.5, avgRes);
+      record('10E', `Averages @ ${width}px: at least 3-4 data columns visible next to Team`, avgRes.visibleCount >= 4, avgRes);
+    } else {
+      record('10E', `Averages @ ${width}px (above 600px): today's layout — sticky column NOT artificially constrained to 25%`, avgRes.stickyPct !== null && avgRes.stickyPct > 25, avgRes);
+    }
+    await shot(sticky, `10e_averages_${width}`);
+  }
+
+  // Names: Full toggle (untruncated, wrapping) + tap-row-still-opens-By-Team, at phone width.
+  await sticky.setViewportSize({ width: 390, height: 844 });
+  await sticky.waitForTimeout(100);
+  await sticky.click('#page-data .step-nav button[data-dstep="rankings"]');
+  await sticky.waitForTimeout(150);
+  await sticky.click('[data-names-mode="full"]');
+  await sticky.waitForTimeout(150);
+  const fullModeHtml = await sticky.locator('#rankingsTable').innerHTML();
+  record('10E', 'Names: Full shows the untruncated name (wrapping, not ellipsis-cut)', fullModeHtml.includes('Ultra Super Robotics Longname Team'));
+  await shot(sticky, '10e_rankings_390_full');
+
+  await sticky.click('[data-names-mode="short"]');
+  await sticky.waitForTimeout(150);
+  await sticky.click('#rankingsTable tr.rankings-row');
+  await sticky.waitForTimeout(200);
+  const byTeamState = await sticky.evaluate(() => ({
+    byTeamVisible: getComputedStyle(document.getElementById('dstep-byteam')).display !== 'none',
+    teamSelectValue: document.getElementById('teamSelect').value,
+    fullNameShown: document.getElementById('teamSelect').selectedOptions[0] ? document.getElementById('teamSelect').selectedOptions[0].textContent : '',
+  }));
+  record('10E', 'Tapping a Rankings row still opens By Team, with the full (untruncated) name shown there',
+    byTeamState.byTeamVisible && byTeamState.teamSelectValue === '19201' && byTeamState.fullNameShown.includes('Ultra Super Robotics Longname Team'), byTeamState);
+  await shot(sticky, '10e_byteam_390');
+
+  record('10E', 'Sticky Team column step: no page errors', pageErrorsSticky.length === 0, pageErrorsSticky);
+  await stickyCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
