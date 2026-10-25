@@ -1341,7 +1341,15 @@ try {
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
     await page.goto(ctxUrl + '?test=1', { waitUntil: 'networkidle' });
-    await page.waitForTimeout(3000);
+    // ?test=1 in the URL makes init() auto-run runSelfTests() once on
+    // load; the manual invocation below runs it a second time (the
+    // actual check this step does, since it's this call's return value
+    // that gets inspected). This wait has to clear the FIRST (automatic)
+    // run entirely before the second starts, or both are touching the
+    // same shared state (qrState, the auto-advance timer, etc.) at once
+    // — the QR auto-advance test alone now runs for ~5s of real timers,
+    // so the old 3s wait left the two runs overlapping and racing.
+    await page.waitForTimeout(9000);
     const testResults = await page.evaluate(async () => await runSelfTests());
     const fails = testResults.filter(r => !r.pass);
     record('11', `${label}: ?test=1 self-tests pass`, fails.length === 0, { total: testResults.length, pass: testResults.length - fails.length, fails: fails.map(f => f.name) });
