@@ -399,6 +399,65 @@ try {
 
   record('iPad rating stars step: no page errors', pageErrors4c.length === 0, pageErrors4c);
   await ctx4c.close();
+
+  // ══════════ TEST 4D: closing the app mid-match (no pause for the 150ms debounce) must not lose data (WebKit) ══════════
+  const ctx4d = await browser.newContext({ ...iPad });
+  const page4d = await ctx4d.newPage();
+  const pageErrors4d = [];
+  page4d.on('pageerror', err => pageErrors4d.push(err.message));
+  page4d.on('dialog', d => d.accept());
+  await page4d.goto(LIVE_URL, { waitUntil: 'load' });
+  await page4d.waitForTimeout(300);
+
+  await page4d.click('nav button[data-page="scout"]');
+  await page4d.waitForTimeout(150);
+  await page4d.click('#scoutManualEntryLink').catch(() => {});
+  await page4d.waitForTimeout(100);
+  await goScoutStep(page4d, 'setup');
+  await page4d.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await page4d.fill('#f-matchNumber', '6');
+  await page4d.fill('#f-teamNumber', '9802');
+  await page4d.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(page4d, 'auto');
+  await setStart(page4d, 'red');
+  await drawPath(page4d, 'red');
+  await goScoutStep(page4d, 'teleop');
+  // Tap steppers back-to-back with NO pause — the scenario that previously
+  // raced the 150ms debounce.
+  await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await page4d.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+  const preCloseState4d = await page4d.evaluate(() => ({
+    startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
+    teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
+  }));
+  await page4d.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page4d.waitForTimeout(30); // well under the 150ms debounce
+  await page4d.reload({ waitUntil: 'load' });
+  await page4d.waitForTimeout(500);
+  const bannerVisible4d = await page4d.locator('#draftBanner').isVisible();
+  if (bannerVisible4d) { await page4d.click('#draftContinueBtn'); await page4d.waitForTimeout(300); }
+  await page4d.click('nav button[data-page="scout"]');
+  await page4d.waitForTimeout(150);
+  await page4d.click('#scoutManualEntryLink').catch(() => {});
+  await page4d.waitForTimeout(100);
+  await goScoutStep(page4d, 'auto');
+  await shot(page4d, '10g_ipad_after_close_mid_match_auto');
+  const postCloseAuto4d = await page4d.evaluate(() => ({ startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length }));
+  await goScoutStep(page4d, 'teleop');
+  await shot(page4d, '10g_ipad_after_close_mid_match_teleop');
+  const postCloseTeleop4d = await page4d.evaluate(() => ({ teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade }));
+  record('iPad: closing the app mid-match (backgrounded with no pause) restores the start square, auto path, and Auto/Teleop counts — not reset to zero',
+    bannerVisible4d &&
+    postCloseAuto4d.startX === preCloseState4d.startX && postCloseAuto4d.startTile === preCloseState4d.startTile &&
+    postCloseAuto4d.strokes === preCloseState4d.strokes && postCloseAuto4d.strokes > 0 &&
+    postCloseTeleop4d.teleopHiveMade === 2 && postCloseTeleop4d.teleopFlowerMade === 1,
+    { preCloseState4d, postCloseAuto4d, postCloseTeleop4d });
+  record('iPad closing-app-mid-match step: no page errors', pageErrors4d.length === 0, pageErrors4d);
+  await ctx4d.close();
 } finally {
   await browser.close();
 }

@@ -1464,6 +1464,69 @@ try {
   record('10F', 'Rating stars step: no page errors', pageErrorsRating.length === 0, pageErrorsRating);
   await ratingCtx.close();
 
+  // ══════════ STEP 10G ══════════
+  console.log('\n=== STEP 10G: closing the app mid-match (no pause for the 150ms debounce) must not lose data ===');
+  const closeCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const closeP = await closeCtx.newPage();
+  const pageErrorsClose = [];
+  closeP.on('pageerror', err => pageErrorsClose.push(err.message));
+  closeP.on('dialog', defaultDialogHandler);
+  await closeP.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await closeP.waitForTimeout(300);
+
+  await closeP.click('nav button[data-page="scout"]');
+  await closeP.waitForTimeout(150);
+  await closeP.click('#scoutManualEntryLink').catch(() => {});
+  await closeP.waitForTimeout(100);
+  await goScoutStep(closeP, 'setup');
+  await closeP.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await closeP.fill('#f-matchNumber', '5');
+  await closeP.fill('#f-teamNumber', '9801');
+  await closeP.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(closeP, 'auto');
+  await setStart(closeP, 'red');
+  await drawPath(closeP, 'red');
+  await goScoutStep(closeP, 'teleop');
+  // Tap steppers back-to-back with NO pause in between and NO pause after
+  // the last one — the scenario that previously raced the 150ms debounce.
+  await closeP.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await closeP.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await closeP.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await closeP.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+  await closeP.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+  const preCloseState = await closeP.evaluate(() => ({
+    startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
+    teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
+  }));
+  // Simulate iOS backgrounding the PWA tab (the real signal the app listens
+  // for) happening IMMEDIATELY — well within the 150ms debounce window —
+  // then simulate the OS killing/reloading the tab.
+  await closeP.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await closeP.waitForTimeout(30); // well under the 150ms debounce
+  await closeP.reload({ waitUntil: 'networkidle' });
+  await closeP.waitForTimeout(400);
+  const bannerVisibleClose = await closeP.locator('#draftBanner').isVisible();
+  if (bannerVisibleClose) { await closeP.click('#draftContinueBtn'); await closeP.waitForTimeout(300); }
+  await closeP.click('#scoutManualEntryLink').catch(() => {});
+  await closeP.waitForTimeout(100);
+  await goScoutStep(closeP, 'auto');
+  await shot(closeP, '10g_after_close_mid_match_auto');
+  const postCloseAuto = await closeP.evaluate(() => ({ startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length }));
+  await goScoutStep(closeP, 'teleop');
+  await shot(closeP, '10g_after_close_mid_match_teleop');
+  const postCloseTeleop = await closeP.evaluate(() => ({ teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade }));
+  record('10G', 'Closing the app mid-match (backgrounded with no pause) restores the start square, auto path, and Auto/Teleop counts — not reset to zero',
+    bannerVisibleClose &&
+    postCloseAuto.startX === preCloseState.startX && postCloseAuto.startTile === preCloseState.startTile &&
+    postCloseAuto.strokes === preCloseState.strokes && postCloseAuto.strokes > 0 &&
+    postCloseTeleop.teleopHiveMade === 3 && postCloseTeleop.teleopFlowerMade === 2,
+    { preCloseState, postCloseAuto, postCloseTeleop });
+  record('10G', 'Closing the app mid-match step: no page errors', pageErrorsClose.length === 0, pageErrorsClose);
+  await closeCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
