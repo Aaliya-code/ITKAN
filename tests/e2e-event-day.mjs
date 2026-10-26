@@ -1954,6 +1954,153 @@ try {
   record('10H', 'Reopening-the-app step: no page errors', pageErrorsReopen.length === 0, pageErrorsReopen);
   await reopenCtx.close();
 
+  // ══════════ STEP 10I ══════════
+  console.log('\n=== STEP 10I: pit routine drawing — draw/save/edit/restore/QR, same engine as match Auto Path ===');
+  const routineCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const rp = await routineCtx.newPage();
+  const pageErrorsRoutine = [];
+  rp.on('pageerror', err => pageErrorsRoutine.push(err.message));
+  rp.on('dialog', defaultDialogHandler);
+  await rp.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await rp.waitForTimeout(300);
+
+  async function drawOnRoutineCanvas(page, idx) {
+    const cv = page.locator(`canvas.routine-ink-canvas[data-idx="${idx}"]`);
+    await cv.scrollIntoViewIfNeeded();
+    const box = await cv.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 5 });
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.7, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+  }
+  async function setRoutineStart(page, idx) {
+    const cv = page.locator(`canvas.routine-ink-canvas[data-idx="${idx}"]`);
+    await cv.scrollIntoViewIfNeeded();
+    const box = await cv.boundingBox();
+    await page.click(`[data-routinetools="${idx}"] .routine-setstart-btn`);
+    await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.5);
+    await page.waitForTimeout(100);
+    await page.click(`[data-routinetools="${idx}"] .routine-setstart-btn`); // toggle back off, same as match's setStart()
+  }
+
+  await rp.click('nav button[data-page="pit"]');
+  await rp.waitForTimeout(150);
+  await rp.fill('#p-teamNumber', '9870');
+  // 4 routines — the max — each with a real drawn path and a real start
+  // placement, so the QR check below exercises the worst realistic case.
+  for (let i = 0; i < 4; i++) {
+    await rp.click('#addRoutineBtn');
+    await rp.waitForTimeout(150);
+    await rp.fill(`[data-routinefield="name"][data-idx="${i}"]`, `Routine ${i + 1}`);
+    await drawOnRoutineCanvas(rp, i);
+    await setRoutineStart(rp, i);
+    await rp.click(`[data-routinestepper="${i}"] button[data-d="1"]`);
+  }
+  const drawnState = await rp.evaluate(() => pitDraft.routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile, name: r.name })));
+  record('10I', 'Pit: all 4 routines have a real drawn stroke and a real start position before saving',
+    drawnState.length === 4 && drawnState.every(r => r.strokes > 0 && r.startTile !== ''), { drawnState });
+  await rp.click('#savePitBtn');
+  await rp.waitForTimeout(300);
+  const savedRoutines = await rp.evaluate(() => pits.find(p => p.teamNumber === '9870').routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile })));
+  record('10I', 'Saving the pit entry keeps all 4 routines\' strokes and start positions as vector data',
+    savedRoutines.length === 4 && savedRoutines.every(r => r.strokes > 0 && r.startTile !== ''), { savedRoutines });
+
+  // Edit the saved entry — routines (including their drawings) must reload
+  // onto fresh canvases exactly as saved.
+  await longPressTitle(rp);
+  await rp.fill('#pinInput', '8462');
+  await rp.click('#pinSubmitBtn');
+  await rp.waitForTimeout(300);
+  await goDataTab(rp, 'pit');
+  const pitId = await rp.evaluate(() => pits.find(p => p.teamNumber === '9870').id);
+  await rp.click(`[data-editpit="${pitId}"]`);
+  await rp.waitForTimeout(300);
+  const afterEditLoad = await rp.evaluate(() => pitDraft.routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile, name: r.name })));
+  const editEnginesReady = await rp.evaluate(() => routineSurfaces.every(s => s && s.pCtx));
+  record('10I', 'Editing the saved pit entry restores all 4 routines\' drawings onto fresh canvases',
+    JSON.stringify(afterEditLoad) === JSON.stringify(drawnState.map(r => ({ strokes: r.strokes, startTile: r.startTile, name: r.name }))) && editEnginesReady,
+    { afterEditLoad, editEnginesReady });
+  await shot(rp, '10i_edit_pit_routines');
+
+  // Close/reopen (reload) mid-edit — same automatic-restore discipline as
+  // the match draft, now explicitly guarded for pit too (_pitDraftRestorePending).
+  await rp.fill('[data-routinefield="name"][data-idx="0"]', 'Edited mid-draft');
+  await rp.waitForTimeout(200);
+  await rp.reload({ waitUntil: 'networkidle' });
+  await rp.waitForTimeout(500);
+  const afterReload = await rp.evaluate(() => pitDraft.routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile, name: r.name })));
+  record('10I', 'Closing/reopening mid-edit restores the pit draft automatically, including every routine\'s drawing',
+    afterReload.length === 4 && afterReload[0].name === 'Edited mid-draft' && afterReload.every(r => r.strokes > 0), { afterReload });
+
+  // By Team shows each routine's actual drawing, not just start tile · pts.
+  // #teamSelect's options come from matches + the event team list, NOT
+  // pits directly — team 9870 only has a pit entry here, so it needs to be
+  // added to eventData.teams first or it won't be a selectable option.
+  await rp.evaluate(() => { eventData.teams = [{ number: '9870', name: '' }]; renderTeamSelect(); });
+  await goDataTab(rp, 'byteam');
+  await rp.selectOption('#teamSelect', '9870');
+  await rp.waitForTimeout(300);
+  await shot(rp, '10i_byteam_routine_drawings');
+  const byTeamCanvasCount = await rp.locator('canvas.byteam-routine-canvas').count();
+  const byTeamHasInk = await rp.evaluate(() => {
+    const cv = document.querySelector('canvas.byteam-routine-canvas[data-ridx="0"]');
+    if (!cv) return false;
+    const ctx = cv.getContext('2d');
+    const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    for (let i = 3; i < data.length; i += 4) { if (data[i] > 10) return true; }
+    return false;
+  });
+  record('10I', 'By Team shows a real field drawing per routine (not just text)', byTeamCanvasCount === 4 && byTeamHasInk, { byTeamCanvasCount, byTeamHasInk });
+
+  // Send over QR with the pit entry — a real render + jsQR decode per part,
+  // same path a phone/webcam scan actually takes, with all 4 drawn
+  // routines aboard (the worst realistic case for payload size).
+  const receiverCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const receiver = await receiverCtx.newPage();
+  receiver.on('dialog', defaultDialogHandler);
+  await receiver.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await receiver.waitForTimeout(300);
+  await longPressTitle(receiver);
+  await receiver.fill('#pinInput', '8462');
+  await receiver.click('#pinSubmitBtn');
+  await receiver.waitForTimeout(300);
+
+  await rp.click('#pitEditingCancelBtn').catch(() => {}); // exit edit mode so Me sheet's unsent count reflects the saved entry, not an in-progress edit
+  // rp is still in Lead mode from the edit step above — #meBtn (Scouter's
+  // Me sheet) is hidden while in Lead mode, so switch back first. Same
+  // #pinSubmitBtn handles both directions; lead->scouter needs no PIN digits.
+  await longPressTitle(rp);
+  await rp.click('#pinSubmitBtn');
+  await rp.waitForTimeout(300);
+  await rp.click('#meBtn');
+  await rp.waitForTimeout(150);
+  await rp.click('#meSendQrBtn');
+  await rp.waitForTimeout(300);
+  const qrPartCount = await rp.evaluate(() => qrState.urls.length);
+  const decodedParts = await renderAndDecodeQr(rp, receiver);
+  const allPartsDecoded = decodedParts.every(Boolean);
+  record('10I', 'A pit entry with 4 fully-drawn routines renders a QR where every part actually decodes via jsQR (the same path a real phone/webcam scan takes)',
+    allPartsDecoded, { qrPartCount, allPartsDecoded });
+  // Not a hard failure if large — but flag it, since excessive parts is
+  // exactly the "doesn't scan reliably" risk the per-routine stroke cap
+  // and QR key-shortening exist to avoid.
+  record('10I', `QR part count for a 4-routine fully-drawn pit entry is reasonable to actually scan (${qrPartCount} parts)`, qrPartCount <= 15, { qrPartCount });
+
+  await receiveViaInAppScan(receiver, decodedParts);
+  const receivedRoutines = await receiver.evaluate(() => {
+    const p = pits.find(p => p.teamNumber === '9870');
+    return p ? p.routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile, name: r.name, claimedPoints: r.claimedPoints })) : null;
+  });
+  record('10I', 'The receiving device gets all 4 routines back with their strokes, start positions, and other fields intact',
+    receivedRoutines && receivedRoutines.length === 4 && receivedRoutines.every((r, i) => r.strokes > 0 && r.startTile !== '' && r.claimedPoints === 1),
+    { receivedRoutines });
+  await receiverCtx.close();
+
+  record('10I', 'Pit routine drawing step: no page errors', pageErrorsRoutine.length === 0, pageErrorsRoutine);
+  await routineCtx.close();
+
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {

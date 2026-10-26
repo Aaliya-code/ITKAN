@@ -599,6 +599,48 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
 
     record(`${iPadLabel}: reopening-the-app step — no page errors`, pageErrors4e.length === 0, pageErrors4e);
     await ctx4e.close();
+
+    // ══════════ TEST 4F: pit routine drawing — real touch draw + Set Start, same shared engine as match Auto Path ══════════
+    const ctx4f = await browser.newContext({ ...profile });
+    const page4f = await ctx4f.newPage();
+    const pageErrors4f = [];
+    page4f.on('pageerror', err => pageErrors4f.push(err.message));
+    page4f.on('dialog', d => d.accept());
+    await page4f.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4f.waitForTimeout(300);
+
+    await page4f.click('nav button[data-page="pit"]');
+    await page4f.waitForTimeout(150);
+    await page4f.click('#addRoutineBtn');
+    await page4f.waitForTimeout(150);
+
+    const routineCv = page4f.locator('canvas.routine-ink-canvas[data-idx="0"]');
+    await routineCv.scrollIntoViewIfNeeded();
+    const rBox = await routineCv.boundingBox();
+    await page4f.mouse.move(rBox.x + rBox.width * 0.2, rBox.y + rBox.height * 0.2);
+    await page4f.mouse.down();
+    await page4f.mouse.move(rBox.x + rBox.width * 0.5, rBox.y + rBox.height * 0.4, { steps: 5 });
+    await page4f.mouse.move(rBox.x + rBox.width * 0.4, rBox.y + rBox.height * 0.7, { steps: 5 });
+    await page4f.mouse.up();
+    await page4f.waitForTimeout(100);
+    const strokeCount4f = await page4f.evaluate(() => pitDraft.routines[0].strokes.length);
+
+    await page4f.click('[data-routinetools="0"] .routine-setstart-btn');
+    await page4f.mouse.click(rBox.x + rBox.width * 0.1, rBox.y + rBox.height * 0.5);
+    await page4f.waitForTimeout(100);
+    const startTile4f = await page4f.evaluate(() => pitDraft.routines[0].startTile);
+    await shot(page4f, `10i_${shotSuffix}_routine_drawn`);
+
+    // Undo/Clear via the same shared tool buttons as match Auto Path.
+    await page4f.click('[data-routinetools="0"] .routine-undo-btn');
+    await page4f.waitForTimeout(100);
+    const strokesAfterUndo4f = await page4f.evaluate(() => pitDraft.routines[0].strokes.length);
+
+    record(`${iPadLabel}: pit routine — real touch draw and Set Start both work through the shared drawing engine`,
+      strokeCount4f === 1 && startTile4f !== '' && strokesAfterUndo4f === 0,
+      { strokeCount4f, startTile4f, strokesAfterUndo4f });
+    record(`${iPadLabel}: pit routine drawing step — no page errors`, pageErrors4f.length === 0, pageErrors4f);
+    await ctx4f.close();
 }
 
 try {
