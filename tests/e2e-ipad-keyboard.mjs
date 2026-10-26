@@ -363,7 +363,7 @@ try {
   await page4c.reload({ waitUntil: 'load' });
   await page4c.waitForTimeout(500);
   const bannerVisible = await page4c.locator('#draftBanner').isVisible();
-  if (bannerVisible) { await page4c.click('#draftContinueBtn'); await page4c.waitForTimeout(300); }
+  // Restore is automatic now — no Continue step — the data's already back.
   await revealManualEntryAndGoToEndgame(page4c);
   await shot(page4c, '10f_ipad_after_reload_restore');
   const afterRestoreTappable = await rowIsTappable(page4c, 'ratingDriver');
@@ -439,7 +439,7 @@ try {
   await page4d.reload({ waitUntil: 'load' });
   await page4d.waitForTimeout(500);
   const bannerVisible4d = await page4d.locator('#draftBanner').isVisible();
-  if (bannerVisible4d) { await page4d.click('#draftContinueBtn'); await page4d.waitForTimeout(300); }
+  // Restore is automatic now — no Continue step — the data's already back.
   await page4d.click('nav button[data-page="scout"]');
   await page4d.waitForTimeout(150);
   await page4d.click('#scoutManualEntryLink').catch(() => {});
@@ -458,6 +458,134 @@ try {
     { preCloseState4d, postCloseAuto4d, postCloseTeleop4d });
   record('iPad closing-app-mid-match step: no page errors', pageErrors4d.length === 0, pageErrors4d);
   await ctx4d.close();
+
+  // ══════════ TEST 4E: reopening the app after closing mid-match restores automatically, every time, with nothing lost (WebKit) ══════════
+  const ctx4e = await browser.newContext({ ...iPad });
+  const page4e = await ctx4e.newPage();
+  const pageErrors4e = [];
+  page4e.on('pageerror', err => pageErrors4e.push(err.message));
+  page4e.on('dialog', d => d.accept());
+  await page4e.goto(LIVE_URL, { waitUntil: 'load' });
+  await page4e.waitForTimeout(300);
+
+  async function captureDraftState4e(page) {
+    return page.evaluate(() => ({
+      startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
+      teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
+      ratingDriver: draft.ratingDriver, notes: draft.notes,
+    }));
+  }
+  function matchesOriginal4e(s, o) {
+    return s.startTile === o.startTile && s.strokes === o.strokes && s.strokes > 0 &&
+      s.teleopHiveMade === o.teleopHiveMade && s.teleopFlowerMade === o.teleopFlowerMade &&
+      s.ratingDriver === o.ratingDriver && s.notes === o.notes;
+  }
+  async function backgroundThenReload4e(page) {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(50);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(500);
+  }
+
+  // Scout a match — start square, drawn path, Auto + Teleop counts, a
+  // rating, and a note — WITHOUT saving.
+  await revealManualEntryAndGoToEndgame(page4e);
+  await goScoutStep(page4e, 'setup');
+  await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await page4e.fill('#f-matchNumber', '7');
+  await page4e.fill('#f-teamNumber', '9903');
+  await page4e.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(page4e, 'auto');
+  await setStart(page4e, 'red');
+  await drawPath(page4e, 'red');
+  await goScoutStep(page4e, 'teleop');
+  await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await page4e.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+  await goScoutStep(page4e, 'endgame');
+  await page4e.click('[data-rating="ratingDriver"] [data-star="4"]');
+  await page4e.fill('#f-notes', 'TEST 4E note');
+  await page4e.waitForTimeout(150);
+  const original4e = await captureDraftState4e(page4e);
+
+  // a) hide -> reload -> everything restored automatically, no Continue step.
+  await backgroundThenReload4e(page4e);
+  const bannerA4e = await page4e.locator('#draftBanner').isVisible();
+  const noContinueBtn4e = (await page4e.locator('#draftContinueBtn').count()) === 0;
+  const stateA4e = await captureDraftState4e(page4e);
+  await shot(page4e, '10h_ipad_a_after_hide_reload');
+  record('iPad a) hide then reload restores the start square, auto path, counts, rating, and note automatically (no Continue step)',
+    bannerA4e && noContinueBtn4e && matchesOriginal4e(stateA4e, original4e), { bannerA4e, noContinueBtn4e, stateA4e, original4e });
+
+  // b) reload -> reload again, no interaction in between -> still everything.
+  await page4e.reload({ waitUntil: 'load' });
+  await page4e.waitForTimeout(500);
+  const bannerB4e = await page4e.locator('#draftBanner').isVisible();
+  const stateB4e = await captureDraftState4e(page4e);
+  record('iPad b) a second reload with no interaction in between still has everything restored',
+    bannerB4e && matchesOriginal4e(stateB4e, original4e), { bannerB4e, stateB4e });
+
+  // c) reload -> background immediately (before touching anything) -> reload -> still everything.
+  await page4e.reload({ waitUntil: 'load' });
+  await page4e.waitForTimeout(500);
+  await backgroundThenReload4e(page4e);
+  const bannerC4e = await page4e.locator('#draftBanner').isVisible();
+  const stateC4e = await captureDraftState4e(page4e);
+  record('iPad c) reload, background before touching anything, reload again — still everything',
+    bannerC4e && matchesOriginal4e(stateC4e, original4e), { bannerC4e, stateC4e });
+
+  // e) Discard -> draft gone, auto-fill runs, reload -> no banner. Continues
+  // from the still-restored draft left by (c).
+  await page4e.click('#draftDiscardBtn');
+  await page4e.waitForTimeout(300);
+  const bannerGoneAfterDiscard4e = !(await page4e.locator('#draftBanner').isVisible());
+  const stateAfterDiscard4e = await captureDraftState4e(page4e);
+  await page4e.reload({ waitUntil: 'load' });
+  await page4e.waitForTimeout(500);
+  const bannerAfterDiscardReload4e = await page4e.locator('#draftBanner').isVisible();
+  record('iPad e) Discard clears the draft (auto-fill may run for the next match) and a reload shows no banner',
+    bannerGoneAfterDiscard4e && !bannerAfterDiscardReload4e &&
+    stateAfterDiscard4e.startX === null && stateAfterDiscard4e.strokes === 0 &&
+    stateAfterDiscard4e.teleopHiveMade === 0 && stateAfterDiscard4e.teleopFlowerMade === 0 &&
+    !stateAfterDiscard4e.ratingDriver && !stateAfterDiscard4e.notes,
+    { bannerGoneAfterDiscard4e, bannerAfterDiscardReload4e, stateAfterDiscard4e });
+
+  // d) save the match -> reload -> NO restore banner, next match auto-filled and empty.
+  await revealManualEntryAndGoToEndgame(page4e);
+  await goScoutStep(page4e, 'setup');
+  await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await page4e.fill('#f-matchNumber', '8');
+  await page4e.fill('#f-teamNumber', '9904');
+  await page4e.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(page4e, 'auto');
+  await setStart(page4e, 'red');
+  await drawPath(page4e, 'red');
+  await goScoutStep(page4e, 'teleop');
+  await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await goScoutStep(page4e, 'endgame');
+  await page4e.click('[data-rating="ratingDriver"] [data-star="3"]');
+  await page4e.fill('#f-notes', 'd note');
+  await page4e.waitForTimeout(150);
+  await page4e.click('#saveMatchBtn');
+  await page4e.waitForTimeout(200);
+  await page4e.click('#reviewConfirmBtn');
+  await page4e.waitForTimeout(300);
+  await page4e.reload({ waitUntil: 'load' });
+  await page4e.waitForTimeout(500);
+  const bannerAfterSave4e = await page4e.locator('#draftBanner').isVisible();
+  const stateAfterSave4e = await captureDraftState4e(page4e);
+  await shot(page4e, '10h_ipad_d_after_save_reload_no_banner');
+  record('iPad d) saving the match and reloading shows NO restore banner; the next match starts empty',
+    !bannerAfterSave4e &&
+    stateAfterSave4e.startX === null && stateAfterSave4e.strokes === 0 &&
+    stateAfterSave4e.teleopHiveMade === 0 && stateAfterSave4e.teleopFlowerMade === 0 &&
+    !stateAfterSave4e.ratingDriver && !stateAfterSave4e.notes,
+    { bannerAfterSave4e, stateAfterSave4e });
+
+  record('iPad reopening-the-app step: no page errors', pageErrors4e.length === 0, pageErrors4e);
+  await ctx4e.close();
 } finally {
   await browser.close();
 }

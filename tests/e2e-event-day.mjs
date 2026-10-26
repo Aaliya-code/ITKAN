@@ -497,8 +497,8 @@ try {
   await a.waitForTimeout(500);
   const bannerVisible = await a.evaluate(() => document.getElementById('draftBanner').style.display !== 'none');
   record('4', 'Scouter A: mid-match close shows restore banner', bannerVisible);
-  if (bannerVisible) await a.click('#draftContinueBtn');
-  await a.waitForTimeout(300);
+  // Restore is automatic now — no Continue step — so the drawing is already
+  // back by the time the reload above finished; just go check it.
   await goScoutStep(a, 'auto');
   const afterReloadInk = await a.evaluate(() => {
     const d = document.getElementById('auto-path-canvas');
@@ -1425,7 +1425,7 @@ try {
   await rating.reload({ waitUntil: 'networkidle' });
   await rating.waitForTimeout(400);
   const draftBannerVisible = await rating.locator('#draftBanner').isVisible();
-  if (draftBannerVisible) { await rating.click('#draftContinueBtn'); await rating.waitForTimeout(300); }
+  // Restore is automatic now — no Continue step — the data's already back.
   await revealManualEntryAndGoToEndgame(rating);
   await shot(rating, '10f_after_reload_restore');
   const afterRestoreTappable = await rowIsTappable(rating, 'ratingDriver');
@@ -1509,7 +1509,7 @@ try {
   await closeP.reload({ waitUntil: 'networkidle' });
   await closeP.waitForTimeout(400);
   const bannerVisibleClose = await closeP.locator('#draftBanner').isVisible();
-  if (bannerVisibleClose) { await closeP.click('#draftContinueBtn'); await closeP.waitForTimeout(300); }
+  // Restore is automatic now — no Continue step — the data's already back.
   await closeP.click('#scoutManualEntryLink').catch(() => {});
   await closeP.waitForTimeout(100);
   await goScoutStep(closeP, 'auto');
@@ -1526,6 +1526,145 @@ try {
     { preCloseState, postCloseAuto, postCloseTeleop });
   record('10G', 'Closing the app mid-match step: no page errors', pageErrorsClose.length === 0, pageErrorsClose);
   await closeCtx.close();
+
+  // ══════════ STEP 10H ══════════
+  // The previous round's close-mid-match test (10G) only reloaded ONCE and
+  // continued immediately — it never caught this: on a real iPad, the
+  // startup sequence restored the saved draft by showing a "Continue"
+  // banner, but immediately ran next-match auto-fill on the still-blank
+  // in-memory draft, which 150ms later overwrote the real saved draft with
+  // a blank one. Reproduce the real device flow instead: hide/reload
+  // multiple times with NO interaction in between (nothing ever clicks
+  // Continue — restore is now automatic), confirming each one still has
+  // everything, then Discard, then a separate saved match confirms no
+  // stray banner afterward.
+  console.log('\n=== STEP 10H: reopening the app after closing mid-match restores automatically, every time, with nothing lost ===');
+  const reopenCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const reopenP = await reopenCtx.newPage();
+  const pageErrorsReopen = [];
+  reopenP.on('pageerror', err => pageErrorsReopen.push(err.message));
+  reopenP.on('dialog', defaultDialogHandler);
+  await reopenP.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await reopenP.waitForTimeout(300);
+
+  async function captureDraftState10H(page) {
+    return page.evaluate(() => ({
+      startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
+      teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
+      ratingDriver: draft.ratingDriver, notes: draft.notes,
+    }));
+  }
+  function matchesOriginal10H(s, o) {
+    return s.startTile === o.startTile && s.strokes === o.strokes && s.strokes > 0 &&
+      s.teleopHiveMade === o.teleopHiveMade && s.teleopFlowerMade === o.teleopFlowerMade &&
+      s.ratingDriver === o.ratingDriver && s.notes === o.notes;
+  }
+  async function backgroundThenReload10H(page) {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(50);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(500);
+  }
+
+  // Scout a match — start square, drawn path, Auto + Teleop counts, a
+  // rating, and a note — WITHOUT saving.
+  await revealManualEntryAndGoToEndgame(reopenP);
+  await goScoutStep(reopenP, 'setup');
+  await reopenP.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await reopenP.fill('#f-matchNumber', '7');
+  await reopenP.fill('#f-teamNumber', '9901');
+  await reopenP.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(reopenP, 'auto');
+  await setStart(reopenP, 'red');
+  await drawPath(reopenP, 'red');
+  await goScoutStep(reopenP, 'teleop');
+  await reopenP.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await reopenP.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+  await goScoutStep(reopenP, 'endgame');
+  await reopenP.click('[data-rating="ratingDriver"] [data-star="4"]');
+  await reopenP.fill('#f-notes', 'STEP 10H note');
+  await reopenP.waitForTimeout(150);
+  const original10H = await captureDraftState10H(reopenP);
+
+  // a) hide -> reload -> everything restored automatically, no Continue step.
+  await backgroundThenReload10H(reopenP);
+  const bannerA = await reopenP.locator('#draftBanner').isVisible();
+  const noContinueBtn = (await reopenP.locator('#draftContinueBtn').count()) === 0;
+  const stateA = await captureDraftState10H(reopenP);
+  await shot(reopenP, '10h_a_after_hide_reload');
+  record('10H', 'a) hide then reload restores the start square, auto path, counts, rating, and note automatically (no Continue step)',
+    bannerA && noContinueBtn && matchesOriginal10H(stateA, original10H), { bannerA, noContinueBtn, stateA, original10H });
+
+  // b) reload -> reload again, no interaction in between -> still everything.
+  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.waitForTimeout(500);
+  const bannerB = await reopenP.locator('#draftBanner').isVisible();
+  const stateB = await captureDraftState10H(reopenP);
+  record('10H', 'b) a second reload with no interaction in between still has everything restored',
+    bannerB && matchesOriginal10H(stateB, original10H), { bannerB, stateB });
+
+  // c) reload -> background immediately (before touching anything) -> reload -> still everything.
+  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.waitForTimeout(500);
+  await backgroundThenReload10H(reopenP);
+  const bannerC = await reopenP.locator('#draftBanner').isVisible();
+  const stateC = await captureDraftState10H(reopenP);
+  record('10H', 'c) reload, background before touching anything, reload again — still everything',
+    bannerC && matchesOriginal10H(stateC, original10H), { bannerC, stateC });
+
+  // e) Discard -> draft gone, auto-fill runs, reload -> no banner. Continues
+  // from the still-restored draft left by (c).
+  await reopenP.click('#draftDiscardBtn');
+  await reopenP.waitForTimeout(300);
+  const bannerGoneAfterDiscard = !(await reopenP.locator('#draftBanner').isVisible());
+  const stateAfterDiscard = await captureDraftState10H(reopenP);
+  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.waitForTimeout(500);
+  const bannerAfterDiscardReload = await reopenP.locator('#draftBanner').isVisible();
+  record('10H', 'e) Discard clears the draft (auto-fill may run for the next match) and a reload shows no banner',
+    bannerGoneAfterDiscard && !bannerAfterDiscardReload &&
+    stateAfterDiscard.startX === null && stateAfterDiscard.strokes === 0 &&
+    stateAfterDiscard.teleopHiveMade === 0 && stateAfterDiscard.teleopFlowerMade === 0 &&
+    !stateAfterDiscard.ratingDriver && !stateAfterDiscard.notes,
+    { bannerGoneAfterDiscard, bannerAfterDiscardReload, stateAfterDiscard });
+
+  // d) save the match -> reload -> NO restore banner, next match auto-filled and empty.
+  await revealManualEntryAndGoToEndgame(reopenP);
+  await goScoutStep(reopenP, 'setup');
+  await reopenP.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await reopenP.fill('#f-matchNumber', '8');
+  await reopenP.fill('#f-teamNumber', '9902');
+  await reopenP.click('.alliance-row button[data-alliance="red"]');
+  await goScoutStep(reopenP, 'auto');
+  await setStart(reopenP, 'red');
+  await drawPath(reopenP, 'red');
+  await goScoutStep(reopenP, 'teleop');
+  await reopenP.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+  await goScoutStep(reopenP, 'endgame');
+  await reopenP.click('[data-rating="ratingDriver"] [data-star="3"]');
+  await reopenP.fill('#f-notes', 'd note');
+  await reopenP.waitForTimeout(150);
+  await reopenP.click('#saveMatchBtn');
+  await reopenP.waitForTimeout(200);
+  await reopenP.click('#reviewConfirmBtn');
+  await reopenP.waitForTimeout(300);
+  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.waitForTimeout(500);
+  const bannerAfterSave = await reopenP.locator('#draftBanner').isVisible();
+  const stateAfterSave = await captureDraftState10H(reopenP);
+  await shot(reopenP, '10h_d_after_save_reload_no_banner');
+  record('10H', 'd) saving the match and reloading shows NO restore banner; the next match starts empty',
+    !bannerAfterSave &&
+    stateAfterSave.startX === null && stateAfterSave.strokes === 0 &&
+    stateAfterSave.teleopHiveMade === 0 && stateAfterSave.teleopFlowerMade === 0 &&
+    !stateAfterSave.ratingDriver && !stateAfterSave.notes,
+    { bannerAfterSave, stateAfterSave });
+
+  record('10H', 'Reopening-the-app step: no page errors', pageErrorsReopen.length === 0, pageErrorsReopen);
+  await reopenCtx.close();
 
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
