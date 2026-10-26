@@ -520,6 +520,92 @@ try {
     await a.evaluate(() => resetScoutForm());
   });
 
+  // ══════════ STEP 4B ══════════
+  // Coverage-audit gaps on an isolated throwaway context, never saved: the
+  // autoHiveMade stepper, the brokeDown toggle, the draw tools (thickness,
+  // Undo, Clear), and a REAL illegal start placement (checkStartLegality is
+  // only ever exercised directly by ?test=1, never through a real tap).
+  console.log('\n=== STEP 4B: Auto Hive stepper, Broke Down toggle, draw tools, illegal start warning ===');
+  const covCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const cov = await covCtx.newPage();
+  const pageErrorsCov = [];
+  cov.on('pageerror', err => pageErrorsCov.push(err.message));
+  cov.on('dialog', defaultDialogHandler);
+  await cov.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await cov.waitForTimeout(300);
+  await cov.click('nav button[data-page="scout"]');
+  await cov.waitForTimeout(150);
+  await cov.click('#scoutManualEntryLink').catch(() => {});
+  await cov.waitForTimeout(100);
+  await goScoutStep(cov, 'setup');
+  await cov.click('#matchTypeRow button[data-matchtype="Qualification"]');
+  await cov.fill('#f-matchNumber', '20');
+  await cov.fill('#f-teamNumber', '9601');
+  await cov.click('.alliance-row button[data-alliance="red"]');
+
+  await goScoutStep(cov, 'auto');
+  await clickStepper(cov, 'autoHiveMade', 2);
+  const autoHiveVal = await cov.evaluate(() => draft.autoHiveMade);
+  record('4B', 'Auto Hive stepper ("Launched into Hive") increments draft.autoHiveMade', autoHiveVal === 2, { autoHiveVal });
+
+  // Illegal start: tap a spot that snaps into the RED loading zone.
+  const pathBox = await cov.locator('#auto-path-canvas').boundingBox();
+  await cov.click('#set-start-btn');
+  await cov.mouse.click(pathBox.x + (18 / 144) * pathBox.width, pathBox.y + (36 / 144) * pathBox.height);
+  await cov.waitForTimeout(100);
+  await cov.click('#set-start-btn');
+  const illegalWarning = await cov.evaluate(() => ({
+    visible: document.getElementById('startWarning').style.display !== 'none',
+    text: document.getElementById('startWarning').textContent,
+  }));
+  record('4B', 'A real illegal start placement (overlapping the loading zone) shows the legality warning',
+    illegalWarning.visible && /LOADING ZONE/.test(illegalWarning.text), illegalWarning);
+  await shot(cov, '04b_illegal_start_warning');
+
+  // Re-placing legally clears it.
+  await setStart(cov, 'red');
+  const legalWarning = await cov.evaluate(() => document.getElementById('startWarning').style.display);
+  record('4B', 'Re-placing the start legally clears the warning', legalWarning === 'none', { legalWarning });
+
+  // Draw tools: thickness switch, then Undo removes the last stroke, then Clear empties everything.
+  await cov.click('#path-thick-5');
+  const medActive = await cov.evaluate(() => document.getElementById('path-thick-5').classList.contains('active') && !document.getElementById('path-thick-2').classList.contains('active'));
+  record('4B', 'Draw tools: tapping a thickness button (Med) moves the active state', medActive);
+  await drawPath(cov, 'red');
+  const strokesAfterDraw = await cov.evaluate(() => draft.autoPathStrokes.length);
+  await drawPath(cov, 'red');
+  const strokesAfterSecondDraw = await cov.evaluate(() => draft.autoPathStrokes.length);
+  await cov.click('#path-undo-btn');
+  await cov.waitForTimeout(100);
+  const strokesAfterUndo = await cov.evaluate(() => draft.autoPathStrokes.length);
+  record('4B', 'Draw tools: Undo removes exactly the last stroke', strokesAfterSecondDraw === strokesAfterDraw + 1 && strokesAfterUndo === strokesAfterDraw,
+    { strokesAfterDraw, strokesAfterSecondDraw, strokesAfterUndo });
+  await cov.click('#path-clear-btn');
+  await cov.waitForTimeout(100);
+  const afterClear = await cov.evaluate(() => {
+    const d = document.getElementById('auto-path-canvas');
+    const data = d.getContext('2d').getImageData(0, 0, d.width, d.height).data;
+    let anyInk = false;
+    for (let i = 3; i < data.length; i += 4) { if (data[i] > 10) { anyInk = true; break; } }
+    return { strokes: draft.autoPathStrokes.length, anyInk };
+  });
+  record('4B', 'Draw tools: Clear empties draft.autoPathStrokes and wipes the ink canvas', afterClear.strokes === 0 && !afterClear.anyInk, afterClear);
+
+  // Broke Down toggle, and it shows up on the review screen.
+  await goScoutStep(cov, 'endgame');
+  await cov.click('[data-toggle="brokeDown"]');
+  const brokeDownVal = await cov.evaluate(() => draft.brokeDown);
+  record('4B', 'Broke Down / Disabled toggle sets draft.brokeDown', brokeDownVal === true, { brokeDownVal });
+  await cov.click('#saveMatchBtn');
+  await cov.waitForTimeout(200);
+  const reviewHasBrokeDown = (await cov.locator('#reviewContent').textContent()).includes('Broke Down') &&
+    /Broke Down[\s\S]{0,20}Y/.test(await cov.locator('#reviewContent').textContent());
+  record('4B', 'Review screen reflects Broke Down: Y', reviewHasBrokeDown);
+  await cov.click('#reviewBackBtn'); // never actually save this throwaway draft
+
+  record('4B', 'Coverage step: no page errors', pageErrorsCov.length === 0, pageErrorsCov);
+  await covCtx.close();
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {
@@ -551,6 +637,56 @@ try {
   const aPitsLen2 = await a.evaluate(() => pits.length);
   record('5', 'Scouter A: pit-scouted team 102 with routine + photo', aPitsLen2 === 2, { aPitsLen2 });
   await shot(a, '05_scouterA_pits_done');
+
+  // Real tap-through of the pit team picker (the underlying logic — counter,
+  // filtering, Hide Done — is already thoroughly exercised directly by
+  // ?test=1; this is the actual tap path a scouter uses). A has 12 scheduled
+  // teams with 101/102 now done. Hide Done defaults to true, which would
+  // filter 103 straight out of the grid once it's done — turn it off first
+  // so the chip stays visible/clickable for the done-marking check below.
+  await a.evaluate(() => { resetPitForm(); pitHideDone = false; renderPitTeamSuggestions(); });
+  await a.click('#pitPickerShowAllBtn').catch(() => {});
+  await a.waitForTimeout(100);
+  const pickerBefore = await a.evaluate(() => ({
+    counter: document.getElementById('pitPickerCounter').textContent,
+    team103Done: document.querySelector('[data-pick-team="103"]')?.classList.contains('done'),
+  }));
+  record('5', 'Scouter A: pit team picker counter reads "2 of 12 done" before tapping a chip', pickerBefore.counter === '2 of 12 done (this device)' && pickerBefore.team103Done === false, pickerBefore);
+  await a.click('[data-pick-team="103"]');
+  await a.waitForTimeout(100);
+  const pickedTeamValue = await a.evaluate(() => ({ pitDraft: pitDraft.teamNumber, field: document.getElementById('p-teamNumber').value }));
+  record('5', 'Scouter A: tapping a pit team chip fills the team number field', pickedTeamValue.pitDraft === '103' && pickedTeamValue.field === '103', pickedTeamValue);
+  await a.click('#savePitBtn');
+  await a.waitForTimeout(300);
+  await a.click('#pitPickerShowAllBtn').catch(() => {});
+  await a.waitForTimeout(100);
+  const after103 = await a.evaluate(() => ({
+    counter: document.getElementById('pitPickerCounter').textContent,
+    team103Done: document.querySelector('[data-pick-team="103"]')?.classList.contains('done'),
+  }));
+  record('5', 'Scouter A: after saving, the picker marks team 103 done and the counter updates to "3 of 12"', after103.counter === '3 of 12 done (this device)' && after103.team103Done === true, after103);
+
+  // Hide Done toggle, via a real tap (pitHideDone is currently false from the setup above).
+  const beforeHideDone = await a.evaluate(() => document.querySelectorAll('#pitTeamGrid .pit-pick-team.done').length);
+  await a.click('#pitHideDoneToggle');
+  await a.waitForTimeout(100);
+  const afterHideDone = await a.evaluate(() => ({
+    on: document.getElementById('pitHideDoneToggle').classList.contains('on'),
+    doneVisible: document.querySelectorAll('#pitTeamGrid .pit-pick-team.done').length,
+  }));
+  record('5', 'Scouter A: tapping Hide Done removes the done teams from the grid', beforeHideDone > 0 && afterHideDone.on && afterHideDone.doneVisible === 0, { beforeHideDone, afterHideDone });
+  await shot(a, '05_scouterA_pit_picker');
+
+  // Clean up: this was a real save (team 103 now has a genuine pit entry),
+  // but STEP 6 onward hardcodes A's pit count at 2 — remove it and restore
+  // Hide Done's default so the rest of the suite sees exactly what it
+  // expects, same as before this block ran.
+  await a.evaluate(() => {
+    pits = pits.filter(p => normTeam(p.teamNumber) !== '103');
+    save(LS_PIT, pits);
+    pitHideDone = true;
+    resetPitForm();
+  });
 
   await pitScout(b, '101');
   const bPitsLen1 = await b.evaluate(() => pits.length);
@@ -747,6 +883,40 @@ try {
   record('7', 'LEAD Pit: team 101 merges A + B into one record (routine from A preserved)', merged101.entryCount === 2 && merged101.routines.length === 1, merged101);
   await shot(lead, '07_lead_pit_merged');
 
+  await goDataTab(lead, 'alliance');
+  const firstMatchKey = await lead.evaluate(() => {
+    const opt = document.querySelector('#allianceMatchSelect option:not([value=""])');
+    return opt ? opt.value : null;
+  });
+  await lead.selectOption('#allianceMatchSelect', firstMatchKey);
+  await lead.waitForTimeout(200);
+  const allianceDetail = await lead.evaluate(() => ({
+    badgeText: document.querySelector('.alliance-badge')?.textContent || '',
+    redCount: document.querySelectorAll('.alliance-col:first-child .mini-entry').length,
+    blueCount: document.querySelectorAll('.alliance-col:last-child .mini-entry').length,
+  }));
+  record('7', 'LEAD Alliance: selecting match 1 renders a RED-vs-BLUE breakdown with both scouted robots',
+    firstMatchKey !== null && /RED|BLUE|TIED/.test(allianceDetail.badgeText) && allianceDetail.redCount >= 1 && allianceDetail.blueCount >= 1, { firstMatchKey, allianceDetail });
+  await shot(lead, '07_lead_alliance');
+
+  // Matches tab: list + Delete. Uses a throwaway synthetic entry pushed
+  // directly (not one of the 6 real scouted matches STEP 8's CSV row-count
+  // checks depend on).
+  await lead.evaluate(() => {
+    const ts = new Date().toISOString();
+    matches.push({ id: 'delete_me_test', matchType: 'Qualification', matchNumber: '99', teamNumber: '9999', alliance: 'red', schemaVersion: 7, ts, updatedAt: ts, sent: false, legacy: false, autoPathStrokes: [] });
+    save(LS_MATCHES, matches);
+    renderData();
+  });
+  await goDataTab(lead, 'matches');
+  const beforeDelete = await lead.evaluate(() => matches.length);
+  const deleteRowVisible = await lead.locator('[data-delmatch="delete_me_test"]').isVisible();
+  record('7', 'LEAD Matches: the throwaway test entry is listed with a Delete button', deleteRowVisible);
+  await lead.click('[data-delmatch="delete_me_test"]');
+  await lead.waitForTimeout(300);
+  const afterDelete = await lead.evaluate(() => ({ len: matches.length, stillThere: matches.some(m => m.id === 'delete_me_test') }));
+  record('7', 'LEAD Matches: Delete (after confirming the dialog) removes the entry', beforeDelete - afterDelete.len === 1 && !afterDelete.stillThere, { beforeDelete, afterDelete });
+
   // ══════════ STEP 8 ══════════
   console.log('\n=== STEP 8: exports — CSVs, full backup round trip ===');
   await lead.click('nav button[data-page="export"]');
@@ -776,6 +946,42 @@ try {
   const backupJson = await downloadAndRead(lead, '#exportJson');
   const backupPath = path.join(__dirname, 'backup-download.json');
   fs.writeFileSync(backupPath, backupJson);
+
+  // "Back Up Now" (Data page's own button, distinct from the Export page's
+  // Export JSON just tested above) only shows its reminder banner once
+  // more than 10 entries have changed since the last backup — pad past
+  // that threshold with throwaway synthetic entries (Reset Device right
+  // below wipes them anyway, so no cleanup needed). Force the plain-
+  // download fallback path deterministically — headless automation's
+  // navigator.share support is unreliable to depend on either way.
+  await lead.evaluate(() => {
+    try { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); } catch (e) {}
+    const ts = new Date().toISOString();
+    for (let i = 0; i < 3; i++) {
+      matches.push({ id: `backup_pad_${i}`, matchType: 'Qualification', matchNumber: String(90 + i), teamNumber: String(9900 + i), alliance: 'red', schemaVersion: 7, ts, updatedAt: ts, sent: false, legacy: false, autoPathStrokes: [] });
+    }
+    save(LS_MATCHES, matches);
+    renderBackupStatus();
+  });
+  await lead.click('nav button[data-page="data"]');
+  await lead.waitForTimeout(150);
+  const bannerBeforeBackup = await lead.evaluate(() => ({
+    visible: document.getElementById('backupReminderBanner').style.display !== 'none',
+    text: document.getElementById('backupReminderBanner').textContent,
+  }));
+  record('8', 'LEAD: Back Up Now reminder banner appears once >10 entries have changed since the last backup',
+    bannerBeforeBackup.visible && /entries since your last backup/.test(bannerBeforeBackup.text), bannerBeforeBackup);
+  const backupNowJson = await downloadAndRead(lead, '#backupNowBtn');
+  let backupNowParsed = null;
+  try { backupNowParsed = JSON.parse(backupNowJson); } catch (e) {}
+  record('8', 'LEAD: Back Up Now downloads a real backup file (matches array present)', !!(backupNowParsed && Array.isArray(backupNowParsed.matches)), { length: backupNowJson.length });
+  await lead.waitForTimeout(200);
+  const afterBackup = await lead.evaluate(() => ({
+    bannerVisible: document.getElementById('backupReminderBanner').style.display !== 'none',
+    hint: document.getElementById('lastBackupHint').textContent,
+  }));
+  record('8', 'LEAD: after Back Up Now, the reminder banner clears and the "last backup" hint updates',
+    !afterBackup.bannerVisible && /^Last backup:/.test(afterBackup.hint), afterBackup);
 
   // Give Rankings something real to show before the reset, independent of
   // whatever earlier steps happened to leave in eventData.
@@ -1198,6 +1404,36 @@ try {
   const recentHtml = await lead.evaluate(() => document.getElementById('eventPickerRecentList').innerHTML);
   record('10D', 'Event Picker: Recent list shows the just-picked event on reopen, with no network involved', recentHtml.includes('This Week Qualifier'));
 
+  // Empty-state messages: every fixture above always has at least one hit.
+  // Re-mock with an our-events-empty / this-week-empty combo, then search
+  // for a term matching nothing, to hit all three "nothing found" strings.
+  await lead.click('#eventPickerCloseBtn');
+  await lead.evaluate(({ allFixtureNoWeek, oursFixtureEmpty }) => {
+    window.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.query.includes('teamByNumber')) return { ok: true, json: async () => ({ data: { teamByNumber: { events: oursFixtureEmpty.map(event => ({ event })) } } }) };
+      return { ok: true, json: async () => ({ data: { eventsSearch: allFixtureNoWeek } }) };
+    };
+  }, { allFixtureNoWeek: [pastEv, farEv], oursFixtureEmpty: [] });
+  await lead.click('#pickEventBtn');
+  await lead.waitForTimeout(600);
+  await shot(lead, '10d_lead_event_picker_empty_states');
+  const emptyStates = await lead.evaluate(() => ({
+    ours: document.getElementById('eventPickerOursList').innerHTML,
+    week: document.getElementById('eventPickerWeekList').innerHTML,
+  }));
+  record('10D', 'Event Picker: "Our Events" shows its empty message when the team has no events',
+    /No events found for team 9999 this season yet\./.test(emptyStates.ours), emptyStates);
+  record('10D', 'Event Picker: "Happening this week" shows its empty message when nothing falls in the window',
+    emptyStates.week.includes('No events found in that window.'), emptyStates);
+
+  await lead.fill('#eventPickerSearchInput', 'zzz_no_such_event_zzz');
+  await lead.waitForTimeout(500);
+  const searchEmptyHtml = await lead.evaluate(() => document.getElementById('eventPickerSearchResultsList').innerHTML);
+  record('10D', 'Event Picker: search shows its empty message when nothing matches', searchEmptyHtml.includes('No events match your search.'), { searchEmptyHtml });
+  await lead.fill('#eventPickerSearchInput', '');
+  await lead.waitForTimeout(300);
+
   await lead.click('#eventPickerCloseBtn');
   const errorsBeforeOffline = pageErrors.LEAD.length;
   await lead.evaluate(() => {
@@ -1333,6 +1569,58 @@ try {
   record('10E', 'Tapping a Rankings row still opens By Team, with the full (untruncated) name shown there',
     byTeamState.byTeamVisible && byTeamState.teamSelectValue === '19201' && byTeamState.fullNameShown.includes('Ultra Super Robotics Longname Team'), byTeamState);
   await shot(sticky, '10e_byteam_390');
+
+  // Column sort: clicking a th[data-sortkey] header toggles the sort state
+  // and flips direction on a second click.
+  await sticky.click('#page-data .step-nav button[data-dstep="averages"]');
+  await sticky.waitForTimeout(150);
+  const avgSortBefore = await sticky.evaluate(() => ({ key: avgSortKey, dir: avgSortDir }));
+  await sticky.click('#avgTable th[data-sortkey="avgAuto"]');
+  await sticky.waitForTimeout(100);
+  const avgSortAfterFirstClick = await sticky.evaluate(() => ({ key: avgSortKey, dir: avgSortDir }));
+  await sticky.click('#avgTable th[data-sortkey="avgAuto"]');
+  await sticky.waitForTimeout(100);
+  const avgSortAfterSecondClick = await sticky.evaluate(() => ({ key: avgSortKey, dir: avgSortDir }));
+  record('10E', 'Averages: clicking a column header sorts by it, clicking again flips direction',
+    avgSortAfterFirstClick.key === 'avgAuto' && avgSortAfterFirstClick.dir === -1 && avgSortAfterSecondClick.dir === 1,
+    { avgSortBefore, avgSortAfterFirstClick, avgSortAfterSecondClick });
+
+  await sticky.click('#page-data .step-nav button[data-dstep="rankings"]');
+  await sticky.waitForTimeout(150);
+  await sticky.click('#rankingsTable th[data-sortkey="opr"]');
+  await sticky.waitForTimeout(100);
+  const rankingsSortAfterClick = await sticky.evaluate(() => ({ key: rankingsSortKey, dir: rankingsSortDir }));
+  record('10E', 'Rankings: clicking a column header sorts by it', rankingsSortAfterClick.key === 'opr', rankingsSortAfterClick);
+
+  // Event filter dropdown: a match from a different event is excluded under
+  // "current event" and included under "all events". Checked via Averages,
+  // not Rankings — rankingsRows() iterates eventData.teams (official team
+  // list), so an unlisted team never gets a row there regardless of the
+  // filter; teamAverages() is purely matches-driven, which is what the
+  // filter actually governs (rankableMatches()).
+  await sticky.evaluate(() => {
+    const ts = Date.now();
+    matches.push({
+      id: 'otherEventMatch', matchType: 'Qualification', matchNumber: '1', teamNumber: '19204', alliance: 'red',
+      eventCode: 'OTHEREVENT1', season: 2026, scouter: 'T', leave: true, autoPark: true,
+      autoHiveMade: 1, teleopHiveMade: 1, teleopFlowerMade: 1, ownGarden: 1, teleopPark: true,
+      autoTips: 1, teleopTips: 1, card: '', defense: false, brokeDown: false,
+      ratingDriver: '3', ratingDefense: '', notes: '', updatedAt: ts, ts, sent: false, schemaVersion: 7,
+    });
+    save(LS_MATCHES, matches);
+    renderData();
+  });
+  await sticky.click('#page-data .step-nav button[data-dstep="averages"]');
+  await sticky.waitForTimeout(150);
+  const currentCount = await sticky.evaluate(() => document.querySelectorAll('#avgTable tr:not(:first-child)').length);
+  await sticky.selectOption('#viewEventFilterSelect', 'all');
+  await sticky.waitForTimeout(150);
+  const allCount = await sticky.evaluate(() => document.querySelectorAll('#avgTable tr:not(:first-child)').length);
+  await sticky.selectOption('#viewEventFilterSelect', 'current');
+  await sticky.waitForTimeout(150);
+  const backToCurrentCount = await sticky.evaluate(() => document.querySelectorAll('#avgTable tr:not(:first-child)').length);
+  record('10E', 'Event filter: "All events" includes a match from a different event; "Current event" excludes it again',
+    allCount === currentCount + 1 && backToCurrentCount === currentCount, { currentCount, allCount, backToCurrentCount });
 
   record('10E', 'Sticky Team column step: no page errors', pageErrorsSticky.length === 0, pageErrorsSticky);
   await stickyCtx.close();
