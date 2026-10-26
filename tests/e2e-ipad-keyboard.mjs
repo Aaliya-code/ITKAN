@@ -61,6 +61,13 @@ async function setStart(page, alliance) {
   await page.waitForTimeout(50);
 }
 async function drawPath(page, alliance = 'red') {
+  // On a short viewport (e.g. the iPhone 13 preset's 664px height) the Auto
+  // Path card can sit partly below the fold, putting part of the drag path
+  // below boundingBox()'s reported coordinates — synthetic mouse events
+  // there don't land on anything. setStart() avoids this incidentally
+  // because clicking #set-start-btn auto-scrolls; do the same here
+  // explicitly since this function has no click of its own first.
+  await page.locator('#auto-path-canvas').scrollIntoViewIfNeeded();
   const box = await page.locator('#auto-path-canvas').boundingBox();
   const cy = box.y + box.height / 2;
   const baseX = alliance === 'red' ? box.x + box.width * 0.18 : box.x + box.width * 0.82;
@@ -139,453 +146,464 @@ async function tapTypeCheck(page, label, selector, text) {
 }
 
 const iPad = devices['iPad (gen 7)'];
+const iPhone = devices['iPhone 13']; // 390px width, DPR 3, hasTouch, isMobile
 const browser = await webkit.launch();
 
-try {
-  // ══════════ TEST 1: Setup QR -> Who-Are-You name input ══════════
-  const ctx1 = await browser.newContext({ ...iPad });
-  const page1 = await ctx1.newPage();
-  const pageErrors1 = [];
-  page1.on('pageerror', err => pageErrors1.push(err.message));
-  await page1.goto(LIVE_URL, { waitUntil: 'load' });
-  await page1.waitForTimeout(400);
+// Runs the full WebKit regression suite once per device profile — iPad and
+// iPhone are different enough (viewport, DPR, touch target sizing) that a fix
+// verified only at iPad size isn't verified at iPhone size. See the
+// four-profile testing rule in project memory: WebKit iPhone, WebKit iPad,
+// Chromium Android, Chromium desktop.
+async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
+    // ══════════ TEST 1: Setup QR -> Who-Are-You name input ══════════
+    const ctx1 = await browser.newContext({ ...profile });
+    const page1 = await ctx1.newPage();
+    const pageErrors1 = [];
+    page1.on('pageerror', err => pageErrors1.push(err.message));
+    await page1.goto(LIVE_URL, { waitUntil: 'load' });
+    await page1.waitForTimeout(400);
 
-  await simulateScan(page1, {
-    k: 'setup',
-    ev: { name: 'iPad Keyboard Test Event', code: 'IPADKB1', season: 2026 },
-    tm: [{ n: '101', nm: '' }],
-    sc: [{ t: 'Q', m: '1', r1: '101', r2: '102', b1: '201', b2: '202' }],
-  });
+    await simulateScan(page1, {
+      k: 'setup',
+      ev: { name: 'iPad Keyboard Test Event', code: 'IPADKB1', season: 2026 },
+      tm: [{ n: '101', nm: '' }],
+      sc: [{ t: 'Q', m: '1', r1: '101', r2: '102', b1: '201', b2: '202' }],
+    });
 
-  const scannerClosedBeforeShown = await page1.evaluate(() => ({
-    scannerOverlayDisplay: getComputedStyle(document.getElementById('scannerOverlay')).display,
-    whoAreYouDisplay: getComputedStyle(document.getElementById('whoAreYouOverlay')).display,
-  }));
-  record('Scanner overlay is closed (not just covered) before Who-Are-You is shown',
-    scannerClosedBeforeShown.scannerOverlayDisplay === 'none' && scannerClosedBeforeShown.whoAreYouDisplay === 'block',
-    scannerClosedBeforeShown);
+    const scannerClosedBeforeShown = await page1.evaluate(() => ({
+      scannerOverlayDisplay: getComputedStyle(document.getElementById('scannerOverlay')).display,
+      whoAreYouDisplay: getComputedStyle(document.getElementById('whoAreYouOverlay')).display,
+    }));
+    record(`${iPadLabel}: Scanner overlay is closed (not just covered) before Who-Are-You is shown`,
+      scannerClosedBeforeShown.scannerOverlayDisplay === 'none' && scannerClosedBeforeShown.whoAreYouDisplay === 'block',
+      scannerClosedBeforeShown);
 
-  const fontSize = await page1.evaluate(() => parseFloat(getComputedStyle(document.getElementById('way-scouterName')).fontSize));
-  record('#way-scouterName font-size is >= 16px (iOS auto-zooms inputs below that on focus)', fontSize >= 16, { fontSize });
+    const fontSize = await page1.evaluate(() => parseFloat(getComputedStyle(document.getElementById('way-scouterName')).fontSize));
+    record(`${iPadLabel}: #way-scouterName font-size is >= 16px (iOS auto-zooms inputs below that on focus)`, fontSize >= 16, { fontSize });
 
-  await tapTypeCheck(page1, 'Who-Are-You name input: tap focuses it and accepts typed text', '#way-scouterName', 'iPad Tester');
-  await ctx1.close();
+    await tapTypeCheck(page1, `${iPadLabel}: Who-Are-You name input: tap focuses it and accepts typed text`, '#way-scouterName', 'iPad Tester');
+    await ctx1.close();
 
-  // ══════════ TEST 2: Lead PIN input ══════════
-  const ctx2 = await browser.newContext({ ...iPad });
-  const page2 = await ctx2.newPage();
-  await page2.goto(LIVE_URL, { waitUntil: 'load' });
-  await page2.waitForTimeout(400);
-  await longPressTitle(page2);
-  await page2.waitForTimeout(200);
-  const pinOk = await tapTypeCheck(page2, 'Lead PIN input: tap focuses it and accepts typed text', '#pinInput', '8462');
-  if (pinOk) {
-    await page2.click('#pinSubmitBtn');
-    await page2.waitForTimeout(300);
-    const role = await page2.evaluate(() => deviceRole);
-    record('Lead PIN: typed PIN actually unlocks Lead mode (proves it really reached the input, not just activeElement)', role === 'lead', { role });
-  }
-  await ctx2.close();
+    // ══════════ TEST 2: Lead PIN input ══════════
+    const ctx2 = await browser.newContext({ ...profile });
+    const page2 = await ctx2.newPage();
+    await page2.goto(LIVE_URL, { waitUntil: 'load' });
+    await page2.waitForTimeout(400);
+    await longPressTitle(page2);
+    await page2.waitForTimeout(200);
+    const pinOk = await tapTypeCheck(page2, `${iPadLabel}: Lead PIN input: tap focuses it and accepts typed text`, '#pinInput', '8462');
+    if (pinOk) {
+      await page2.click('#pinSubmitBtn');
+      await page2.waitForTimeout(300);
+      const role = await page2.evaluate(() => deviceRole);
+      record(`${iPadLabel}: Lead PIN: typed PIN actually unlocks Lead mode (proves it really reached the input, not just activeElement)`, role === 'lead', { role });
+    }
+    await ctx2.close();
 
-  // ══════════ TEST 3: Reset QR "DELETE" confirm (native prompt()) ══════════
-  // Not a DOM element — document.activeElement doesn't apply to a native
-  // dialog. The real proof the typed text reached it: providing "DELETE"
-  // via the dialog and accepting it actually wipes the device, same as a
-  // human typing it on the real on-screen/hardware keyboard would.
-  const leadCtx = await browser.newContext({ ...iPad });
-  const scoutCtx = await browser.newContext({ ...iPad });
-  const lead = await leadCtx.newPage();
-  const scout = await scoutCtx.newPage();
-  await lead.goto(LIVE_URL, { waitUntil: 'load' });
-  await scout.goto(LIVE_URL, { waitUntil: 'load' });
-  await lead.waitForTimeout(300);
-  await scout.waitForTimeout(300);
+    // ══════════ TEST 3: Reset QR "DELETE" confirm (native prompt()) ══════════
+    // Not a DOM element — document.activeElement doesn't apply to a native
+    // dialog. The real proof the typed text reached it: providing "DELETE"
+    // via the dialog and accepting it actually wipes the device, same as a
+    // human typing it on the real on-screen/hardware keyboard would.
+    const leadCtx = await browser.newContext({ ...profile });
+    const scoutCtx = await browser.newContext({ ...profile });
+    const lead = await leadCtx.newPage();
+    const scout = await scoutCtx.newPage();
+    await lead.goto(LIVE_URL, { waitUntil: 'load' });
+    await scout.goto(LIVE_URL, { waitUntil: 'load' });
+    await lead.waitForTimeout(300);
+    await scout.waitForTimeout(300);
 
-  await longPressTitle(lead);
-  await lead.fill('#pinInput', '8462');
-  await lead.click('#pinSubmitBtn');
-  await lead.waitForTimeout(300);
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  lead.once('dialog', d => d.accept()); // Show Reset QR's single confirm()
-  await lead.click('#showResetQrBtn');
-  await lead.waitForTimeout(300);
+    await longPressTitle(lead);
+    await lead.fill('#pinInput', '8462');
+    await lead.click('#pinSubmitBtn');
+    await lead.waitForTimeout(300);
+    await lead.click('nav button[data-page="export"]');
+    await lead.waitForTimeout(150);
+    lead.once('dialog', d => d.accept()); // Show Reset QR's single confirm()
+    await lead.click('#showResetQrBtn');
+    await lead.waitForTimeout(300);
 
-  const resetUrl = await lead.evaluate(() => qrState.urls[0]);
-  await scout.evaluate(() => { document.getElementById('scannerOverlay').style.display = 'block'; lastScannedText = null; });
-  await scout.evaluate(async (u) => { await handleScannedUrl(u); }, resetUrl);
-  await scout.waitForTimeout(300);
-  const confirmShown = await scout.evaluate(() => document.getElementById('resetConfirmOverlay').style.display !== 'none');
-  record('Scouter: scanning the Reset QR (0 unsent) shows the confirm screen', confirmShown);
+    const resetUrl = await lead.evaluate(() => qrState.urls[0]);
+    await scout.evaluate(() => { document.getElementById('scannerOverlay').style.display = 'block'; lastScannedText = null; });
+    await scout.evaluate(async (u) => { await handleScannedUrl(u); }, resetUrl);
+    await scout.waitForTimeout(300);
+    const confirmShown = await scout.evaluate(() => document.getElementById('resetConfirmOverlay').style.display !== 'none');
+    record(`${iPadLabel}: Scouter: scanning the Reset QR (0 unsent) shows the confirm screen`, confirmShown);
 
-  let promptType = null, promptMessage = null;
-  scout.once('dialog', async (dialog) => {
-    promptType = dialog.type();
-    promptMessage = dialog.message();
-    await dialog.accept('DELETE');
-  });
-  await Promise.all([
-    scout.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
-    scout.click('#resetConfirmGoBtn'),
-  ]);
-  await scout.waitForTimeout(500);
-  record('Reset QR DELETE confirm: tapping "Reset this device" opens a prompt() dialog', promptType === 'prompt', { promptType, promptMessage });
+    let promptType = null, promptMessage = null;
+    scout.once('dialog', async (dialog) => {
+      promptType = dialog.type();
+      promptMessage = dialog.message();
+      await dialog.accept('DELETE');
+    });
+    await Promise.all([
+      scout.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
+      scout.click('#resetConfirmGoBtn'),
+    ]);
+    await scout.waitForTimeout(500);
+    record(`${iPadLabel}: Reset QR DELETE confirm: tapping "Reset this device" opens a prompt() dialog`, promptType === 'prompt', { promptType, promptMessage });
 
-  const scoutAfterWipe = await scout.evaluate(() => {
-    let n = 0;
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++; }
-    return { role: deviceRole, remainingKeys: n };
-  });
-  record('Reset QR DELETE confirm: typed "DELETE" actually reaches the prompt and wipes the device (proves the keyboard input flow works end to end)',
-    scoutAfterWipe.role === 'scouter' && scoutAfterWipe.remainingKeys === 0, scoutAfterWipe);
+    const scoutAfterWipe = await scout.evaluate(() => {
+      let n = 0;
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++; }
+      return { role: deviceRole, remainingKeys: n };
+    });
+    record(`${iPadLabel}: Reset QR DELETE confirm: typed "DELETE" actually reaches the prompt and wipes the device (proves the keyboard input flow works end to end)`,
+      scoutAfterWipe.role === 'scouter' && scoutAfterWipe.remainingKeys === 0, scoutAfterWipe);
 
-  await leadCtx.close();
-  await scoutCtx.close();
+    await leadCtx.close();
+    await scoutCtx.close();
 
-  // ══════════ TEST 4: title long-press — no selection, hold indicator, PIN prompt (WebKit iPad) ══════════
-  const ctx4 = await browser.newContext({ ...iPad });
-  const page4 = await ctx4.newPage();
-  await page4.goto(LIVE_URL, { waitUntil: 'load' });
-  await page4.waitForTimeout(400);
-  await checkTitleLongPress(page4, 'WebKit iPad');
-  await ctx4.close();
+    // ══════════ TEST 4: title long-press — no selection, hold indicator, PIN prompt (WebKit iPad) ══════════
+    const ctx4 = await browser.newContext({ ...profile });
+    const page4 = await ctx4.newPage();
+    await page4.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4.waitForTimeout(400);
+    await checkTitleLongPress(page4, iPadLabel);
+    await ctx4.close();
 
-  // ══════════ TEST 4B: Event Picker renders on a real iPad viewport ══════════
-  // Fixture-mocked (same shape as tests/e2e-event-day.mjs step 10D) so this
-  // doesn't depend on live FTCScout data — just confirms the picker's
-  // sections lay out correctly at iPad width/touch, for the required
-  // screenshot alongside the 390px phone one from step 10D.
-  const ctx4b = await browser.newContext({ ...iPad });
-  const page4b = await ctx4b.newPage();
-  const pageErrors4b = [];
-  page4b.on('pageerror', err => pageErrors4b.push(err.message));
-  await page4b.goto(LIVE_URL, { waitUntil: 'load' });
-  await page4b.waitForTimeout(400);
-  const season4b = await page4b.evaluate(() => FTCSCOUT_CURRENT_SEASON);
-  const mkEv4b = (code, name, city, state, startOffset, endOffset) => {
-    const iso = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    return { season: season4b, code, name, start: iso(startOffset), end: iso(endOffset), location: { city, state, country: 'USA' }, type: 'Qualifier', regionCode: 'USXX', started: startOffset <= 0, ongoing: startOffset <= 0 && endOffset >= 0, finished: endOffset < 0 };
-  };
-  await page4b.evaluate(({ allFixture, oursFixture }) => {
-    window.fetch = async (url, opts) => {
-      const body = JSON.parse(opts.body);
-      if (body.query.includes('teamByNumber')) return { ok: true, json: async () => ({ data: { teamByNumber: { events: oursFixture.map(event => ({ event })) } } }) };
-      return { ok: true, json: async () => ({ data: { eventsSearch: allFixture } }) };
+    // ══════════ TEST 4B: Event Picker renders on a real iPad viewport ══════════
+    // Fixture-mocked (same shape as tests/e2e-event-day.mjs step 10D) so this
+    // doesn't depend on live FTCScout data — just confirms the picker's
+    // sections lay out correctly at iPad width/touch, for the required
+    // screenshot alongside the 390px phone one from step 10D.
+    const ctx4b = await browser.newContext({ ...profile });
+    const page4b = await ctx4b.newPage();
+    const pageErrors4b = [];
+    page4b.on('pageerror', err => pageErrors4b.push(err.message));
+    await page4b.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4b.waitForTimeout(400);
+    const season4b = await page4b.evaluate(() => FTCSCOUT_CURRENT_SEASON);
+    const mkEv4b = (code, name, city, state, startOffset, endOffset) => {
+      const iso = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+      return { season: season4b, code, name, start: iso(startOffset), end: iso(endOffset), location: { city, state, country: 'USA' }, type: 'Qualifier', regionCode: 'USXX', started: startOffset <= 0, ongoing: startOffset <= 0 && endOffset >= 0, finished: endOffset < 0 };
     };
-  }, {
-    allFixture: [mkEv4b('WEEKEV1', 'This Week Qualifier', 'Springfield', 'IL', 2, 2), mkEv4b('FAREV1', 'Far Future Championship', 'Austin', 'TX', 60, 61)],
-    oursFixture: [mkEv4b('OURUP1', 'Our Upcoming Qualifier', 'Topeka', 'KS', 5, 5)],
-  });
-  await longPressTitle(page4b);
-  await page4b.fill('#pinInput', '8462');
-  await page4b.click('#pinSubmitBtn');
-  await page4b.waitForTimeout(300);
-  await page4b.click('nav button[data-page="export"]');
-  await page4b.waitForTimeout(150);
-  await page4b.fill('#ourTeamNumber', '9999');
-  await page4b.click('#pickEventBtn');
-  await page4b.waitForTimeout(600);
-  await shot(page4b, '10d_ipad_event_picker');
-  const pickerRowCount4b = await page4b.locator('.event-pick-row').count();
-  record('Event Picker on a real iPad viewport: Recent/Our Events/This Week sections render with fixture data, no page errors', pickerRowCount4b > 0 && pageErrors4b.length === 0, { pickerRowCount4b, pageErrors4b });
-  await ctx4b.close();
+    await page4b.evaluate(({ allFixture, oursFixture }) => {
+      window.fetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        if (body.query.includes('teamByNumber')) return { ok: true, json: async () => ({ data: { teamByNumber: { events: oursFixture.map(event => ({ event })) } } }) };
+        return { ok: true, json: async () => ({ data: { eventsSearch: allFixture } }) };
+      };
+    }, {
+      allFixture: [mkEv4b('WEEKEV1', 'This Week Qualifier', 'Springfield', 'IL', 2, 2), mkEv4b('FAREV1', 'Far Future Championship', 'Austin', 'TX', 60, 61)],
+      oursFixture: [mkEv4b('OURUP1', 'Our Upcoming Qualifier', 'Topeka', 'KS', 5, 5)],
+    });
+    await longPressTitle(page4b);
+    await page4b.fill('#pinInput', '8462');
+    await page4b.click('#pinSubmitBtn');
+    await page4b.waitForTimeout(300);
+    await page4b.click('nav button[data-page="export"]');
+    await page4b.waitForTimeout(150);
+    await page4b.fill('#ourTeamNumber', '9999');
+    await page4b.click('#pickEventBtn');
+    await page4b.waitForTimeout(600);
+    await shot(page4b, `10d_${shotSuffix}_event_picker`);
+    const pickerRowCount4b = await page4b.locator('.event-pick-row').count();
+    record(`${iPadLabel}: Event Picker renders correctly — Recent/Our Events/This Week sections show fixture data, no page errors`, pickerRowCount4b > 0 && pageErrors4b.length === 0, { pickerRowCount4b, pageErrors4b });
+    await ctx4b.close();
 
-  // ══════════ TEST 4C: real-iPad bug — Driver Skill stars stay tappable after save/reload/edit (WebKit) ══════════
-  const ctx4c = await browser.newContext({ ...iPad });
-  const page4c = await ctx4c.newPage();
-  const pageErrors4c = [];
-  page4c.on('pageerror', err => pageErrors4c.push(err.message));
-  page4c.on('dialog', d => d.accept());
-  await page4c.goto(LIVE_URL, { waitUntil: 'load' });
-  await page4c.waitForTimeout(300);
+    // ══════════ TEST 4C: real-iPad bug — Driver Skill stars stay tappable after save/reload/edit (WebKit) ══════════
+    const ctx4c = await browser.newContext({ ...profile });
+    const page4c = await ctx4c.newPage();
+    const pageErrors4c = [];
+    page4c.on('pageerror', err => pageErrors4c.push(err.message));
+    page4c.on('dialog', d => d.accept());
+    await page4c.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4c.waitForTimeout(300);
 
-  async function revealManualEntryAndGoToEndgame(page) {
-    await page.click('nav button[data-page="scout"]');
-    await page.waitForTimeout(150);
-    await page.click('#scoutManualEntryLink').catch(() => {});
-    await page.waitForTimeout(100);
-    await goScoutStep(page, 'endgame');
-  }
-  async function rowIsTappable(page, key) {
-    return page.evaluate((key) => {
-      const row = document.querySelector(`.stars-row[data-rating="${key}"]`);
-      return getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('locked');
-    }, key);
-  }
+    async function revealManualEntryAndGoToEndgame(page) {
+      await page.click('nav button[data-page="scout"]');
+      await page.waitForTimeout(150);
+      await page.click('#scoutManualEntryLink').catch(() => {});
+      await page.waitForTimeout(100);
+      await goScoutStep(page, 'endgame');
+    }
+    async function rowIsTappable(page, key) {
+      return page.evaluate((key) => {
+        const row = document.querySelector(`.stars-row[data-rating="${key}"]`);
+        return getComputedStyle(row).pointerEvents !== 'none' && !row.classList.contains('locked');
+      }, key);
+    }
 
-  await revealManualEntryAndGoToEndgame(page4c);
-  await goScoutStep(page4c, 'setup');
-  await page4c.click('#matchTypeRow button[data-matchtype="Qualification"]');
-  await page4c.fill('#f-matchNumber', '1');
-  await page4c.fill('#f-teamNumber', '9701');
-  await page4c.click('.alliance-row button[data-alliance="red"]');
-  await goScoutStep(page4c, 'auto');
-  await setStart(page4c, 'red');
-  await drawPath(page4c, 'red');
-  await goScoutStep(page4c, 'endgame');
-  await page4c.click('[data-rating="ratingDriver"] [data-star="4"]');
-  await page4c.waitForTimeout(100);
-  await page4c.click('#saveMatchBtn');
-  await page4c.waitForTimeout(200);
-  await page4c.click('#reviewConfirmBtn');
-  await page4c.waitForTimeout(300);
+    await revealManualEntryAndGoToEndgame(page4c);
+    await goScoutStep(page4c, 'setup');
+    await page4c.click('#matchTypeRow button[data-matchtype="Qualification"]');
+    await page4c.fill('#f-matchNumber', '1');
+    await page4c.fill('#f-teamNumber', '9701');
+    await page4c.click('.alliance-row button[data-alliance="red"]');
+    await goScoutStep(page4c, 'auto');
+    await setStart(page4c, 'red');
+    await drawPath(page4c, 'red');
+    await goScoutStep(page4c, 'endgame');
+    await page4c.click('[data-rating="ratingDriver"] [data-star="4"]');
+    await page4c.waitForTimeout(100);
+    await page4c.click('#saveMatchBtn');
+    await page4c.waitForTimeout(200);
+    await page4c.click('#reviewConfirmBtn');
+    await page4c.waitForTimeout(300);
 
-  await goScoutStep(page4c, 'endgame');
-  await shot(page4c, '10f_ipad_match2_after_save');
-  const match2State = await page4c.evaluate(() => ({
-    ratingDriver: draft.ratingDriver,
-    rowHasNa: document.querySelector('.stars-row[data-rating="ratingDriver"]').classList.contains('na'),
-  }));
-  const match2Tappable = await rowIsTappable(page4c, 'ratingDriver');
-  await page4c.click('[data-rating="ratingDriver"] [data-star="3"]');
-  await page4c.waitForTimeout(100);
-  const match2TapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 3;
-  record('iPad: match 2 Driver Skill starts unrated (not N/A) and is immediately tappable after saving match 1 with a rating',
-    match2State.ratingDriver === '' && !match2State.rowHasNa && match2Tappable && match2TapWorked, { match2State, match2Tappable, match2TapWorked });
+    await goScoutStep(page4c, 'endgame');
+    await shot(page4c, `10f_${shotSuffix}_match2_after_save`);
+    const match2State = await page4c.evaluate(() => ({
+      ratingDriver: draft.ratingDriver,
+      rowHasNa: document.querySelector('.stars-row[data-rating="ratingDriver"]').classList.contains('na'),
+    }));
+    const match2Tappable = await rowIsTappable(page4c, 'ratingDriver');
+    await page4c.click('[data-rating="ratingDriver"] [data-star="3"]');
+    await page4c.waitForTimeout(100);
+    const match2TapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 3;
+    record(`${iPadLabel}: match 2 Driver Skill starts unrated (not N/A) and is immediately tappable after saving match 1 with a rating`,
+      match2State.ratingDriver === '' && !match2State.rowHasNa && match2Tappable && match2TapWorked, { match2State, match2Tappable, match2TapWorked });
 
-  // N/A toggles on/off; a star tap always overrides it.
-  await page4c.click('[data-rating="ratingDriver"] .na-btn');
-  await page4c.waitForTimeout(100);
-  const naOn = await page4c.evaluate(() => draft.ratingDriver === 'na' && document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
-  await page4c.click('[data-rating="ratingDriver"] .na-btn');
-  await page4c.waitForTimeout(100);
-  const naOff = await page4c.evaluate(() => draft.ratingDriver === '' && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
-  await page4c.click('[data-rating="ratingDriver"] .na-btn');
-  await page4c.click('[data-rating="ratingDriver"] [data-star="5"]');
-  await page4c.waitForTimeout(100);
-  const starOverridesNa = await page4c.evaluate(() => draft.ratingDriver === 5 && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
-  record('iPad: N/A toggles on/off, and a star tap always overrides an active N/A', naOn && naOff && starOverridesNa, { naOn, naOff, starOverridesNa });
+    // N/A toggles on/off; a star tap always overrides it.
+    await page4c.click('[data-rating="ratingDriver"] .na-btn');
+    await page4c.waitForTimeout(100);
+    const naOn = await page4c.evaluate(() => draft.ratingDriver === 'na' && document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+    await page4c.click('[data-rating="ratingDriver"] .na-btn');
+    await page4c.waitForTimeout(100);
+    const naOff = await page4c.evaluate(() => draft.ratingDriver === '' && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+    await page4c.click('[data-rating="ratingDriver"] .na-btn');
+    await page4c.click('[data-rating="ratingDriver"] [data-star="5"]');
+    await page4c.waitForTimeout(100);
+    const starOverridesNa = await page4c.evaluate(() => draft.ratingDriver === 5 && !document.querySelector('[data-rating="ratingDriver"] .na-btn').classList.contains('active'));
+    record(`${iPadLabel}: N/A toggles on/off, and a star tap always overrides an active N/A`, naOn && naOff && starOverridesNa, { naOn, naOff, starOverridesNa });
 
-  // Reload mid-draft -> restored draft must stay tappable.
-  await goScoutStep(page4c, 'setup');
-  await page4c.fill('#f-teamNumber', '9702');
-  await page4c.waitForTimeout(300);
-  await page4c.reload({ waitUntil: 'load' });
-  await page4c.waitForTimeout(500);
-  const bannerVisible = await page4c.locator('#draftBanner').isVisible();
-  // Restore is automatic now — no Continue step — the data's already back.
-  await revealManualEntryAndGoToEndgame(page4c);
-  await shot(page4c, '10f_ipad_after_reload_restore');
-  const afterRestoreTappable = await rowIsTappable(page4c, 'ratingDriver');
-  await page4c.click('[data-rating="ratingDriver"] [data-star="2"]');
-  await page4c.waitForTimeout(100);
-  const afterRestoreTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 2;
-  record('iPad: after a reload + draft restore, Driver Skill is still tappable', bannerVisible && afterRestoreTappable && afterRestoreTapWorked,
-    { bannerVisible, afterRestoreTappable, afterRestoreTapWorked });
+    // Reload mid-draft -> restored draft must stay tappable.
+    await goScoutStep(page4c, 'setup');
+    await page4c.fill('#f-teamNumber', '9702');
+    await page4c.waitForTimeout(300);
+    await page4c.reload({ waitUntil: 'load' });
+    await page4c.waitForTimeout(500);
+    const bannerVisible = await page4c.locator('#draftBanner').isVisible();
+    // Restore is automatic now — no Continue step — the data's already back.
+    await revealManualEntryAndGoToEndgame(page4c);
+    await shot(page4c, `10f_${shotSuffix}_after_reload_restore`);
+    const afterRestoreTappable = await rowIsTappable(page4c, 'ratingDriver');
+    await page4c.click('[data-rating="ratingDriver"] [data-star="2"]');
+    await page4c.waitForTimeout(100);
+    const afterRestoreTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 2;
+    record(`${iPadLabel}: after a reload + draft restore, Driver Skill is still tappable`, bannerVisible && afterRestoreTappable && afterRestoreTapWorked,
+      { bannerVisible, afterRestoreTappable, afterRestoreTapWorked });
 
-  // Editing the saved match 1 entry shows its real rating and stays tappable.
-  await longPressTitle(page4c);
-  await page4c.fill('#pinInput', '8462');
-  await page4c.click('#pinSubmitBtn');
-  await page4c.waitForTimeout(300);
-  await page4c.click('nav button[data-page="data"]');
-  await page4c.waitForTimeout(150);
-  await page4c.click('#page-data .step-nav button[data-dstep="matches"]');
-  await page4c.waitForTimeout(150);
-  await page4c.click('[data-editmatch]');
-  await page4c.waitForTimeout(300);
-  await goScoutStep(page4c, 'endgame');
-  await shot(page4c, '10f_ipad_edit_entry');
-  const editState = await page4c.evaluate(() => ({
-    ratingDriver: draft.ratingDriver,
-    star4On: document.querySelector('[data-rating="ratingDriver"] [data-star="4"]').classList.contains('on'),
-  }));
-  const editTappable = await rowIsTappable(page4c, 'ratingDriver');
-  await page4c.click('[data-rating="ratingDriver"] [data-star="1"]');
-  await page4c.waitForTimeout(100);
-  const editTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 1;
-  record('iPad: editing a saved entry shows its real rating and the row stays tappable', editState.ratingDriver === 4 && editState.star4On && editTappable && editTapWorked,
-    { editState, editTappable, editTapWorked });
+    // Editing the saved match 1 entry shows its real rating and stays tappable.
+    await longPressTitle(page4c);
+    await page4c.fill('#pinInput', '8462');
+    await page4c.click('#pinSubmitBtn');
+    await page4c.waitForTimeout(300);
+    await page4c.click('nav button[data-page="data"]');
+    await page4c.waitForTimeout(150);
+    await page4c.click('#page-data .step-nav button[data-dstep="matches"]');
+    await page4c.waitForTimeout(150);
+    await page4c.click('[data-editmatch]');
+    await page4c.waitForTimeout(300);
+    await goScoutStep(page4c, 'endgame');
+    await shot(page4c, `10f_${shotSuffix}_edit_entry`);
+    const editState = await page4c.evaluate(() => ({
+      ratingDriver: draft.ratingDriver,
+      star4On: document.querySelector('[data-rating="ratingDriver"] [data-star="4"]').classList.contains('on'),
+    }));
+    const editTappable = await rowIsTappable(page4c, 'ratingDriver');
+    await page4c.click('[data-rating="ratingDriver"] [data-star="1"]');
+    await page4c.waitForTimeout(100);
+    const editTapWorked = (await page4c.evaluate(() => draft.ratingDriver)) === 1;
+    record(`${iPadLabel}: editing a saved entry shows its real rating and the row stays tappable`, editState.ratingDriver === 4 && editState.star4On && editTappable && editTapWorked,
+      { editState, editTappable, editTapWorked });
 
-  record('iPad rating stars step: no page errors', pageErrors4c.length === 0, pageErrors4c);
-  await ctx4c.close();
+    record(`${iPadLabel}: rating stars step — no page errors`, pageErrors4c.length === 0, pageErrors4c);
+    await ctx4c.close();
 
-  // ══════════ TEST 4D: closing the app mid-match (no pause for the 150ms debounce) must not lose data (WebKit) ══════════
-  const ctx4d = await browser.newContext({ ...iPad });
-  const page4d = await ctx4d.newPage();
-  const pageErrors4d = [];
-  page4d.on('pageerror', err => pageErrors4d.push(err.message));
-  page4d.on('dialog', d => d.accept());
-  await page4d.goto(LIVE_URL, { waitUntil: 'load' });
-  await page4d.waitForTimeout(300);
+    // ══════════ TEST 4D: closing the app mid-match (no pause for the 150ms debounce) must not lose data (WebKit) ══════════
+    const ctx4d = await browser.newContext({ ...profile });
+    const page4d = await ctx4d.newPage();
+    const pageErrors4d = [];
+    page4d.on('pageerror', err => pageErrors4d.push(err.message));
+    page4d.on('dialog', d => d.accept());
+    await page4d.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4d.waitForTimeout(300);
 
-  await page4d.click('nav button[data-page="scout"]');
-  await page4d.waitForTimeout(150);
-  await page4d.click('#scoutManualEntryLink').catch(() => {});
-  await page4d.waitForTimeout(100);
-  await goScoutStep(page4d, 'setup');
-  await page4d.click('#matchTypeRow button[data-matchtype="Qualification"]');
-  await page4d.fill('#f-matchNumber', '6');
-  await page4d.fill('#f-teamNumber', '9802');
-  await page4d.click('.alliance-row button[data-alliance="red"]');
-  await goScoutStep(page4d, 'auto');
-  await setStart(page4d, 'red');
-  await drawPath(page4d, 'red');
-  await goScoutStep(page4d, 'teleop');
-  // Tap steppers back-to-back with NO pause — the scenario that previously
-  // raced the 150ms debounce.
-  await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
-  await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
-  await page4d.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
-  const preCloseState4d = await page4d.evaluate(() => ({
-    startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
-    teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
-  }));
-  await page4d.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await page4d.waitForTimeout(30); // well under the 150ms debounce
-  await page4d.reload({ waitUntil: 'load' });
-  await page4d.waitForTimeout(500);
-  const bannerVisible4d = await page4d.locator('#draftBanner').isVisible();
-  // Restore is automatic now — no Continue step — the data's already back.
-  await page4d.click('nav button[data-page="scout"]');
-  await page4d.waitForTimeout(150);
-  await page4d.click('#scoutManualEntryLink').catch(() => {});
-  await page4d.waitForTimeout(100);
-  await goScoutStep(page4d, 'auto');
-  await shot(page4d, '10g_ipad_after_close_mid_match_auto');
-  const postCloseAuto4d = await page4d.evaluate(() => ({ startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length }));
-  await goScoutStep(page4d, 'teleop');
-  await shot(page4d, '10g_ipad_after_close_mid_match_teleop');
-  const postCloseTeleop4d = await page4d.evaluate(() => ({ teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade }));
-  record('iPad: closing the app mid-match (backgrounded with no pause) restores the start square, auto path, and Auto/Teleop counts — not reset to zero',
-    bannerVisible4d &&
-    postCloseAuto4d.startX === preCloseState4d.startX && postCloseAuto4d.startTile === preCloseState4d.startTile &&
-    postCloseAuto4d.strokes === preCloseState4d.strokes && postCloseAuto4d.strokes > 0 &&
-    postCloseTeleop4d.teleopHiveMade === 2 && postCloseTeleop4d.teleopFlowerMade === 1,
-    { preCloseState4d, postCloseAuto4d, postCloseTeleop4d });
-  record('iPad closing-app-mid-match step: no page errors', pageErrors4d.length === 0, pageErrors4d);
-  await ctx4d.close();
-
-  // ══════════ TEST 4E: reopening the app after closing mid-match restores automatically, every time, with nothing lost (WebKit) ══════════
-  const ctx4e = await browser.newContext({ ...iPad });
-  const page4e = await ctx4e.newPage();
-  const pageErrors4e = [];
-  page4e.on('pageerror', err => pageErrors4e.push(err.message));
-  page4e.on('dialog', d => d.accept());
-  await page4e.goto(LIVE_URL, { waitUntil: 'load' });
-  await page4e.waitForTimeout(300);
-
-  async function captureDraftState4e(page) {
-    return page.evaluate(() => ({
+    await page4d.click('nav button[data-page="scout"]');
+    await page4d.waitForTimeout(150);
+    await page4d.click('#scoutManualEntryLink').catch(() => {});
+    await page4d.waitForTimeout(100);
+    await goScoutStep(page4d, 'setup');
+    await page4d.click('#matchTypeRow button[data-matchtype="Qualification"]');
+    await page4d.fill('#f-matchNumber', '6');
+    await page4d.fill('#f-teamNumber', '9802');
+    await page4d.click('.alliance-row button[data-alliance="red"]');
+    await goScoutStep(page4d, 'auto');
+    await setStart(page4d, 'red');
+    await drawPath(page4d, 'red');
+    await goScoutStep(page4d, 'teleop');
+    // Tap steppers back-to-back with NO pause — the scenario that previously
+    // raced the 150ms debounce.
+    await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+    await page4d.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+    await page4d.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+    const preCloseState4d = await page4d.evaluate(() => ({
       startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
       teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
-      ratingDriver: draft.ratingDriver, notes: draft.notes,
     }));
-  }
-  function matchesOriginal4e(s, o) {
-    return s.startTile === o.startTile && s.strokes === o.strokes && s.strokes > 0 &&
-      s.teleopHiveMade === o.teleopHiveMade && s.teleopFlowerMade === o.teleopFlowerMade &&
-      s.ratingDriver === o.ratingDriver && s.notes === o.notes;
-  }
-  async function backgroundThenReload4e(page) {
-    await page.evaluate(() => {
+    await page4d.evaluate(() => {
       Object.defineProperty(document, 'hidden', { value: true, configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForTimeout(50);
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForTimeout(500);
-  }
+    await page4d.waitForTimeout(30); // well under the 150ms debounce
+    await page4d.reload({ waitUntil: 'load' });
+    await page4d.waitForTimeout(500);
+    const bannerVisible4d = await page4d.locator('#draftBanner').isVisible();
+    // Restore is automatic now — no Continue step — the data's already back.
+    await page4d.click('nav button[data-page="scout"]');
+    await page4d.waitForTimeout(150);
+    await page4d.click('#scoutManualEntryLink').catch(() => {});
+    await page4d.waitForTimeout(100);
+    await goScoutStep(page4d, 'auto');
+    await shot(page4d, `10g_${shotSuffix}_after_close_mid_match_auto`);
+    const postCloseAuto4d = await page4d.evaluate(() => ({ startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length }));
+    await goScoutStep(page4d, 'teleop');
+    await shot(page4d, `10g_${shotSuffix}_after_close_mid_match_teleop`);
+    const postCloseTeleop4d = await page4d.evaluate(() => ({ teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade }));
+    record(`${iPadLabel}: closing the app mid-match (backgrounded with no pause) restores the start square, auto path, and Auto/Teleop counts — not reset to zero`,
+      bannerVisible4d &&
+      postCloseAuto4d.startX === preCloseState4d.startX && postCloseAuto4d.startTile === preCloseState4d.startTile &&
+      postCloseAuto4d.strokes === preCloseState4d.strokes && postCloseAuto4d.strokes > 0 &&
+      postCloseTeleop4d.teleopHiveMade === 2 && postCloseTeleop4d.teleopFlowerMade === 1,
+      { preCloseState4d, postCloseAuto4d, postCloseTeleop4d });
+    record(`${iPadLabel}: closing-app-mid-match step — no page errors`, pageErrors4d.length === 0, pageErrors4d);
+    await ctx4d.close();
 
-  // Scout a match — start square, drawn path, Auto + Teleop counts, a
-  // rating, and a note — WITHOUT saving.
-  await revealManualEntryAndGoToEndgame(page4e);
-  await goScoutStep(page4e, 'setup');
-  await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
-  await page4e.fill('#f-matchNumber', '7');
-  await page4e.fill('#f-teamNumber', '9903');
-  await page4e.click('.alliance-row button[data-alliance="red"]');
-  await goScoutStep(page4e, 'auto');
-  await setStart(page4e, 'red');
-  await drawPath(page4e, 'red');
-  await goScoutStep(page4e, 'teleop');
-  await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
-  await page4e.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
-  await goScoutStep(page4e, 'endgame');
-  await page4e.click('[data-rating="ratingDriver"] [data-star="4"]');
-  await page4e.fill('#f-notes', 'TEST 4E note');
-  await page4e.waitForTimeout(150);
-  const original4e = await captureDraftState4e(page4e);
+    // ══════════ TEST 4E: reopening the app after closing mid-match restores automatically, every time, with nothing lost (WebKit) ══════════
+    const ctx4e = await browser.newContext({ ...profile });
+    const page4e = await ctx4e.newPage();
+    const pageErrors4e = [];
+    page4e.on('pageerror', err => pageErrors4e.push(err.message));
+    page4e.on('dialog', d => d.accept());
+    await page4e.goto(LIVE_URL, { waitUntil: 'load' });
+    await page4e.waitForTimeout(300);
 
-  // a) hide -> reload -> everything restored automatically, no Continue step.
-  await backgroundThenReload4e(page4e);
-  const bannerA4e = await page4e.locator('#draftBanner').isVisible();
-  const noContinueBtn4e = (await page4e.locator('#draftContinueBtn').count()) === 0;
-  const stateA4e = await captureDraftState4e(page4e);
-  await shot(page4e, '10h_ipad_a_after_hide_reload');
-  record('iPad a) hide then reload restores the start square, auto path, counts, rating, and note automatically (no Continue step)',
-    bannerA4e && noContinueBtn4e && matchesOriginal4e(stateA4e, original4e), { bannerA4e, noContinueBtn4e, stateA4e, original4e });
+    async function captureDraftState4e(page) {
+      return page.evaluate(() => ({
+        startX: draft.startX, startTile: draft.startTile, strokes: (draft.autoPathStrokes || []).length,
+        teleopHiveMade: draft.teleopHiveMade, teleopFlowerMade: draft.teleopFlowerMade,
+        ratingDriver: draft.ratingDriver, notes: draft.notes,
+      }));
+    }
+    function matchesOriginal4e(s, o) {
+      return s.startTile === o.startTile && s.strokes === o.strokes && s.strokes > 0 &&
+        s.teleopHiveMade === o.teleopHiveMade && s.teleopFlowerMade === o.teleopFlowerMade &&
+        s.ratingDriver === o.ratingDriver && s.notes === o.notes;
+    }
+    async function backgroundThenReload4e(page) {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await page.waitForTimeout(50);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForTimeout(500);
+    }
 
-  // b) reload -> reload again, no interaction in between -> still everything.
-  await page4e.reload({ waitUntil: 'load' });
-  await page4e.waitForTimeout(500);
-  const bannerB4e = await page4e.locator('#draftBanner').isVisible();
-  const stateB4e = await captureDraftState4e(page4e);
-  record('iPad b) a second reload with no interaction in between still has everything restored',
-    bannerB4e && matchesOriginal4e(stateB4e, original4e), { bannerB4e, stateB4e });
+    // Scout a match — start square, drawn path, Auto + Teleop counts, a
+    // rating, and a note — WITHOUT saving.
+    await revealManualEntryAndGoToEndgame(page4e);
+    await goScoutStep(page4e, 'setup');
+    await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
+    await page4e.fill('#f-matchNumber', '7');
+    await page4e.fill('#f-teamNumber', '9903');
+    await page4e.click('.alliance-row button[data-alliance="red"]');
+    await goScoutStep(page4e, 'auto');
+    await setStart(page4e, 'red');
+    await drawPath(page4e, 'red');
+    await goScoutStep(page4e, 'teleop');
+    await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+    await page4e.click('[data-stepper="teleopFlowerMade"] button[data-d="1"]');
+    await goScoutStep(page4e, 'endgame');
+    await page4e.click('[data-rating="ratingDriver"] [data-star="4"]');
+    await page4e.fill('#f-notes', 'TEST 4E note');
+    await page4e.waitForTimeout(150);
+    const original4e = await captureDraftState4e(page4e);
 
-  // c) reload -> background immediately (before touching anything) -> reload -> still everything.
-  await page4e.reload({ waitUntil: 'load' });
-  await page4e.waitForTimeout(500);
-  await backgroundThenReload4e(page4e);
-  const bannerC4e = await page4e.locator('#draftBanner').isVisible();
-  const stateC4e = await captureDraftState4e(page4e);
-  record('iPad c) reload, background before touching anything, reload again — still everything',
-    bannerC4e && matchesOriginal4e(stateC4e, original4e), { bannerC4e, stateC4e });
+    // a) hide -> reload -> everything restored automatically, no Continue step.
+    await backgroundThenReload4e(page4e);
+    const bannerA4e = await page4e.locator('#draftBanner').isVisible();
+    const noContinueBtn4e = (await page4e.locator('#draftContinueBtn').count()) === 0;
+    const stateA4e = await captureDraftState4e(page4e);
+    await shot(page4e, `10h_${shotSuffix}_a_after_hide_reload`);
+    record(`${iPadLabel}: a) hide then reload restores the start square, auto path, counts, rating, and note automatically (no Continue step)`,
+      bannerA4e && noContinueBtn4e && matchesOriginal4e(stateA4e, original4e), { bannerA4e, noContinueBtn4e, stateA4e, original4e });
 
-  // e) Discard -> draft gone, auto-fill runs, reload -> no banner. Continues
-  // from the still-restored draft left by (c).
-  await page4e.click('#draftDiscardBtn');
-  await page4e.waitForTimeout(300);
-  const bannerGoneAfterDiscard4e = !(await page4e.locator('#draftBanner').isVisible());
-  const stateAfterDiscard4e = await captureDraftState4e(page4e);
-  await page4e.reload({ waitUntil: 'load' });
-  await page4e.waitForTimeout(500);
-  const bannerAfterDiscardReload4e = await page4e.locator('#draftBanner').isVisible();
-  record('iPad e) Discard clears the draft (auto-fill may run for the next match) and a reload shows no banner',
-    bannerGoneAfterDiscard4e && !bannerAfterDiscardReload4e &&
-    stateAfterDiscard4e.startX === null && stateAfterDiscard4e.strokes === 0 &&
-    stateAfterDiscard4e.teleopHiveMade === 0 && stateAfterDiscard4e.teleopFlowerMade === 0 &&
-    !stateAfterDiscard4e.ratingDriver && !stateAfterDiscard4e.notes,
-    { bannerGoneAfterDiscard4e, bannerAfterDiscardReload4e, stateAfterDiscard4e });
+    // b) reload -> reload again, no interaction in between -> still everything.
+    await page4e.reload({ waitUntil: 'load' });
+    await page4e.waitForTimeout(500);
+    const bannerB4e = await page4e.locator('#draftBanner').isVisible();
+    const stateB4e = await captureDraftState4e(page4e);
+    record(`${iPadLabel}: b) a second reload with no interaction in between still has everything restored`,
+      bannerB4e && matchesOriginal4e(stateB4e, original4e), { bannerB4e, stateB4e });
 
-  // d) save the match -> reload -> NO restore banner, next match auto-filled and empty.
-  await revealManualEntryAndGoToEndgame(page4e);
-  await goScoutStep(page4e, 'setup');
-  await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
-  await page4e.fill('#f-matchNumber', '8');
-  await page4e.fill('#f-teamNumber', '9904');
-  await page4e.click('.alliance-row button[data-alliance="red"]');
-  await goScoutStep(page4e, 'auto');
-  await setStart(page4e, 'red');
-  await drawPath(page4e, 'red');
-  await goScoutStep(page4e, 'teleop');
-  await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
-  await goScoutStep(page4e, 'endgame');
-  await page4e.click('[data-rating="ratingDriver"] [data-star="3"]');
-  await page4e.fill('#f-notes', 'd note');
-  await page4e.waitForTimeout(150);
-  await page4e.click('#saveMatchBtn');
-  await page4e.waitForTimeout(200);
-  await page4e.click('#reviewConfirmBtn');
-  await page4e.waitForTimeout(300);
-  await page4e.reload({ waitUntil: 'load' });
-  await page4e.waitForTimeout(500);
-  const bannerAfterSave4e = await page4e.locator('#draftBanner').isVisible();
-  const stateAfterSave4e = await captureDraftState4e(page4e);
-  await shot(page4e, '10h_ipad_d_after_save_reload_no_banner');
-  record('iPad d) saving the match and reloading shows NO restore banner; the next match starts empty',
-    !bannerAfterSave4e &&
-    stateAfterSave4e.startX === null && stateAfterSave4e.strokes === 0 &&
-    stateAfterSave4e.teleopHiveMade === 0 && stateAfterSave4e.teleopFlowerMade === 0 &&
-    !stateAfterSave4e.ratingDriver && !stateAfterSave4e.notes,
-    { bannerAfterSave4e, stateAfterSave4e });
+    // c) reload -> background immediately (before touching anything) -> reload -> still everything.
+    await page4e.reload({ waitUntil: 'load' });
+    await page4e.waitForTimeout(500);
+    await backgroundThenReload4e(page4e);
+    const bannerC4e = await page4e.locator('#draftBanner').isVisible();
+    const stateC4e = await captureDraftState4e(page4e);
+    record(`${iPadLabel}: c) reload, background before touching anything, reload again — still everything`,
+      bannerC4e && matchesOriginal4e(stateC4e, original4e), { bannerC4e, stateC4e });
 
-  record('iPad reopening-the-app step: no page errors', pageErrors4e.length === 0, pageErrors4e);
-  await ctx4e.close();
+    // e) Discard -> draft gone, auto-fill runs, reload -> no banner. Continues
+    // from the still-restored draft left by (c).
+    await page4e.click('#draftDiscardBtn');
+    await page4e.waitForTimeout(300);
+    const bannerGoneAfterDiscard4e = !(await page4e.locator('#draftBanner').isVisible());
+    const stateAfterDiscard4e = await captureDraftState4e(page4e);
+    await page4e.reload({ waitUntil: 'load' });
+    await page4e.waitForTimeout(500);
+    const bannerAfterDiscardReload4e = await page4e.locator('#draftBanner').isVisible();
+    record(`${iPadLabel}: e) Discard clears the draft (auto-fill may run for the next match) and a reload shows no banner`,
+      bannerGoneAfterDiscard4e && !bannerAfterDiscardReload4e &&
+      stateAfterDiscard4e.startX === null && stateAfterDiscard4e.strokes === 0 &&
+      stateAfterDiscard4e.teleopHiveMade === 0 && stateAfterDiscard4e.teleopFlowerMade === 0 &&
+      !stateAfterDiscard4e.ratingDriver && !stateAfterDiscard4e.notes,
+      { bannerGoneAfterDiscard4e, bannerAfterDiscardReload4e, stateAfterDiscard4e });
+
+    // d) save the match -> reload -> NO restore banner, next match auto-filled and empty.
+    await revealManualEntryAndGoToEndgame(page4e);
+    await goScoutStep(page4e, 'setup');
+    await page4e.click('#matchTypeRow button[data-matchtype="Qualification"]');
+    await page4e.fill('#f-matchNumber', '8');
+    await page4e.fill('#f-teamNumber', '9904');
+    await page4e.click('.alliance-row button[data-alliance="red"]');
+    await goScoutStep(page4e, 'auto');
+    await setStart(page4e, 'red');
+    await drawPath(page4e, 'red');
+    await goScoutStep(page4e, 'teleop');
+    await page4e.click('[data-stepper="teleopHiveMade"] button[data-d="1"]');
+    await goScoutStep(page4e, 'endgame');
+    await page4e.click('[data-rating="ratingDriver"] [data-star="3"]');
+    await page4e.fill('#f-notes', 'd note');
+    await page4e.waitForTimeout(150);
+    await page4e.click('#saveMatchBtn');
+    await page4e.waitForTimeout(200);
+    await page4e.click('#reviewConfirmBtn');
+    await page4e.waitForTimeout(300);
+    await page4e.reload({ waitUntil: 'load' });
+    await page4e.waitForTimeout(500);
+    const bannerAfterSave4e = await page4e.locator('#draftBanner').isVisible();
+    const stateAfterSave4e = await captureDraftState4e(page4e);
+    await shot(page4e, `10h_${shotSuffix}_d_after_save_reload_no_banner`);
+    record(`${iPadLabel}: d) saving the match and reloading shows NO restore banner; the next match starts empty`,
+      !bannerAfterSave4e &&
+      stateAfterSave4e.startX === null && stateAfterSave4e.strokes === 0 &&
+      stateAfterSave4e.teleopHiveMade === 0 && stateAfterSave4e.teleopFlowerMade === 0 &&
+      !stateAfterSave4e.ratingDriver && !stateAfterSave4e.notes,
+      { bannerAfterSave4e, stateAfterSave4e });
+
+    record(`${iPadLabel}: reopening-the-app step — no page errors`, pageErrors4e.length === 0, pageErrors4e);
+    await ctx4e.close();
+}
+
+try {
+  await runWebkitSuite(iPad, 'WebKit iPad', 'ipad');
+  await runWebkitSuite(iPhone, 'WebKit iPhone', 'iphone');
 } finally {
   await browser.close();
 }
