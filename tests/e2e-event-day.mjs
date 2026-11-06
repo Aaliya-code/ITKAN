@@ -873,6 +873,28 @@ try {
   await lead.waitForTimeout(200);
   const pickerState = await lead.evaluate(() => pickList.slice());
   record('7', 'LEAD Picker: adding team 201 updates the pick list', pickerState.includes('201'), { pickerState });
+
+  // Suggested Pick List, with the real scouted data already on this device
+  // (no synthetic fixture) — no FTCScout data was ever actually fetched
+  // (STEP 2's offline check), so this exercises the real "scouting only"
+  // fallback end to end, not a mocked one. Candidates are every OTHER
+  // scheduled team (all 12 teams from STEP 2's CSV import, minus our own
+  // #101) — not just the 5 actually scouted in STEP 4 — since
+  // getEventTeamList() (and so pickListCandidates()) includes the whole
+  // schedule-derived roster, scouted or not, same as Rankings/Averages.
+  const suggestedState = await lead.evaluate(() => computeSuggestedPickList());
+  const suggestedCandidates = suggestedState.map(r => r.team).sort();
+  const expectedCandidates = ['102', '103', '104', '105', '106', '201', '202', '203', '204', '205', '206'];
+  record('7', 'LEAD Suggested Pick List: ranks every OTHER scheduled team (scouted or not), excluding our own #101',
+    JSON.stringify(suggestedCandidates) === JSON.stringify(expectedCandidates), { suggestedCandidates });
+  const scoutedTeam201 = suggestedState.find(r => r.team === '201');
+  record('7', 'LEAD Suggested Pick List: a real scouted team (201) has a real score and matches count',
+    scoutedTeam201 && scoutedTeam201.matches === 1 && scoutedTeam201.score !== null, { scoutedTeam201 });
+  record('7', 'LEAD Suggested Pick List: no FTCScout data on this device blends scouting only for every team',
+    suggestedState.every(r => r.scoutW === 1 && r.ftcW === 0), { scoutWs: suggestedState.map(r => [r.team, r.scoutW]) });
+  const rowsHtml = await lead.locator('#suggestedPickListRows').innerHTML();
+  record('7', 'LEAD Suggested Pick List: renders a row with a Pick Score, a weight indicator, and a why line for a real scouted team',
+    rowsHtml.includes('#201') && /Scout \d+% · FTCScout \d+%/.test(rowsHtml) && rowsHtml.includes('spr-why'), { htmlLength: rowsHtml.length });
   await shot(lead, '07_lead_picker');
 
   await goDataTab(lead, 'pit');
@@ -2100,6 +2122,147 @@ try {
 
   record('10I', 'Pit routine drawing step: no page errors', pageErrorsRoutine.length === 0, pageErrorsRoutine);
   await routineCtx.close();
+
+  // ══════════ STEP 10J ══════════
+  // Suggested Pick List with a full synthetic fixture (real scouted
+  // matches + real FTCScout-shaped stats) — tap-to-open, "+"-to-pick,
+  // Taken/Do Not Pick marks (persistence across reload AND backup/
+  // restore), Clear marks, and the Fit with us toggle actually changing a
+  // team's score. STEP 7 above already covers the "no FTCScout data"
+  // fallback with real (not synthetic) data; this covers everything that
+  // needs FTCScout stats and Lead-only mark state to exercise.
+  console.log('\n=== STEP 10J: Suggested Pick List — scoring, tap/add, Taken/DNP marks, backup, Fit with us ===');
+  const pickCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pk = await pickCtx.newPage();
+  const pageErrorsPick = [];
+  pk.on('pageerror', err => pageErrorsPick.push(err.message));
+  await pk.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await pk.waitForTimeout(300);
+  await longPressTitle(pk);
+  await pk.fill('#pinInput', '8462');
+  await pk.click('#pinSubmitBtn');
+  await pk.waitForTimeout(300);
+
+  await pk.evaluate(() => {
+    ourTeamNumber = '1'; // deliberately weak on endgame/park, see 'Weak Us' below
+    allianceSize = 3;
+    // Persisted (not just set in memory) so these survive the reload below —
+    // a direct assignment skips the Settings UI's own localStorage.setItem.
+    try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); localStorage.setItem(LS_ALLIANCE_SIZE, String(allianceSize)); } catch (e) {}
+    const ts = Date.now();
+    eventData = {
+      ...blankEventData(), eventCode: 'PICKEVT1', season: 2026, lastUpdated: new Date().toISOString(),
+      teams: [
+        { number: '1', name: 'Weak Us' }, { number: '601', name: 'Top Pick' },
+        { number: '602', name: 'Fit Candidate' }, { number: '603', name: 'Unscouted' },
+      ],
+      teamStats: {
+        '601': { rank: 1, rp: 12, opr: 55, wins: 6, losses: 0, ties: 0 },
+        '602': { rank: 4, rp: 6, opr: 30, wins: 3, losses: 3, ties: 0 },
+        '603': { rank: 8, rp: 2, opr: 18, wins: 1, losses: 5, ties: 0 },
+      },
+    };
+    saveEventData();
+    const mk = (team, i, overrides) => ({
+      id: `ct_pk_${team}_${i}`, matchType: 'Qualification', matchNumber: String(i), teamNumber: team, alliance: 'red',
+      eventCode: 'PICKEVT1', season: 2026, scouter: 'T', leave: true, autoPark: true, teleopPark: true,
+      autoHiveMade: 3, teleopHiveMade: 3, teleopFlowerMade: 3, ownGarden: 1,
+      autoTips: 2, teleopTips: 2, card: '', defense: false, brokeDown: false,
+      ratingDriver: 4, ratingDefense: '', notes: '', updatedAt: ts, ts, sent: false, schemaVersion: 7,
+      ...overrides,
+    });
+    matches = [
+      // Our own team: weak endgame/park specifically, for the Fit-with-us check below.
+      mk('1', 1, { teleopPark: false, teleopFlowerMade: 0, ownGarden: 0 }),
+      mk('1', 2, { teleopPark: false, teleopFlowerMade: 0, ownGarden: 0 }),
+      mk('601', 1), mk('601', 2), mk('601', 3),
+      // Strong specifically on endgame/park — where "Weak Us" is weak.
+      mk('602', 1, { teleopFlowerMade: 6, ownGarden: 3 }),
+      mk('602', 2, { teleopFlowerMade: 6, ownGarden: 3 }),
+    ];
+    save(LS_MATCHES, matches);
+    renderData();
+  });
+
+  await goDataTab(pk, 'picker');
+  await pk.waitForTimeout(200);
+  const ranked = await pk.evaluate(() => computeSuggestedPickList().map(r => r.team));
+  record('10J', 'Suggested Pick List ranks the strong FTCScout+scouted team above the weak-FTCScout unscouted one',
+    ranked.indexOf('601') < ranked.indexOf('603'), { ranked });
+  await shot(pk, '10j_suggested_pick_list');
+
+  // Tap a row -> opens By Team with that team selected.
+  await pk.click('[data-suggested-open="601"]');
+  await pk.waitForTimeout(300);
+  const byTeamOpened = await pk.evaluate(() => ({
+    visible: getComputedStyle(document.getElementById('dstep-byteam')).display !== 'none',
+    team: document.getElementById('teamSelect').value,
+  }));
+  record('10J', 'Tapping a Suggested Pick List row opens By Team with that team selected', byTeamOpened.visible && byTeamOpened.team === '601', byTeamOpened);
+
+  // "+" adds to the manual Pick List.
+  await goDataTab(pk, 'picker');
+  await pk.waitForTimeout(150);
+  await pk.click('[data-suggested-add="601"]');
+  await pk.waitForTimeout(150);
+  const afterAdd = await pk.evaluate(() => pickList.slice());
+  record('10J', 'Suggested Pick List\'s "+" adds the team to the manual Pick List', afterAdd.includes('601'), { afterAdd });
+
+  // Taken sorts a team to the bottom, persists across a reload.
+  await pk.click('[data-suggested-taken="601"]');
+  await pk.waitForTimeout(150);
+  const afterTaken = await pk.evaluate(() => ({
+    order: computeSuggestedPickList().map(r => r.team),
+    mark: eventData.pickMarks['601'],
+  }));
+  record('10J', 'Marking the top-ranked team Taken moves it to the bottom and records the mark',
+    afterTaken.order[afterTaken.order.length - 1] === '601' && afterTaken.mark && afterTaken.mark.status === 'taken', afterTaken);
+  await pk.reload({ waitUntil: 'networkidle' });
+  await pk.waitForTimeout(500);
+  const takenAfterReload = await pk.evaluate(() => eventData.pickMarks['601']);
+  record('10J', 'The Taken mark survives a reload (persisted on eventData, not session-only)', takenAfterReload && takenAfterReload.status === 'taken', { takenAfterReload });
+
+  // Do Not Pick with a reason — a real prompt() dialog, same as Reset QR's DELETE confirm.
+  await goDataTab(pk, 'picker');
+  await pk.waitForTimeout(200);
+  let dnpPromptSeen = false;
+  pk.once('dialog', async (dialog) => {
+    dnpPromptSeen = dialog.type() === 'prompt';
+    await dialog.accept('Too slow in teleop');
+  });
+  await pk.click('[data-suggested-dnp="602"]');
+  await pk.waitForTimeout(200);
+  const dnpState = await pk.evaluate(() => eventData.pickMarks['602']);
+  record('10J', 'Do Not Pick opens a real prompt() for an optional reason, and records both', dnpPromptSeen && dnpState && dnpState.status === 'donotpick' && dnpState.reason === 'Too slow in teleop', { dnpPromptSeen, dnpState });
+  const dnpRowText = await pk.locator('[data-suggested-team="602"]').textContent();
+  record('10J', 'The Do Not Pick reason is shown on the row', dnpRowText.includes('Too slow in teleop'));
+
+  // Backup includes the marks (rides along in eventData, per blankEventData()).
+  await pk.click('nav button[data-page="export"]');
+  await pk.waitForTimeout(150);
+  const pickBackupJson = await downloadAndRead(pk, '#exportJson');
+  const backupMarks = JSON.parse(pickBackupJson).eventData.pickMarks;
+  record('10J', 'A full backup includes the Taken/Do Not Pick marks', backupMarks && backupMarks['601'] && backupMarks['602'] && backupMarks['602'].reason === 'Too slow in teleop', { backupMarks });
+
+  // Clear marks — a real confirm() dialog.
+  await goDataTab(pk, 'picker');
+  await pk.waitForTimeout(150);
+  pk.once('dialog', defaultDialogHandler);
+  await pk.click('#clearPickMarksBtn');
+  await pk.waitForTimeout(150);
+  const marksAfterClear = await pk.evaluate(() => eventData.pickMarks);
+  record('10J', 'Clear marks removes every Taken/Do Not Pick mark for the event', JSON.stringify(marksAfterClear) === '{}', { marksAfterClear });
+
+  // Fit with us: team 602 is strong on endgame/park specifically, where
+  // "Weak Us" is deliberately weak — enabling the toggle must raise its score.
+  const scoreBeforeFit = await pk.evaluate(() => computeSuggestedPickList().find(r => r.team === '602').score);
+  await pk.click('#fitWithUsToggle');
+  await pk.waitForTimeout(150);
+  const scoreAfterFit = await pk.evaluate(() => computeSuggestedPickList().find(r => r.team === '602').score);
+  record('10J', 'Fit with us raises the score of a team strong where our own team is weak', scoreAfterFit > scoreBeforeFit, { scoreBeforeFit, scoreAfterFit });
+
+  record('10J', 'Suggested Pick List step: no page errors', pageErrorsPick.length === 0, pageErrorsPick);
+  await pickCtx.close();
 
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
