@@ -245,12 +245,15 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
     record(`${iPadLabel}: Reset QR DELETE confirm: tapping "Reset this device" opens a prompt() dialog`, promptType === 'prompt', { promptType, promptMessage });
 
     const scoutAfterWipe = await scout.evaluate(() => {
-      let n = 0;
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) n++; }
-      return { role: deviceRole, remainingKeys: n };
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'biobuzz2026' || k.startsWith('biobuzz2026_')) keys.push(k); }
+      return { role: deviceRole, keys };
     });
+    // Only a fresh deviceId survives a reset, by design (a new one is
+    // created the instant init() runs again post-reload — the scouter
+    // accounts feature's "reset can't dodge the one-device rule").
     record(`${iPadLabel}: Reset QR DELETE confirm: typed "DELETE" actually reaches the prompt and wipes the device (proves the keyboard input flow works end to end)`,
-      scoutAfterWipe.role === 'scouter' && scoutAfterWipe.remainingKeys === 0, scoutAfterWipe);
+      scoutAfterWipe.role === 'scouter' && JSON.stringify(scoutAfterWipe.keys) === '["biobuzz2026_deviceid"]', scoutAfterWipe);
 
     await leadCtx.close();
     await scoutCtx.close();
