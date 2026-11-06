@@ -2143,7 +2143,7 @@ try {
   await pk.click('#pinSubmitBtn');
   await pk.waitForTimeout(300);
 
-  await pk.evaluate(() => {
+  await pk.evaluate(async () => {
     ourTeamNumber = '1'; // deliberately weak on endgame/park, see 'Weak Us' below
     allianceSize = 3;
     // Persisted (not just set in memory) so these survive the reload below —
@@ -2163,6 +2163,18 @@ try {
       },
     };
     saveEventData();
+    // #601 has a real earlier-event FTCScout history this season (a lower
+    // OPR than its current 55) — exercises the OPR blend, the Compare
+    // toggle, the By Team "Earlier Events vs This Event" card, and the
+    // trend tag (current 55 vs earlier 40 is a +37.5% swing, over the 15%
+    // threshold, and #601 has 6 matches here so the trend tag should show).
+    teamEventHistoryCache = {
+      season: 2026, fetchedAt: new Date().toISOString(),
+      byTeam: { '601': [
+        { code: 'EARLIER1', name: 'Earlier Qualifier', start: '2026-09-15', finished: true, teamCount: 24, opr: 40, rank: 3, rp: 9, wins: 4, losses: 2, ties: 0, awards: [{ type: 'Winner', placement: 1 }] },
+      ] },
+    };
+    try { await idbPutEventCache(teamEventHistoryCache, TEAM_EVENT_HISTORY_IDB_KEY); } catch (e) {}
     const mk = (team, i, overrides) => ({
       id: `ct_pk_${team}_${i}`, matchType: 'Qualification', matchNumber: String(i), teamNumber: team, alliance: 'red',
       eventCode: 'PICKEVT1', season: 2026, scouter: 'T', leave: true, autoPark: true, teleopPark: true,
@@ -2199,6 +2211,17 @@ try {
     team: document.getElementById('teamSelect').value,
   }));
   record('10J', 'Tapping a Suggested Pick List row opens By Team with that team selected', byTeamOpened.visible && byTeamOpened.team === '601', byTeamOpened);
+
+  // By Team: "Earlier Events vs This Event" card — one row for #601's real
+  // earlier event (name/OPR/rank-of-N/W-L-T/award), a highlighted "This
+  // event" row with the current FTCScout + our scouted stats, and a
+  // one-line summary reflecting the OPR swing.
+  const historyCardText = await pk.locator('#teamDetail').textContent();
+  record('10J', 'By Team shows the "Earlier Events vs This Event" card for a team with real earlier-event history',
+    historyCardText.includes('Earlier Events vs This Event') && historyCardText.includes('Earlier Qualifier')
+    && historyCardText.includes('3 of 24') && historyCardText.includes('Winner') && historyCardText.includes('This event'),
+    { snippet: historyCardText.slice(0, 50) });
+  record('10J', 'The "Earlier Events vs This Event" card summarizes the OPR trend', historyCardText.includes('OPR up') && historyCardText.includes('▲'));
 
   // "+" adds to the manual Pick List.
   await goDataTab(pk, 'picker');
@@ -2260,6 +2283,30 @@ try {
   await pk.waitForTimeout(150);
   const scoreAfterFit = await pk.evaluate(() => computeSuggestedPickList().find(r => r.team === '602').score);
   record('10J', 'Fit with us raises the score of a team strong where our own team is weak', scoreAfterFit > scoreBeforeFit, { scoreBeforeFit, scoreAfterFit });
+
+  // Compare toggle: adds a per-row Season OPR | This event OPR | Trend line.
+  // Off by default -> row has no .spr-compare element yet. The reload
+  // earlier in this step (for the Taken-mark-persistence check) triggered a
+  // real background fetchEventData(), which re-fetches teamEventHistoryCache
+  // for every real team number — including 601, a REAL FTCScout team —
+  // clobbering the synthetic earlier-event fixture set at the top of this
+  // step. Re-assert it here so this check is deterministic regardless of
+  // what FTCScout's live data for team 601 actually is right now.
+  await pk.evaluate(() => {
+    teamEventHistoryCache = {
+      season: 2026, fetchedAt: new Date().toISOString(),
+      byTeam: { '601': [
+        { code: 'EARLIER1', name: 'Earlier Qualifier', start: '2026-09-15', finished: true, teamCount: 24, opr: 40, rank: 3, rp: 9, wins: 4, losses: 2, ties: 0, awards: [{ type: 'Winner', placement: 1 }] },
+      ] },
+    };
+  });
+  const compareBeforeToggle = await pk.locator('[data-suggested-team="601"] .spr-compare').count();
+  await pk.click('#pickCompareToggle');
+  await pk.waitForTimeout(150);
+  const compareRowText = await pk.locator('[data-suggested-team="601"] .spr-compare').textContent();
+  record('10J', 'Compare toggle adds a Season/This event/Trend line to each row, off by default',
+    compareBeforeToggle === 0 && compareRowText.includes('Season 40') && compareRowText.includes('This event 55') && compareRowText.includes('▲ Improving'),
+    { compareBeforeToggle, compareRowText });
 
   record('10J', 'Suggested Pick List step: no page errors', pageErrorsPick.length === 0, pageErrorsPick);
   await pickCtx.close();
