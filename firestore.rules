@@ -13,19 +13,23 @@
 //       authEmail before sign-in even happens (readable by anyone — it
 //       holds no more than what the student already publicly chose when
 //       they typed a username).
+//     - A scouters doc and its usernames doc can only ever be created
+//       TOGETHER, each requiring the other to exist-after with matching
+//       scouterId/uid (isFreshPendingScouter()/isUsernameConsistent()) —
+//       this is what stops a scouters doc being created with a `username`
+//       display field that duplicates someone else's real, already-taken
+//       username but no matching (or a dangling) usernames doc of its own.
 //
-//   resetRequests/{usernameLower}  { requestedAt, allowed }
+//   resetRequests/{usernameLower}  { requestedAt }
 //     - A "forgot password" tap writes HERE, not to the scouters doc
 //       directly — a student who forgot their password is, by
 //       definition, not signed in, and every scouters/ write requires
-//       being authenticated as that exact account. This collection holds
-//       nothing sensitive (no PII, no secrets) and is intentionally
-//       writable by anyone for `requestedAt`; the lead reads it,
-//       cross-references the username, and flips `allowed` (mirrored
-//       from scouters/{id}.resetAllowed) as a pure UX convenience so a
-//       logged-out client can show "yes, allowed" before even attempting
-//       the real reset-completion write below — `allowed` here is NOT
-//       itself the security boundary (see resetIsLiveFor()).
+//       being authenticated as that exact account. Lead-only to get/
+//       list/delete (see below for why get is no longer public); holds
+//       nothing but a timestamp, and is purely a "someone wants a reset"
+//       flag the lead sees in their Scouters screen before generating a
+//       code in person — it has no bearing on whether a reset actually
+//       completes.
 //
 //   authLinks/{uid}  { scouterId }
 //     - A reverse lookup: "which scouterId does THIS Firebase Auth
@@ -38,26 +42,27 @@
 //     - SECURITY-CRITICAL: a link may ONLY ever be created for (a) a
 //       scouterId that is brand new in THIS SAME atomic write (signup —
 //       see isFreshPendingScouter()), or (b) an EXISTING scouterId whose
-//       password reset is currently live AND is being consumed, atomically,
-//       by this exact batch (see resetIsLiveFor()/resetBatchConsistent()).
-//       An earlier version of this rule only checked `request.auth.uid ==
-//       uid`, which let ANY signed-in user read someone else's public
-//       usernames/{u} doc for their scouterId, then create
-//       authLinks/{their own uid} = {scouterId: <victim's id>} — since
-//       myScouterId()/isOwnScouterId()/amActiveLead() all resolve purely
-//       off this link, that single write silently became full owner/lead
-//       access. Tying every create to "a brand-new pending account, OR a
-//       live reset being consumed in the same transaction" closes that:
-//       an attacker can never make an EXISTING, already-approved account's
-//       `exists()`-before-this-write state look "not yet existing".
+//       password reset is currently live, CODE-VERIFIED, AND being
+//       consumed atomically by this exact batch (see resetIsLiveFor()/
+//       resetBatchConsistent(), and scouters/ below for the code check
+//       itself). An earlier version of this rule only checked
+//       `request.auth.uid == uid`, which let ANY signed-in user read
+//       someone else's public usernames/{u} doc for their scouterId, then
+//       create authLinks/{their own uid} = {scouterId: <victim's id>} —
+//       since myScouterId()/isOwnScouterId()/amActiveLead() all resolve
+//       purely off this link, that single write silently became full
+//       owner/lead access. Tying every create to "a brand-new pending
+//       account, OR a live, code-verified reset being consumed in the
+//       same transaction" closes that.
 //
 //   scouters/{scouterId}  (scouterId is a random id, NOT the Firebase uid)
 //     { name, username, status, role, isOwner, sessionId, deviceId,
 //       sessionChangedAt, resetRequested, resetRequestedAt, resetAllowed,
-//       resetExpiresAt, createdAt, approvedAt, deactivatedAt, renamedAt }
+//       resetExpiresAt, resetCode, resetCodeAttempt, createdAt, approvedAt,
+//       deactivatedAt, renamedAt }
 //     - status: 'pending' | 'active' | 'deactivated' | 'denied' (lead
-//       writes are restricted to exactly this set — see the lead-update
-//       rule — so a bogus status value can never be written at all).
+//       writes are restricted to exactly this set — so a bogus status
+//       value can never be written at all).
 //     - role: 'scouter' | 'lead'
 //     - isOwner / role / username / createdAt are IMMUTABLE after create
 //       via these rules — the only way to become a lead or the owner is
@@ -70,19 +75,34 @@
 //       sessionId/deviceId/sessionChangedAt/lastSignInAt on their OWN doc
 //       (the latter is what "one session per account" actually is).
 //     - A lead may update status/sessionId/deactivatedAt/resetAllowed/
-//       resetExpiresAt/name/renamedAt on ANY non-owner doc. An owner may
-//       additionally update status/sessionId on OTHER lead accounts, but
-//       never isOwner, and owners are never deactivatable via the app at
-//       all (simpler than an unsupported aggregate COUNT check, and
-//       trivially satisfies "never deactivate the last active owner").
-//     - A password-reset window (resetAllowed=true, set by a lead
-//       together with a resetExpiresAt timestamp ~30 min out) is
-//       SINGLE-USE and self-expiring: completing it must, in one atomic
-//       batch, create the new uid's authLinks doc, re-point usernames,
-//       AND flip resetAllowed back to false — see resetIsLiveFor()/
-//       resetBatchConsistent() below. Whichever write gets there first
-//       consumes it; every later attempt (replay, a second device, or
-//       simply past the expiry) fails resetIsLiveFor().
+//       resetExpiresAt/resetCode/name/renamedAt on ANY non-owner doc. An
+//       owner may additionally update status/sessionId on OTHER lead
+//       accounts, but never isOwner, and owners are never deactivatable
+//       via the app at all.
+//     - A password-reset window (resetAllowed=true, a resetExpiresAt
+//       ~30 min out, AND a fresh 6-digit resetCode, all set together by a
+//       lead) is SINGLE-USE, self-expiring, AND code-verified:
+//       - The code is NEVER exposed to any client read — it only reaches
+//         the student because the lead reads it to them in person (the
+//         Scouters screen shows it to the lead once, after generating
+//         it). A logged-out completion attempt supplies its own GUESS as
+//         `resetCodeAttempt`, which the rules compare (server-side,
+//         inside the rule's own get() — never via a client "get" on this
+//         document, which a logged-out/different-uid actor still can't
+//         do at all) against the stored resetCode.
+//       - Completing it must, in ONE atomic batch, create the new uid's
+//         authLinks doc, re-point usernames, AND flip resetAllowed/
+//         resetCode back to false/null (resetIsLiveFor()/
+//         resetBatchConsistent()). Whichever write gets there first (with
+//         the RIGHT code) consumes it; every later attempt — wrong code,
+//         a replay, a second device, or simply past the expiry — fails.
+//       - resetRequests/{username}'s OLD `allowed` mirror field (and its
+//         public GET) is gone entirely: it used to let anyone who merely
+//         knew (or guessed) a username poll for "is a reset currently
+//         live," which combined with the old any-signed-in-user-can-
+//         complete-it gap into a real hijack path. The code is the only
+//         thing that can ever authorize a completion now, and it is
+//         never readable by anyone but the lead who generated it.
 //
 // No entries/pits ever touch Firestore — scouting stays fully offline;
 // only accounts/sessions/roster metadata sync online, before/between
@@ -112,12 +132,7 @@ service cloud.firestore {
     // BEFORE this write, and the write (or batch) must bring it into
     // existence as a well-formed pending/scouter/non-owner doc. Used by
     // usernames/authLinks/scouters' own create rules so all three can
-    // only ever agree on a GENUINELY NEW identity, never an existing
-    // one — the core fix for the authLinks privilege-escalation hole
-    // (see the file header): you cannot forge existsAfter() to match an
-    // account that already exists, because its real current fields would
-    // have to be exactly this pending/scouter/non-owner shape, which an
-    // approved, lead, or owner account never is.
+    // only ever agree on a GENUINELY NEW identity, never an existing one.
     function isFreshPendingScouter(scouterId) {
       return !exists(/databases/$(database)/documents/scouters/$(scouterId))
         && existsAfter(/databases/$(database)/documents/scouters/$(scouterId))
@@ -125,9 +140,25 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/scouters/$(scouterId)).data.role == 'scouter'
         && getAfter(/databases/$(database)/documents/scouters/$(scouterId)).data.isOwner == false;
     }
+    // The flip side of isFreshPendingScouter(): a scouters doc's own
+    // create must ALSO bring a matching, equally-fresh usernames doc into
+    // existence in the same batch, pointing back at this exact scouterId
+    // and the SAME caller's uid — so a scouters doc can never claim a
+    // `username` display value whose real usernames/{lowercased} doc is
+    // either missing or already taken by someone else.
+    function isUsernameConsistent(usernameDisplay, scouterId) {
+      let uname = usernameDisplay.lower();
+      return !exists(/databases/$(database)/documents/usernames/$(uname))
+        && existsAfter(/databases/$(database)/documents/usernames/$(uname))
+        && getAfter(/databases/$(database)/documents/usernames/$(uname)).data.scouterId == scouterId
+        && getAfter(/databases/$(database)/documents/usernames/$(uname)).data.uid == request.auth.uid;
+    }
     // A password-reset window the lead opened is "live" only while
     // resetAllowed is true AND it hasn't passed its expiry — both must
-    // hold at the moment a completing write is evaluated.
+    // hold at the moment a completing write is evaluated. The CODE itself
+    // is checked separately, directly on the consuming scouters update
+    // (see below) — never here, since this function is also used from
+    // authLinks/usernames' rules, which don't carry the attempted code.
     function resetIsLiveFor(scouterId) {
       return exists(/databases/$(database)/documents/scouters/$(scouterId))
         && get(/databases/$(database)/documents/scouters/$(scouterId)).data.resetAllowed == true
@@ -137,12 +168,14 @@ service cloud.firestore {
     // True only once THIS batch, taken as a whole, consumes scouterId's
     // reset window (resetAllowed -> false) AND points BOTH
     // authLinks/{request.auth.uid} and usernames/{its username} at
-    // request.auth.uid. Used identically by all three documents' own
-    // rules (scouters' consuming update, authLinks' create, usernames'
-    // update) so none of the three can be written on its own — only as
-    // one atomic, mutually-authorizing unit. This is what makes a
-    // lead-approved reset single-use: the first batch to satisfy all
-    // three wins, and resetIsLiveFor() is false for every later attempt.
+    // request.auth.uid. Used identically by authLinks' create and
+    // usernames' update so neither can be written on its own — only as
+    // part of one atomic, mutually-authorizing unit whose THIRD write
+    // (the scouters doc itself, below) is the one that actually verifies
+    // the code — if that write's own rule rejects a wrong code, the
+    // WHOLE batch is rejected (Firestore requires every write in a batch
+    // to independently pass its own rule), so authLinks/usernames can
+    // never "succeed anyway" on a bad code.
     function resetBatchConsistent(scouterId) {
       let uname = get(/databases/$(database)/documents/scouters/$(scouterId)).data.username.lower();
       return getAfter(/databases/$(database)/documents/scouters/$(scouterId)).data.resetAllowed == false
@@ -171,7 +204,9 @@ service cloud.firestore {
 
       // Password reset completion ONLY: same scouterId, new uid/authEmail,
       // and only as part of a batch that satisfies resetBatchConsistent
-      // (so it can never be exploited as a bare, standalone re-point).
+      // (so it can never be exploited as a bare, standalone re-point) —
+      // the actual code check happens on the scouters write in the same
+      // batch; if that one fails, this entire write is rejected with it.
       allow update: if signedIn()
         && request.resource.data.scouterId == resource.data.scouterId
         && request.resource.data.uid == request.auth.uid
@@ -189,8 +224,9 @@ service cloud.firestore {
       // Exactly two ways a link can come into existence:
       // (a) signup — scouterId is a genuinely new pending account.
       // (b) reset completion — scouterId is an EXISTING account with a
-      //     live, lead-allowed, not-yet-consumed reset, and this exact
-      //     batch consumes it (resetBatchConsistent).
+      //     live, not-yet-consumed reset, and this exact batch consumes
+      //     it (resetBatchConsistent) — the code itself is verified by
+      //     the scouters write in the same batch (see above).
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['scouterId'])
         && (
@@ -202,27 +238,39 @@ service cloud.firestore {
     }
 
     match /resetRequests/{usernameLower} {
-      allow get: if true;
+      // Lead-only to read/list now — there is no more `allowed` mirror
+      // field for a logged-out client to poll (that was the other half
+      // of the reset-hijack hole: anyone who knew or guessed a username
+      // could watch for "yes, live now" without ever being the lead).
+      // The only thing this collection holds is "someone requested a
+      // reset," which only the lead needs to see, in their own Scouters
+      // screen.
+      allow get: if amActiveLead();
       allow list: if amActiveLead();
-      allow create: if request.resource.data.keys().hasOnly(['requestedAt'])
-        || (amActiveLead() && request.resource.data.keys().hasOnly(['allowed']));
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['requestedAt'])
-        || (amActiveLead() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allowed']));
+      // The student's own "forgot password" flag — logged out by
+      // definition, so this must stay writable by anyone, for
+      // requestedAt only. The lead never writes here at all anymore
+      // (generating a reset code is purely a scouters/ write); they just
+      // delete this once handled.
+      allow create, update: if request.resource.data.keys().hasOnly(['requestedAt']);
       allow delete: if amActiveLead();
     }
 
     match /scouters/{scouterId} {
       // A scouter reads only their own doc; any active lead can read any
-      // doc (needed for the Scouters screen's live lists).
+      // doc (needed for the Scouters screen's live lists) — resetCode is
+      // part of this doc, so it only ever reaches the lead's own screen,
+      // never a logged-out or different-account client.
       allow get: if isOwnScouterId(scouterId) || amActiveLead();
       // Listing/querying the whole collection (Pending/Active/
-      // Deactivated/Reset-requests lists) is lead-only.
+      // Deactivated lists) is lead-only.
       allow list: if amActiveLead();
 
-      // Defense in depth, not just isFreshPendingScouter() mirrored:
-      // also requires THIS SAME batch to create a matching authLinks
-      // link, so a scouters doc can never exist "floating" with no
-      // owning uid at all.
+      // Requires a matching, equally-fresh usernames doc (isUsernameConsistent)
+      // AND a matching authLinks link, both created in this SAME batch —
+      // a scouters doc can never exist "floating" with no owning uid, and
+      // its `username` display value can never duplicate an existing (or
+      // a fake/dangling) real username.
       allow create: if signedIn()
         && request.resource.data.status == 'pending'
         && request.resource.data.role == 'scouter'
@@ -232,7 +280,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetAllowed', 'createdAt'])
         && request.resource.data.keys().hasOnly(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetRequestedAt', 'resetAllowed', 'createdAt'])
         && existsAfter(/databases/$(database)/documents/authLinks/$(request.auth.uid))
-        && getAfter(/databases/$(database)/documents/authLinks/$(request.auth.uid)).data.scouterId == scouterId;
+        && getAfter(/databases/$(database)/documents/authLinks/$(request.auth.uid)).data.scouterId == scouterId
+        && isUsernameConsistent(request.resource.data.username, scouterId);
 
       // Self-service update: only your own doc, only the fields that
       // represent "I signed in" (fresh session) or "please reset my
@@ -250,8 +299,12 @@ service cloud.firestore {
       // reset/sign-out-everywhere on any non-lead (scouter) doc, or on a
       // fellow lead's status/session if (and only if) the actor is the
       // owner — never touching isOwner/username/role/createdAt, status
-      // locked to the real enum (no bogus value can ever be written),
-      // and never deactivating the last remaining active owner.
+      // locked to the real enum, and never deactivating the last
+      // remaining active owner. This is also the ONLY place resetCode
+      // ever gets SET to a non-null value — generated client-side (a
+      // random 6-digit string) and shown once on the lead's own screen,
+      // never written anywhere a logged-out or other-account client can
+      // read.
       allow update: if amActiveLead()
         && request.resource.data.isOwner == resource.data.isOwner
         && request.resource.data.username == resource.data.username
@@ -259,7 +312,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.status in ['pending', 'active', 'deactivated', 'denied']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'sessionId', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
+             .hasOnly(['status', 'sessionId', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
         && (
           resource.data.role == 'scouter'
           || (amActiveOwner() && !(resource.data.isOwner == true && request.resource.data.status != 'active'))
@@ -275,16 +328,27 @@ service cloud.firestore {
         && request.resource.data.isOwner == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
 
-      // Password-reset completion's OWN consuming write: a NOT-YET-
-      // LINKED new uid flips resetAllowed/resetExpiresAt off, ONLY as
-      // part of the same atomic batch that also creates its authLinks
-      // doc and re-points usernames (resetBatchConsistent) — this is
-      // what makes a lead-approved reset window single-use.
+      // Password-reset completion's OWN consuming write — the ONE place
+      // the submitted code is actually checked, server-side, via this
+      // rule's own get()/resource.data access (never a client "get" —
+      // see the file header). A NOT-YET-LINKED new uid may flip
+      // resetAllowed/resetCode/resetExpiresAt off ONLY when: the window
+      // is live (resetIsLiveFor), this exact batch also links authLinks/
+      // usernames consistently (resetBatchConsistent), AND the submitted
+      // resetCodeAttempt matches the stored resetCode exactly. Wrong
+      // code, missing code, or a code resubmitted after a prior
+      // successful (or failed) consumption all fail this rule outright —
+      // and since Firestore requires every write in a batch to
+      // independently pass its own rule, a failure here rejects the
+      // WHOLE batch, so authLinks/usernames never get created either.
       allow update: if signedIn()
         && resetIsLiveFor(scouterId)
         && resetBatchConsistent(scouterId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetAllowed', 'resetExpiresAt'])
-        && request.resource.data.resetAllowed == false;
+        && resource.data.resetCode is string
+        && request.resource.data.resetCodeAttempt == resource.data.resetCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetAllowed', 'resetExpiresAt', 'resetCode', 'resetCodeAttempt'])
+        && request.resource.data.resetAllowed == false
+        && request.resource.data.resetCode == null;
 
       allow delete: if false;
     }

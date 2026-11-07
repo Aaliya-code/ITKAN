@@ -157,7 +157,31 @@ async function leadRowAction(leadPage, username, attr) {
 const leadApprove = (p, u) => leadRowAction(p, u, 'data-scouter-approve');
 const leadDeny = (p, u) => leadRowAction(p, u, 'data-scouter-deny');
 const leadDeactivate = (p, u) => leadRowAction(p, u, 'data-scouter-deactivate');
-const leadAllowReset = (p, u) => leadRowAction(p, u, 'data-scouter-allowreset');
+// "Allow password reset" now shows the one-time code via a real alert()
+// (never a toast — it has to stay up long enough to read aloud), which
+// the lead page's default dialog handler would otherwise just swallow.
+// Temporarily swap in a one-shot handler that captures the message text,
+// then restore the default accept-everything handler.
+async function leadAllowResetAndGetCode(leadPage, username) {
+  await leadPage.click('nav button[data-page="export"]');
+  await leadPage.waitForTimeout(100);
+  await leadPage.click('#openScoutersBtn');
+  await leadPage.waitForTimeout(200);
+  // Two dialogs fire in sequence here: a confirm() first, then the code
+  // alert() second — accept both, capturing whichever one's text has the
+  // 6-digit code in it.
+  let captured = '';
+  leadPage.removeAllListeners('dialog');
+  leadPage.on('dialog', d => { if (/\d{6}/.test(d.message())) captured = d.message(); d.accept(); });
+  await leadPage.locator('#scoutersOverlay .review-row', { hasText: `@${username}` }).locator('[data-scouter-allowreset]').click();
+  await leadPage.waitForTimeout(300);
+  leadPage.removeAllListeners('dialog');
+  leadPage.on('dialog', d => d.accept());
+  await leadPage.click('#scoutersCloseBtn');
+  const match = captured.match(/(\d{6})/);
+  if (!match) throw new Error('Could not find a 6-digit code in any dialog: ' + captured);
+  return match[1];
+}
 
 try {
   // ══════════ Lead device: PIN-unlock + sign in as the seeded owner ══════════
@@ -220,9 +244,10 @@ try {
   await finn.fill('#wayForgotUsername', 'finn_f');
   await finn.click('#wayForgotSubmitBtn');
   await finn.waitForTimeout(300);
-  await leadAllowReset(lead, 'finn_f');
+  const finnCode = await leadAllowResetAndGetCode(lead, 'finn_f');
   await finn.evaluate(() => { wayMode = 'resetpw'; renderWhoAreYou(); });
   await finn.fill('#wayResetPwUsername', 'finn_f');
+  await finn.fill('#wayResetPwCode', finnCode);
   await finn.fill('#wayResetPwPassword', 'NewPass456');
   await finn.click('#wayResetPwSubmitBtn');
   await finn.waitForTimeout(800);
@@ -244,6 +269,26 @@ try {
   const newPwWorks = await finn.evaluate(() => wayMode);
   record('reset', 'New password works', newPwWorks === 'ready');
   await finn.click('#wayDoneBtn').catch(() => {});
+
+  // ══════════ Wrong reset code is rejected through the real UI (not just the rules-level test) ══════════
+  const { page: gwen } = await newPage();
+  await signUp(gwen, { name: 'Gwen WrongCode', username: 'gwen_wc', password: 'GwenPass123' });
+  await leadApprove(lead, 'gwen_wc');
+  await gwen.waitForTimeout(600);
+  await gwen.click('#wayDoneBtn').catch(() => {});
+  await gwen.click('#meBtn');
+  await gwen.waitForTimeout(100);
+  await gwen.click('#meSwitchScouterBtn');
+  await gwen.waitForTimeout(300);
+  await leadAllowResetAndGetCode(lead, 'gwen_wc'); // real code generated+allowed, deliberately not used below
+  await gwen.evaluate(() => { wayMode = 'resetpw'; renderWhoAreYou(); });
+  await gwen.fill('#wayResetPwUsername', 'gwen_wc');
+  await gwen.fill('#wayResetPwCode', '000001'); // deliberately wrong
+  await gwen.fill('#wayResetPwPassword', 'NewGwenPass456');
+  await gwen.click('#wayResetPwSubmitBtn');
+  await gwen.waitForTimeout(800);
+  const gwenAfterWrongCode = await gwen.evaluate(() => ({ mode: wayMode, hasSession: !!accountSession, hint: document.getElementById('wayResetPwHint').textContent }));
+  record('reset', 'Wrong reset code is rejected through the real UI, with a clear error, not a silent success', gwenAfterWrongCode.mode === 'resetpw' && !gwenAfterWrongCode.hasSession && gwenAfterWrongCode.hint.length > 0 && gwenAfterWrongCode.hint.toLowerCase() !== 'setting new password…', gwenAfterWrongCode);
 
   // ══════════ Persisted session: sign in, "close the app", reopen offline ══════════
   const { page: pam, ctx: pamCtx } = await newPage();
