@@ -108,6 +108,20 @@ async function receiveViaImportLink(receiverPage, decodedParts) {
   }
 }
 
+// Scouter accounts are real Firebase sign-in now (see e2e-accounts-firebase.mjs
+// for that flow tested end to end) — the bulk of THIS suite is about
+// scouting/QR/CSV/etc., not accounts, so it only needs SOME signed-in
+// identity to get past Who-Are-You. This seeds one directly as local state,
+// the same way ?test=1's own self-tests do, without a real network round
+// trip (harmless even against the live site: it's a no-op Firestore listen
+// on a scouterId that doesn't exist there, never a write).
+async function signInLocally(page, name, username) {
+  await page.evaluate(({ name, username }) => {
+    beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role: 'scouter', isOwner: false });
+    wayMode = 'ready';
+    renderWhoAreYou();
+  }, { name, username });
+}
 async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -413,7 +427,7 @@ try {
   const wayVisibleA = await a.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
   record('3', 'Scouter A: Who-Are-You appears after Setup QR import', wayVisibleA);
   await shot(a, '03_scouterA_who_are_you');
-  await a.fill('#way-scouterName', 'Scouter A');
+  await signInLocally(a, 'Scouter A', 'scoutera');
   await a.click('#wayStationRow button[data-station="Red 1"]');
   await a.click('#wayDoneBtn');
   await a.waitForTimeout(200);
@@ -437,7 +451,7 @@ try {
   const wayVisibleB = await b.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
   record('3', 'Scouter B: Who-Are-You appears after Setup QR import', wayVisibleB);
   await shot(b, '03_scouterB_who_are_you');
-  await b.fill('#way-scouterName', 'Scouter B');
+  await signInLocally(b, 'Scouter B', 'scouterb');
   await b.click('#wayStationRow button[data-station="Blue 1"]');
   await b.click('#wayDoneBtn');
   await b.waitForTimeout(200);
@@ -493,7 +507,7 @@ try {
   });
   await a.evaluate(async () => { await saveDraftAutosave(); });
   await a.waitForTimeout(300);
-  await a.reload({ waitUntil: 'networkidle' });
+  await a.reload({ waitUntil: 'load' });
   await a.waitForTimeout(500);
   const bannerVisible = await a.evaluate(() => document.getElementById('draftBanner').style.display !== 'none');
   record('4', 'Scouter A: mid-match close shows restore banner', bannerVisible);
@@ -1125,8 +1139,8 @@ try {
   }
   await leadCtx.setOffline(false);
   await aCtx.setOffline(false);
-  await lead.reload({ waitUntil: 'networkidle' });
-  await a.reload({ waitUntil: 'networkidle' });
+  await lead.reload({ waitUntil: 'load' });
+  await a.reload({ waitUntil: 'load' });
   await lead.waitForTimeout(300);
   await a.waitForTimeout(300);
 
@@ -1662,6 +1676,10 @@ try {
   rating.on('dialog', defaultDialogHandler);
   await rating.goto(LIVE_URL, { waitUntil: 'networkidle' });
   await rating.waitForTimeout(300);
+  // This context never scans a Setup QR (Who-Are-You overlay never opens),
+  // but performActualSave() still requires a signed-in session — seed one
+  // directly, same as every other scouting context in this file.
+  await signInLocally(rating, 'Rating Tester', 'ratingtester');
 
   async function revealManualEntryAndGoToEndgame(page) {
     await page.click('nav button[data-page="scout"]');
@@ -1738,7 +1756,7 @@ try {
   await goScoutStep(rating, 'setup');
   await rating.fill('#f-teamNumber', '9602');
   await rating.waitForTimeout(300); // let the debounced autosave actually write
-  await rating.reload({ waitUntil: 'networkidle' });
+  await rating.reload({ waitUntil: 'load' });
   await rating.waitForTimeout(400);
   const draftBannerVisible = await rating.locator('#draftBanner').isVisible();
   // Restore is automatic now — no Continue step — the data's already back.
@@ -1822,7 +1840,7 @@ try {
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await closeP.waitForTimeout(30); // well under the 150ms debounce
-  await closeP.reload({ waitUntil: 'networkidle' });
+  await closeP.reload({ waitUntil: 'load' });
   await closeP.waitForTimeout(400);
   const bannerVisibleClose = await closeP.locator('#draftBanner').isVisible();
   // Restore is automatic now — no Continue step — the data's already back.
@@ -1862,6 +1880,7 @@ try {
   reopenP.on('dialog', defaultDialogHandler);
   await reopenP.goto(LIVE_URL, { waitUntil: 'networkidle' });
   await reopenP.waitForTimeout(300);
+  await signInLocally(reopenP, 'Reopen Tester', 'reopentester');
 
   async function captureDraftState10H(page) {
     return page.evaluate(() => ({
@@ -1881,7 +1900,7 @@ try {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.waitForTimeout(50);
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(500);
   }
 
@@ -1915,7 +1934,7 @@ try {
     bannerA && noContinueBtn && matchesOriginal10H(stateA, original10H), { bannerA, noContinueBtn, stateA, original10H });
 
   // b) reload -> reload again, no interaction in between -> still everything.
-  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.reload({ waitUntil: 'load' });
   await reopenP.waitForTimeout(500);
   const bannerB = await reopenP.locator('#draftBanner').isVisible();
   const stateB = await captureDraftState10H(reopenP);
@@ -1923,7 +1942,7 @@ try {
     bannerB && matchesOriginal10H(stateB, original10H), { bannerB, stateB });
 
   // c) reload -> background immediately (before touching anything) -> reload -> still everything.
-  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.reload({ waitUntil: 'load' });
   await reopenP.waitForTimeout(500);
   await backgroundThenReload10H(reopenP);
   const bannerC = await reopenP.locator('#draftBanner').isVisible();
@@ -1937,7 +1956,7 @@ try {
   await reopenP.waitForTimeout(300);
   const bannerGoneAfterDiscard = !(await reopenP.locator('#draftBanner').isVisible());
   const stateAfterDiscard = await captureDraftState10H(reopenP);
-  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.reload({ waitUntil: 'load' });
   await reopenP.waitForTimeout(500);
   const bannerAfterDiscardReload = await reopenP.locator('#draftBanner').isVisible();
   record('10H', 'e) Discard clears the draft (auto-fill may run for the next match) and a reload shows no banner',
@@ -1967,7 +1986,7 @@ try {
   await reopenP.waitForTimeout(200);
   await reopenP.click('#reviewConfirmBtn');
   await reopenP.waitForTimeout(300);
-  await reopenP.reload({ waitUntil: 'networkidle' });
+  await reopenP.reload({ waitUntil: 'load' });
   await reopenP.waitForTimeout(500);
   const bannerAfterSave = await reopenP.locator('#draftBanner').isVisible();
   const stateAfterSave = await captureDraftState10H(reopenP);
@@ -1991,6 +2010,7 @@ try {
   rp.on('dialog', defaultDialogHandler);
   await rp.goto(LIVE_URL, { waitUntil: 'networkidle' });
   await rp.waitForTimeout(300);
+  await signInLocally(rp, 'Routine Pit Tester', 'routinepittester');
 
   async function drawOnRoutineCanvas(page, idx) {
     const cv = page.locator(`canvas.routine-ink-canvas[data-idx="${idx}"]`);
@@ -2056,7 +2076,7 @@ try {
   // the match draft, now explicitly guarded for pit too (_pitDraftRestorePending).
   await rp.fill('[data-routinefield="name"][data-idx="0"]', 'Edited mid-draft');
   await rp.waitForTimeout(200);
-  await rp.reload({ waitUntil: 'networkidle' });
+  await rp.reload({ waitUntil: 'load' });
   await rp.waitForTimeout(500);
   const afterReload = await rp.evaluate(() => pitDraft.routines.map(r => ({ strokes: r.strokes.length, startTile: r.startTile, name: r.name })));
   record('10I', 'Closing/reopening mid-edit restores the pit draft automatically, including every routine\'s drawing',
@@ -2246,7 +2266,7 @@ try {
   }));
   record('10J', 'Marking the top-ranked team Taken moves it to the bottom and records the mark',
     afterTaken.order[afterTaken.order.length - 1] === '601' && afterTaken.mark && afterTaken.mark.status === 'taken', afterTaken);
-  await pk.reload({ waitUntil: 'networkidle' });
+  await pk.reload({ waitUntil: 'load' });
   await pk.waitForTimeout(500);
   const takenAfterReload = await pk.evaluate(() => eventData.pickMarks['601']);
   record('10J', 'The Taken mark survives a reload (persisted on eventData, not session-only)', takenAfterReload && takenAfterReload.status === 'taken', { takenAfterReload });
@@ -2317,455 +2337,23 @@ try {
   record('10J', 'Suggested Pick List step: no page errors', pageErrorsPick.length === 0, pageErrorsPick);
   await pickCtx.close();
 
-  // ══════════ STEP 10K ══════════
-  // Scouter Accounts: Join -> Approve -> Setup QR -> sign in -> scout ->
-  // send; second-device sign-in refused; Move (old device signed out on
-  // its next Setup QR, unsent data still sendable and accepted); Deactivate
-  // -> receive blocked with Import anyway/Skip; Reset PIN; Switch scouter
-  // without losing unsent entries; Reset this device needing a Move.
-  console.log('\n=== STEP 10K: Scouter Accounts ===');
-  async function renderAndDecodeJoinQr(senderPage, decoderPage) {
-    const dataUrl = await senderPage.evaluate(() => document.getElementById('wayJoinQrImage').src);
-    const text = await decoderPage.evaluate(async (durl) => {
-      const img = new Image();
-      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = durl; });
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(imageData.data, imageData.width, imageData.height);
-      return code ? code.data : null;
-    }, dataUrl);
-    if (!text) throw new Error('jsQR failed to decode the rendered Join QR image');
-    return text;
-  }
-  async function saveMinimalMatch(page, matchNumber, teamNumber) {
-    await page.click('#scoutManualEntryLink').catch(() => {});
-    await goScoutStep(page, 'setup');
-    await page.click('#matchTypeRow button[data-matchtype="Qualification"]');
-    await page.fill('#f-matchNumber', matchNumber);
-    await page.fill('#f-teamNumber', teamNumber);
-    await page.click('.alliance-row button[data-alliance="red"]');
-    await goScoutStep(page, 'auto');
-    await setStart(page, 'red');
-    await drawPath(page, 'red');
-    await goScoutStep(page, 'endgame');
-    await page.click('#saveMatchBtn');
-    await page.waitForTimeout(200);
-    await page.click('#reviewConfirmBtn');
-    await page.waitForTimeout(300);
-  }
-
-  const jCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const j = await jCtx.newPage();
-  const pageErrorsJ = [];
-  j.on('pageerror', err => pageErrorsJ.push(err.message));
-  j.on('dialog', defaultDialogHandler);
-  await j.goto(LIVE_URL, { waitUntil: 'networkidle' });
-  await j.waitForTimeout(300);
-
-  // J has no roster yet -> Setup QR scan lands on the unchanged legacy screen.
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  let setupParts = await renderAndDecodeQr(lead, j);
-  await receiveViaInAppScan(j, setupParts);
-  await j.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-  const jModeAtFirst = await j.evaluate(() => wayMode);
-  record('10K', 'Scouter J (empty roster): Who-Are-You opens in the unchanged legacy mode', jModeAtFirst === 'legacy', { jModeAtFirst });
-
-  // Sign up: name + 4-digit PIN -> pending screen with a real Join QR, scouting blocked.
-  await j.click('#wayLegacyGoSignupLink');
-  await j.waitForTimeout(150);
-  await j.fill('#waySignUpName', 'Join Tester');
-  await j.fill('#waySignUpPin', '1357');
-  await j.click('#waySignUpBtn');
-  await j.waitForTimeout(200);
-  const jPendingState = await j.evaluate(() => ({ mode: wayMode, hasQr: !!document.getElementById('wayJoinQrImage').src, name: myPendingSignup && myPendingSignup.name }));
-  record('10K', 'Scouter J: signing up shows the pending screen with a Join QR', jPendingState.mode === 'pending' && jPendingState.hasQr && jPendingState.name === 'Join Tester', jPendingState);
-  await shot(j, '10k_j_pending_join');
-
-  // Lead scans the Join QR via the real Export > Scan QR button -> Pending row.
-  const joinText1 = await renderAndDecodeJoinQr(j, lead);
-  await openScanner(lead);
-  await lead.evaluate(async (t) => { await handleScannedUrl(t); }, joinText1);
-  await lead.waitForTimeout(200);
-  await lead.click('#scannerCloseBtn').catch(() => {});
-  await lead.click('#openScoutersBtn');
-  await lead.waitForTimeout(150);
-  const pendingRowCount = await lead.locator('#scoutersPendingList [data-scouter-approve]').count();
-  record('10K', 'LEAD: scanning the Join QR adds a Pending row on the Scouters screen', pendingRowCount === 1, { pendingRowCount });
-  await shot(lead, '10k_lead_scouters_pending');
-
-  // Approve.
-  await lead.click('#scoutersPendingList [data-scouter-approve]');
-  await lead.waitForTimeout(150);
-  const afterApprove = await lead.evaluate(() => ({
-    pending: roster.accounts.filter(a => a.status === 'pending').length,
-    active: roster.accounts.filter(a => a.status === 'active' && a.name === 'Join Tester').length,
-  }));
-  record('10K', 'LEAD: Approve moves the account from Pending to Active', afterApprove.pending === 0 && afterApprove.active === 1, afterApprove);
-  await lead.click('#scoutersCloseBtn');
-
-  // Setup QR now carries the approved account -> J can sign in. J's own
-  // Who-Are-You is still showing the "pending" card from signup (no
-  // in-app scan entry point from there, by design — nothing to re-scan
-  // while just waiting) — the #import= link path (OS Camera app scanning,
-  // already covered generally by Scouter B in STEP 3) doesn't need to
-  // click through that overlay at all, so it's what a scouter would
-  // actually use here.
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, j);
-  await receiveViaImportLink(j, setupParts);
-  await j.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-  const jModeAfterApproval = await j.evaluate(() => wayMode);
-  record('10K', 'Scouter J: after approval + resync, Who-Are-You offers sign-in (no longer pending)', jModeAfterApproval === 'signin', { jModeAfterApproval });
-
-  await j.selectOption('#waySignInSelect', { label: 'Join Tester' });
-  await j.fill('#waySignInPin', '1357');
-  await j.click('#waySignInBtn');
-  await j.waitForTimeout(200);
-  const jSignedIn = await j.evaluate(() => ({ mode: wayMode, sessionName: currentSession && currentSession.name }));
-  record('10K', 'Scouter J: signs in with the PIN they created at signup', jSignedIn.mode === 'ready' && jSignedIn.sessionName === 'Join Tester', jSignedIn);
-  await j.click('#wayDoneBtn');
-  await j.waitForTimeout(150);
-
-  // Scout a match and send it — the real "scout -> send" path end to end.
-  await saveMinimalMatch(j, '1', '9977');
-  const jSavedEntryTags = await j.evaluate(() => {
-    const m = matches.find(x => x.teamNumber === '9977');
-    return { hasScouterId: !!(m && m.scouterId), hasDeviceId: !!(m && m.deviceId) };
-  });
-  record('10K', 'Scouter J: a saved match entry is tagged with scouterId/deviceId', jSavedEntryTags.hasScouterId && jSavedEntryTags.hasDeviceId, jSavedEntryTags);
-  await j.click('#meBtn');
-  await j.waitForTimeout(150);
-  const jAccountHint = await j.locator('#meAccountHint').textContent();
-  record('10K', 'Scouter J: Me sheet shows "Signed in as Join Tester"', jAccountHint.includes('Join Tester'), { jAccountHint });
-  await j.click('#meSendQrBtn');
-  await j.waitForTimeout(200);
-  let jSendParts = await renderAndDecodeQr(j, lead);
-  await j.click('#qrCloseBtn').catch(() => {});
-  await receiveViaInAppScan(lead, jSendParts);
-  const leadReceived9977 = await lead.evaluate(() => matches.some(m => m.teamNumber === '9977'));
-  record('10K', 'LEAD: receives Scouter J\'s entry normally (active account, correct device)', leadReceived9977);
-
-  // A second, still-unsent entry — scouted BEFORE the move below, used
-  // later to confirm an old device's pre-move entries still import silently.
-  await saveMinimalMatch(j, '2', '9978');
-
-  // Second-device sign-in refused: K scans the same roster, tries to sign
-  // in as Join Tester, and is turned away because it's bound to J.
-  const kCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const k = await kCtx.newPage();
-  const pageErrorsK = [];
-  k.on('pageerror', err => pageErrorsK.push(err.message));
-  k.on('dialog', defaultDialogHandler);
-  await k.goto(LIVE_URL, { waitUntil: 'networkidle' });
-  await k.waitForTimeout(300);
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, k);
-  await receiveViaInAppScan(k, setupParts);
-  await k.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-
-  await k.selectOption('#waySignInSelect', { label: 'Join Tester' });
-  await k.fill('#waySignInPin', '1357');
-  await k.click('#waySignInBtn');
-  await k.waitForTimeout(200);
-  const kRefused = await k.evaluate(() => ({ hint: document.getElementById('waySignInHint').textContent, mode: wayMode }));
-  record('10K', 'Scouter K: signing in to an account already bound to another device is refused', kRefused.hint.includes('another device') && kRefused.mode === 'signin', kRefused);
-
-  // Move: K signs up for itself (only to produce a Join QR carrying K's own
-  // deviceId) and the lead uses "Move to this device" on Join Tester's row,
-  // which rebinds that EXISTING account rather than creating a new one.
-  await k.click('#wayGoSignupLink');
-  await k.waitForTimeout(100);
-  await k.fill('#waySignUpName', 'Temp For Move');
-  await k.fill('#waySignUpPin', '9999');
-  await k.click('#waySignUpBtn');
-  await k.waitForTimeout(200);
-  const joinTesterScouterId = await lead.evaluate(() => roster.accounts.find(a => a.name === 'Join Tester').scouterId);
-  await lead.click('#openScoutersBtn');
-  await lead.waitForTimeout(150);
-  await lead.click(`[data-scouter-move="${joinTesterScouterId}"]`);
-  await lead.waitForSelector('#scannerOverlay', { state: 'visible', timeout: 5000 });
-  await lead.waitForTimeout(300);
-  const kJoinText = await renderAndDecodeJoinQr(k, lead);
-  await lead.evaluate(async (t) => { await handleScannedUrl(t); }, kJoinText);
-  await lead.waitForTimeout(200);
-  await lead.click('#scannerCloseBtn').catch(() => {});
-  const kDeviceId = await k.evaluate(() => deviceId);
-  const afterMove = await lead.evaluate((sid) => {
-    const acct = roster.accounts.find(a => a.scouterId === sid);
-    return { boundDeviceId: acct.boundDeviceId, movedAt: !!acct.movedAt, name: acct.name };
-  }, joinTesterScouterId);
-  record('10K', 'LEAD: Move to this device rebinds the EXISTING account instead of creating a second one', afterMove.boundDeviceId === kDeviceId && afterMove.movedAt && afterMove.name === 'Join Tester', { afterMove, kDeviceId });
-
-  // K's own earlier signup ("Temp For Move") was only a vehicle for producing
-  // a Join QR — it's a stale local artifact now that the lead handled the
-  // identity via Move, so cancel it and sign in as the moved account instead.
-  const kModeAfterMove = await k.evaluate(() => wayMode);
-  if (kModeAfterMove === 'pending') { await k.click('#wayPendingCancelBtn'); await k.waitForTimeout(100); }
-  // Cancelling only switches which CARD shows inside the overlay (now
-  // 'signin') — the overlay itself stays open until an explicit exit, same
-  // as "Not now" exists for. Close it so the in-app scanner button
-  // (#meBtn) underneath is reachable for the re-scan below.
-  await k.click('#wayNotNowLink').catch(() => {});
-  await k.waitForTimeout(100);
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, k);
-  await receiveViaInAppScan(k, setupParts);
-  await k.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-  await k.selectOption('#waySignInSelect', { label: 'Join Tester' });
-  await k.fill('#waySignInPin', '1357');
-  await k.click('#waySignInBtn');
-  await k.waitForTimeout(200);
-  const kSignedInAfterMove = await k.evaluate(() => ({ mode: wayMode, name: currentSession && currentSession.name }));
-  record('10K', 'Scouter K: after the lead moves the account here, signs in with the original PIN', kSignedInAfterMove.mode === 'ready' && kSignedInAfterMove.name === 'Join Tester', kSignedInAfterMove);
-  await k.click('#wayDoneBtn');
-  await k.waitForTimeout(150);
-
-  // Old device (J) signs out on its next Setup QR scan after the move, but
-  // its already-saved unsent entry (team 9978, scouted BEFORE the move) is
-  // still sendable, and the lead accepts it SILENTLY (no Import-anyway
-  // prompt), since it predates movedAt.
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, j);
-  await receiveViaInAppScan(j, setupParts);
-  await j.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-  const jSignedOut = await j.evaluate(() => currentSession === null);
-  record('10K', 'Scouter J (old device): signs out on its next Setup QR scan after being moved', jSignedOut);
-  await j.click('#wayNotNowLink').catch(() => {});
-  await j.waitForTimeout(100);
-
-  await j.click('#meBtn');
-  await j.waitForTimeout(100);
-  await j.click('#meSendQrBtn');
-  await j.waitForTimeout(200);
-  jSendParts = await renderAndDecodeQr(j, lead);
-  await j.click('#qrCloseBtn').catch(() => {});
-  lead.off('dialog', defaultDialogHandler);
-  let preMoveDialogFired = false;
-  const preMoveDialogWatcher = d => { preMoveDialogFired = true; d.accept(); };
-  lead.on('dialog', preMoveDialogWatcher);
-  await receiveViaInAppScan(lead, jSendParts);
-  lead.off('dialog', preMoveDialogWatcher);
-  lead.on('dialog', defaultDialogHandler);
-  const leadReceived9978 = await lead.evaluate(() => matches.some(m => m.teamNumber === '9978'));
-  record('10K', 'LEAD: the old device\'s unsent entry (scouted before the move) is still sendable and accepted silently', leadReceived9978 && !preMoveDialogFired, { leadReceived9978, preMoveDialogFired });
-
-  // Deactivate: K (the now-moved, signed-in device) scouts one more entry,
-  // the lead deactivates the account, and receiving that entry prompts
-  // Import anyway / Skip — tested both ways.
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#openScoutersBtn');
-  await lead.waitForTimeout(150);
-  await lead.click(`[data-scouter-deactivate="${joinTesterScouterId}"]`);
-  await lead.waitForTimeout(150);
-  await lead.click('#scoutersCloseBtn');
-
-  await saveMinimalMatch(k, '3', '9979');
-  await k.click('#meBtn');
-  await k.waitForTimeout(100);
-  await k.click('#meSendQrBtn');
-  await k.waitForTimeout(200);
-  let kSendParts = await renderAndDecodeQr(k, lead);
-  await k.click('#qrCloseBtn').catch(() => {});
-
-  lead.off('dialog', defaultDialogHandler);
-  let skipPromptSeen = false, skipPromptText = '';
-  lead.once('dialog', d => { skipPromptSeen = true; skipPromptText = d.message(); d.dismiss(); });
-  await receiveViaInAppScan(lead, kSendParts);
-  lead.on('dialog', defaultDialogHandler);
-  const afterSkip = await lead.evaluate(() => matches.some(m => m.teamNumber === '9979'));
-  record('10K', 'LEAD: receiving from a deactivated scouter prompts Import anyway/Skip, and Skip drops it', skipPromptSeen && skipPromptText.includes('deactivated') && !afterSkip, { skipPromptSeen, skipPromptText, afterSkip });
-
-  // Re-send the SAME still-unsent entry (Skip never marked it sent) and accept this time.
-  await k.click('#meBtn');
-  await k.waitForTimeout(100);
-  await k.click('#meSendQrBtn');
-  await k.waitForTimeout(200);
-  kSendParts = await renderAndDecodeQr(k, lead);
-  await k.click('#qrCloseBtn').catch(() => {});
-  lead.off('dialog', defaultDialogHandler);
-  let importPromptSeen = false;
-  lead.once('dialog', d => { importPromptSeen = true; d.accept(); });
-  await receiveViaInAppScan(lead, kSendParts);
-  lead.on('dialog', defaultDialogHandler);
-  const afterImportAnyway = await lead.evaluate(() => matches.some(m => m.teamNumber === '9979'));
-  record('10K', 'LEAD: Import anyway on a deactivated scouter\'s entries merges them', importPromptSeen && afterImportAnyway, { importPromptSeen, afterImportAnyway });
-  await shot(lead, '10k_lead_deactivated_import_prompt');
-
-  // Reset PIN: lead reactivates, then clears the PIN; the student picks a
-  // new one next time they sign in (tested via Switch Scouter right below,
-  // which conveniently also covers "without losing unsent entries").
-  await lead.click('#openScoutersBtn');
-  await lead.waitForTimeout(150);
-  await lead.click(`[data-scouter-reactivate="${joinTesterScouterId}"]`);
-  await lead.waitForTimeout(150);
-  lead.off('dialog', defaultDialogHandler);
-  lead.once('dialog', d => d.accept());
-  await lead.click(`[data-scouter-resetpin="${joinTesterScouterId}"]`);
-  await lead.waitForTimeout(150);
-  lead.on('dialog', defaultDialogHandler);
-  await lead.click('#scoutersCloseBtn');
-  const pinWasCleared = await lead.evaluate((sid) => roster.accounts.find(a => a.scouterId === sid).pinHash === null, joinTesterScouterId);
-  record('10K', 'LEAD: Reset PIN clears the stored hash', pinWasCleared);
-
-  // Switch Scouter: K saves one more (unsent) entry, then switches — the
-  // entry must survive, and signing back in now requires creating a new
-  // PIN (the claim path), since Reset PIN cleared the old one.
-  await saveMinimalMatch(k, '4', '9980');
-  const kUnsentBeforeSwitch = await k.evaluate(() => matches.filter(m => !m.sent).map(m => m.teamNumber));
-  await k.click('#meBtn');
-  await k.waitForTimeout(100);
-  await k.click('#meSwitchScouterBtn');
-  await k.waitForTimeout(200);
-  const kUnsentAfterSwitch = await k.evaluate(() => matches.filter(m => !m.sent).map(m => m.teamNumber));
-  const kModeAfterSwitch = await k.evaluate(() => wayMode);
-  record('10K', 'Scouter K: Switch Scouter signs out without losing unsent entries', kModeAfterSwitch === 'signin' && kUnsentBeforeSwitch.includes('9980') && kUnsentAfterSwitch.includes('9980'), { kUnsentBeforeSwitch, kUnsentAfterSwitch, kModeAfterSwitch });
-
-  // K's own local roster copy doesn't know about Reset PIN yet — that was
-  // a lead-side change to the LEAD's roster, which only reaches K via a
-  // Setup QR resync, same as every other roster change.
-  await k.click('#wayNotNowLink').catch(() => {});
-  await k.waitForTimeout(100);
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, k);
-  await receiveViaInAppScan(k, setupParts);
-  await k.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-
-  await k.selectOption('#waySignInSelect', { label: 'Join Tester' });
-  const kClaimPinLabel = await k.locator('#waySignInPinLabel').textContent();
-  await k.fill('#waySignInPin', '2468');
-  await k.click('#waySignInBtn');
-  await k.waitForTimeout(200);
-  const kReclaimed = await k.evaluate(() => ({ mode: wayMode, name: currentSession && currentSession.name }));
-  record('10K', 'Scouter K: after Reset PIN, signing in prompts for a new PIN and succeeds with it', kClaimPinLabel.includes('first sign-in') && kReclaimed.mode === 'ready' && kReclaimed.name === 'Join Tester', { kClaimPinLabel, kReclaimed });
-  await k.click('#wayDoneBtn');
-  await k.waitForTimeout(150);
-
-  // Reset this device needing a Move: K resets itself, gets a fresh
-  // deviceId, re-syncs the roster, and signing back in as Join Tester is
-  // refused — it's still bound to K's OLD (now-gone) deviceId, exactly the
-  // task's "reset can't dodge the one-device rule" guarantee.
-  // Send first — Reset this device is blocked while unsent entries remain
-  // (team 9980, saved before Switch Scouter, never sent), and that's a
-  // different, already-covered feature than what this check is about.
-  await k.click('#meBtn');
-  await k.waitForTimeout(100);
-  await k.click('#meSendQrBtn');
-  await k.waitForTimeout(200);
-  await k.click('#qrMarkSentBtn'); // marks sent locally; this entry's actual receipt by the lead isn't the point here
-  await k.waitForTimeout(100);
-  const kDeviceIdBeforeReset = await k.evaluate(() => deviceId);
-  await k.click('#meBtn');
-  await k.waitForTimeout(100);
-  k.off('dialog', defaultDialogHandler);
-  const kDeleteHandler = d => d.accept('DELETE');
-  k.on('dialog', kDeleteHandler);
-  await k.click('#meSelfResetLink');
-  await k.waitForTimeout(200);
-  await k.click('#resetConfirmGoBtn');
-  await Promise.all([
-    k.waitForEvent('load', { timeout: 10000 }).catch(() => {}),
-  ]);
-  await k.waitForTimeout(500);
-  k.off('dialog', kDeleteHandler);
-  k.on('dialog', defaultDialogHandler);
-  const kDeviceIdAfterReset = await k.evaluate(() => deviceId);
-  record('10K', 'Scouter K: Reset this device issues a brand-new deviceId', kDeviceIdAfterReset && kDeviceIdAfterReset !== kDeviceIdBeforeReset, { kDeviceIdBeforeReset, kDeviceIdAfterReset });
-
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  setupParts = await renderAndDecodeQr(lead, k);
-  await receiveViaInAppScan(k, setupParts);
-  await k.waitForTimeout(300);
-  await lead.click('#qrCloseBtn').catch(() => {});
-  await k.selectOption('#waySignInSelect', { label: 'Join Tester' });
-  await k.fill('#waySignInPin', '2468');
-  await k.click('#waySignInBtn');
-  await k.waitForTimeout(200);
-  const kRefusedAfterReset = await k.evaluate(() => ({ hint: document.getElementById('waySignInHint').textContent, mode: wayMode }));
-  record('10K', 'Scouter K: after a reset, its OWN account is refused until the lead Moves it again (can\'t dodge the one-device rule)', kRefusedAfterReset.hint.includes('another device') && kRefusedAfterReset.mode === 'signin', kRefusedAfterReset);
-
-  record('10K', 'Scouter Accounts step: no page errors on J', pageErrorsJ.length === 0, pageErrorsJ);
-  record('10K', 'Scouter Accounts step: no page errors on K', pageErrorsK.length === 0, pageErrorsK);
-  await jCtx.close();
-  await kCtx.close();
-
-  // ══════════ STEP 10L ══════════
-  // Setup QR at ~25 scouters: builds a real 25-account roster on the lead,
-  // shows the real Setup QR, decodes every real rendered part with jsQR
-  // (same as every other QR check in this file — never the raw string),
-  // and confirms a receiving device reconstructs all 25 accounts correctly.
-  console.log('\n=== STEP 10L: Setup QR scans reliably at ~25 scouters ===');
-  await lead.evaluate(() => {
-    for (let i = 0; i < 25; i++) {
-      roster.accounts.push({
-        scouterId: 'bulk' + i, name: `Bulk Scouter ${i}`,
-        pinHash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd',
-        status: i % 5 === 0 ? 'deactivated' : 'active', // a realistic mix, not all-active
-        boundDeviceId: 'device' + i, approvedAt: new Date().toISOString(), deactivatedAt: null, movedAt: null, createdAt: new Date().toISOString(),
-      });
-    }
-    roster.version += 1;
-    saveRoster();
-  });
-  const lCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const l = await lCtx.newPage();
-  const pageErrorsL = [];
-  l.on('pageerror', err => pageErrorsL.push(err.message));
-  l.on('dialog', defaultDialogHandler);
-  await l.goto(LIVE_URL, { waitUntil: 'networkidle' });
-  await l.waitForTimeout(300);
-
-  await lead.click('nav button[data-page="export"]');
-  await lead.waitForTimeout(150);
-  await lead.click('#showSetupQrBtn');
-  await lead.waitForTimeout(300);
-  const bulkSetupParts = await renderAndDecodeQr(lead, l);
-  record('10L', 'Setup QR with ~30 scouters: every rendered part decodes with real jsQR (none fail to scan)', bulkSetupParts.every(Boolean) && bulkSetupParts.length > 0, { partCount: bulkSetupParts.length });
-  await lead.click('#qrCloseBtn').catch(() => {});
-
-  await receiveViaInAppScan(l, bulkSetupParts);
-  await l.waitForTimeout(300);
-  const lRosterState = await l.evaluate(() => ({
-    totalAccounts: roster.accounts.length,
-    activeCount: roster.accounts.filter(a => a.status === 'active').length,
-    deactivatedCount: roster.accounts.filter(a => a.status === 'deactivated').length,
-  }));
-  record('10L', 'Receiving device reconstructs the full roster (active + deactivated) correctly', lRosterState.totalAccounts >= 25 && lRosterState.deactivatedCount >= 5, lRosterState);
-  record('10L', 'Setup QR at ~25 scouters step: no page errors', pageErrorsL.length === 0, pageErrorsL);
-  await lCtx.close();
+  // ══════════ STEP 10K/10L (retired) ══════════
+  // Scouter accounts moved from an offline QR/PIN roster to real Firebase
+  // sign-up/sign-in/approval — this whole mechanism (Join QR, roster-on-
+  // Setup-QR, PIN hashing, Move/Reset-PIN) no longer exists, so there is
+  // nothing here to fix forward. The equivalent (and much larger) coverage
+  // now lives in e2e-accounts-firebase.mjs, run separately against the
+  // Firebase Local Emulator Suite (never against the live site/real
+  // Firebase project, which this general suite also targets).
 
   // ══════════ STEP 11 ══════════
   console.log('\n=== STEP 11: ?test=1 on all three contexts ===');
   for (const [label, page, ctxUrl] of [['LEAD', lead, LIVE_URL], ['A', a, LIVE_URL], ['B', b, LIVE_URL]]) {
-    await page.goto(ctxUrl + '?test=1', { waitUntil: 'networkidle' });
+    // 'load', not 'networkidle': LEAD/A/B all carry live Firestore
+    // listeners by this point (the lead's Scouters sync, A/B's own
+    // session watcher) that persist across this navigation and never let
+    // network activity go idle.
+    await page.goto(ctxUrl + '?test=1', { waitUntil: 'load' });
     // ?test=1 in the URL makes init() auto-run runSelfTests() once on
     // load; the manual invocation below runs it a second time (the
     // actual check this step does, since it's this call's return value

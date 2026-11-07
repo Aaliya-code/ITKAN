@@ -1,0 +1,313 @@
+// End-to-end test of the Firebase-backed scouter accounts feature — sign
+// up, pending approval, sign in, taken username, denied, forgot password,
+// one-session-per-account, deactivate-while-online, and a persisted
+// offline session — all driven through the REAL app UI in real Playwright
+// browser contexts, against the Firebase Local Emulator Suite (NEVER
+// against the live site/real Firebase project, which would write real
+// test accounts into production data).
+//
+// Run with the emulators + a local static server already up:
+//   firebase emulators:start --only firestore,auth --project demo-biobuzz
+//   python3 -m http.server 8099   (from the repo root)
+//   node tests/e2e-accounts-firebase.mjs
+//
+// The lead/owner account can't be created by the app itself (becoming the
+// first owner is a one-time manual Console edit in real life) — this
+// script seeds it directly via @firebase/rules-unit-testing's admin
+// bypass (Firestore) and the Auth emulator's REST signUp endpoint
+// (Auth), exactly mirroring what a real one-time Console bootstrap does,
+// never going through the app's own sign-up path for this one account.
+import { chromium } from 'playwright';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_URL = process.env.BIOBUZZ_TEST_URL || 'http://localhost:8099/biobuzz.html';
+if (!/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(APP_URL)) {
+  console.log('Refusing to run: APP_URL is not localhost/127.0.0.1 — this suite writes real accounts and must never target a real Firebase project.');
+  process.exit(1);
+}
+const AUTH_EMULATOR = 'http://127.0.0.1:9099';
+const FIRESTORE_HOST = '127.0.0.1';
+const FIRESTORE_PORT = 8089;
+const PROJECT_ID = 'demo-biobuzz';
+
+const results = [];
+function record(step, name, pass, detail) {
+  results.push({ step, name, pass: !!pass });
+  const detailStr = detail !== undefined ? ' :: ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 500) : '';
+  console.log(`${pass ? '✅ PASS' : '❌ FAIL'} [${step}] ${name}${detailStr}`);
+}
+
+async function clearEmulators() {
+  await fetch(`http://${FIRESTORE_HOST}:${FIRESTORE_PORT}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`${AUTH_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/accounts`, { method: 'DELETE' });
+}
+
+// Creates a real Firebase Auth user directly via the Auth emulator's REST
+// API — the same wire protocol the app's own signUp() call uses, just
+// invoked from Node instead of the browser, since this ONE account
+// (the owner) is meant to already exist before the app ever runs.
+async function adminCreateAuthUser(email, password) {
+  const res = await fetch(`${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=any`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  const data = await res.json();
+  if (!data.localId) throw new Error('adminCreateAuthUser failed: ' + JSON.stringify(data));
+  return data.localId;
+}
+
+const testEnv = await initializeTestEnvironment({
+  projectId: PROJECT_ID,
+  firestore: { rules: fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8'), host: FIRESTORE_HOST, port: FIRESTORE_PORT },
+});
+async function adminSeedFirestore(uid, scouterId, { username, name, role = 'scouter', status = 'active', isOwner = false }) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection('authLinks').doc(uid).set({ scouterId });
+    await db.collection('scouters').doc(scouterId).set({
+      name, username, status, role, isOwner, sessionId: '', deviceId: '', sessionChangedAt: '',
+      resetRequested: false, resetRequestedAt: null, resetAllowed: false, createdAt: new Date().toISOString(),
+    });
+    await db.collection('usernames').doc(username.toLowerCase()).set({ scouterId, uid, authEmail: `${username}.1@biobuzz-accounts.internal`, createdAt: new Date().toISOString() });
+  });
+}
+
+await clearEmulators();
+await testEnv.clearFirestore();
+
+// Seed the owner/lead — mirrors the one-time manual Console bootstrap.
+const ownerUid = await adminCreateAuthUser('owner1.1@biobuzz-accounts.internal', 'OwnerPass123');
+await adminSeedFirestore(ownerUid, 'sc_owner', { username: 'owner1', name: 'Owner Lead', role: 'lead', isOwner: true });
+
+const browser = await chromium.launch();
+async function newPage() {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.on('dialog', d => d.accept());
+  await page.goto(APP_URL, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400);
+  return { ctx, page, pageErrors };
+}
+async function openWhoAreYou(page) {
+  // #meBtn is hidden entirely on a lead-role device (applyRoleUI()) — its
+  // own way to reach Who-Are-You is the Export page's Lead Account card
+  // instead. A scouter-role device still uses the Me sheet as usual.
+  const role = await page.evaluate(() => deviceRole);
+  if (role === 'lead') {
+    await page.click('nav button[data-page="export"]');
+    await page.waitForTimeout(100);
+    const signedIn = await page.evaluate(() => !!accountSession);
+    if (signedIn) { await page.click('#leadAccountSignOutBtn'); await page.waitForTimeout(200); }
+    await page.click('#leadAccountSignInBtn');
+  } else {
+    // A FAILED sign-in attempt leaves the overlay open (it never closes on
+    // its own) — if a previous call already left it showing, #meBtn is
+    // hidden behind it and clicking would hang; just re-show it directly.
+    const alreadyOpen = await page.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
+    if (alreadyOpen) {
+      await page.evaluate(() => showWhoAreYouScreen());
+    } else {
+      await page.click('#meBtn');
+      await page.waitForTimeout(100);
+      await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
+    }
+  }
+  await page.waitForTimeout(100);
+}
+async function signUp(page, { name, username, password }) {
+  await openWhoAreYou(page);
+  await page.evaluate(() => { wayMode = 'signup'; renderWhoAreYou(); });
+  await page.fill('#waySignUpName', name);
+  await page.fill('#waySignUpUsername', username);
+  await page.fill('#waySignUpPassword', password);
+  await page.fill('#waySignUpPassword2', password);
+  await page.click('#waySignUpBtn');
+  await page.waitForTimeout(400);
+}
+async function signIn(page, { username, password }) {
+  await openWhoAreYou(page);
+  await page.evaluate(() => { wayMode = 'signin'; renderWhoAreYou(); });
+  await page.fill('#waySignInUsername', username);
+  await page.fill('#waySignInPassword', password);
+  await page.click('#waySignInBtn');
+  await page.waitForTimeout(400);
+}
+// Rows don't carry a username data-attribute — they're matched by the
+// visible "@username" text (scouterRowHtml's own row markup) and acted on
+// via the one real button inside that specific row, same as a lead would
+// actually tap.
+async function leadRowAction(leadPage, username, attr) {
+  // finishWhoAreYou() (behind #wayDoneBtn) always lands on the Scout
+  // page regardless of role, so the lead needs an explicit nav back to
+  // Export before #openScoutersBtn is reachable.
+  await leadPage.click('nav button[data-page="export"]');
+  await leadPage.waitForTimeout(100);
+  await leadPage.click('#openScoutersBtn');
+  await leadPage.waitForTimeout(200);
+  await leadPage.locator('#scoutersOverlay .review-row', { hasText: `@${username}` }).locator(`[${attr}]`).click();
+  await leadPage.waitForTimeout(300);
+  await leadPage.click('#scoutersCloseBtn');
+}
+const leadApprove = (p, u) => leadRowAction(p, u, 'data-scouter-approve');
+const leadDeny = (p, u) => leadRowAction(p, u, 'data-scouter-deny');
+const leadDeactivate = (p, u) => leadRowAction(p, u, 'data-scouter-deactivate');
+const leadAllowReset = (p, u) => leadRowAction(p, u, 'data-scouter-allowreset');
+
+try {
+  // ══════════ Lead device: PIN-unlock + sign in as the seeded owner ══════════
+  const { page: lead, pageErrors: leadErrors } = await newPage();
+  await (async () => {
+    const box = await lead.locator('#headerTitle').boundingBox();
+    await lead.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await lead.mouse.down();
+    await lead.waitForTimeout(1200);
+    await lead.mouse.up();
+  })();
+  await lead.fill('#pinInput', '8462');
+  await lead.click('#pinSubmitBtn');
+  await lead.waitForTimeout(200);
+  await signIn(lead, { username: 'owner1', password: 'OwnerPass123' });
+  const leadSignedIn = await lead.evaluate(() => ({ role: deviceRole, mode: wayMode, acctRole: accountSession && accountSession.role }));
+  record('setup', 'Lead device: PIN unlock + Firebase sign-in as the seeded owner', leadSignedIn.role === 'lead' && leadSignedIn.mode === 'ready' && leadSignedIn.acctRole === 'lead', leadSignedIn);
+  await lead.click('#wayDoneBtn').catch(() => {});
+
+  // ══════════ Sign up -> pending -> lead approves -> sign in -> main page ══════════
+  const { page: mia, pageErrors: miaErrors } = await newPage();
+  await signUp(mia, { name: 'Mia Student', username: 'mia_student', password: 'MiaPass123' });
+  const miaPending = await mia.evaluate(() => wayMode);
+  record('signup', 'Sign up shows the pending screen with a Check Again button', miaPending === 'pending' && await mia.locator('#wayCheckAgainBtn').isVisible());
+
+  await leadApprove(lead, 'mia_student');
+  // Mia is online with a live pending-watcher — approval should flip her
+  // to the main screen on its own, no Check Again tap needed.
+  await mia.waitForTimeout(600);
+  const miaAfterApproval = await mia.evaluate(() => ({ mode: wayMode, name: accountSession && accountSession.name }));
+  record('signup', 'Lead approves -> scouter\'s own device auto-advances to sign-in (live listener)', miaAfterApproval.mode === 'ready' && miaAfterApproval.name === 'Mia Student', miaAfterApproval);
+  await mia.click('#wayDoneBtn').catch(() => {});
+
+  // ══════════ Taken username ══════════
+  const { page: dupe } = await newPage();
+  await signUp(dupe, { name: 'Someone Else', username: 'mia_student', password: 'OtherPass123' });
+  const dupeHint = await dupe.locator('#waySignUpHint').textContent();
+  record('signup', 'Taken username shows "That username is taken"', dupeHint.toLowerCase().includes('taken'), dupeHint);
+
+  // ══════════ Denied ══════════
+  const { page: deny } = await newPage();
+  await signUp(deny, { name: 'Denied Dan', username: 'denied_dan', password: 'DanPass123' });
+  await leadDeny(lead, 'denied_dan');
+  await deny.waitForTimeout(600);
+  const denyState = await deny.evaluate(() => ({ mode: wayMode, message: document.getElementById('wayDeniedMessageEl').textContent }));
+  record('denied', 'Lead denies -> scouter sees the denied screen with a message', denyState.mode === 'denied' && denyState.message.length > 0, denyState);
+
+  // ══════════ Forgot password -> lead allows -> new password works, old doesn't ══════════
+  const { page: finn } = await newPage();
+  await signUp(finn, { name: 'Finn Forgetful', username: 'finn_f', password: 'OldPass123' });
+  await leadApprove(lead, 'finn_f');
+  await finn.waitForTimeout(600);
+  // Sign out so "forgot password" is tested from the logged-out state it's actually meant for.
+  await finn.click('#wayDoneBtn').catch(() => {});
+  await finn.click('#meBtn');
+  await finn.waitForTimeout(100);
+  await finn.click('#meSwitchScouterBtn');
+  await finn.waitForTimeout(300);
+  await finn.evaluate(() => { wayMode = 'forgot'; renderWhoAreYou(); });
+  await finn.fill('#wayForgotUsername', 'finn_f');
+  await finn.click('#wayForgotSubmitBtn');
+  await finn.waitForTimeout(300);
+  await leadAllowReset(lead, 'finn_f');
+  await finn.evaluate(() => { wayMode = 'resetpw'; renderWhoAreYou(); });
+  await finn.fill('#wayResetPwUsername', 'finn_f');
+  await finn.fill('#wayResetPwPassword', 'NewPass456');
+  await finn.click('#wayResetPwSubmitBtn');
+  await finn.waitForTimeout(800);
+  const finnAfterReset = await finn.evaluate(() => ({ mode: wayMode, name: accountSession && accountSession.name, hint: document.getElementById('wayResetPwHint').textContent }));
+  record('reset', 'Forgot password -> lead allows -> student sets a new password -> signed in', finnAfterReset.mode === 'ready' && finnAfterReset.name === 'Finn Forgetful', finnAfterReset);
+  if (finnAfterReset.mode !== 'ready') {
+    await finn.evaluate(async () => { try { await window.FB.signOutNow(); } catch (e) {} document.getElementById('whoAreYouOverlay').style.display = 'none'; });
+  }
+  await finn.click('#wayDoneBtn').catch(() => {});
+  await finn.click('#meBtn');
+  await finn.waitForTimeout(100);
+  await finn.click('#meSwitchScouterBtn');
+  await finn.waitForTimeout(300);
+  await signIn(finn, { username: 'finn_f', password: 'OldPass123' });
+  const oldPwFails = await finn.evaluate(() => document.getElementById('waySignInHint').textContent);
+  record('reset', 'Old password no longer works after reset', oldPwFails.length > 0 && oldPwFails.toLowerCase() !== 'signing in…', oldPwFails);
+  await finn.evaluate(() => { wayMode = 'signin'; renderWhoAreYou(); });
+  await signIn(finn, { username: 'finn_f', password: 'NewPass456' });
+  const newPwWorks = await finn.evaluate(() => wayMode);
+  record('reset', 'New password works', newPwWorks === 'ready');
+  await finn.click('#wayDoneBtn').catch(() => {});
+
+  // ══════════ Persisted session: sign in, "close the app", reopen offline ══════════
+  const { page: pam, ctx: pamCtx } = await newPage();
+  await signUp(pam, { name: 'Pam Persisted', username: 'pam_p', password: 'PamPass123' });
+  await leadApprove(lead, 'pam_p');
+  await pam.waitForTimeout(600);
+  const pamBeforeClose = await pam.evaluate(() => wayMode);
+  await pam.close(); // "closing the app"
+  const pam2 = await pamCtx.newPage();
+  await pamCtx.setOffline(true); // "reopen offline"
+  await pam2.goto(APP_URL, { waitUntil: 'load' }).catch(() => {});
+  await pam2.waitForTimeout(800);
+  const pamAfterOfflineReopen = await pam2.evaluate(() => ({ hasSession: !!accountSession, name: accountSession && accountSession.name, online: navigator.onLine }));
+  record('persist', 'Sign in -> close app -> reopen OFFLINE -> still signed in', pamBeforeClose === 'ready' && pamAfterOfflineReopen.hasSession && pamAfterOfflineReopen.name === 'Pam Persisted' && !pamAfterOfflineReopen.online, pamAfterOfflineReopen);
+  await pamCtx.setOffline(false);
+
+  // ══════════ One session per account: second device signs the first out ══════════
+  const { page: dev1 } = await newPage();
+  await signUp(dev1, { name: 'Sam Shared', username: 'sam_shared', password: 'SamPass123' });
+  await leadApprove(lead, 'sam_shared');
+  await dev1.waitForTimeout(600);
+  await dev1.click('#wayDoneBtn').catch(() => {});
+  // Give dev1 an unsent entry before it gets kicked, to confirm it's kept.
+  await dev1.evaluate(() => { matches.push({ id: 'e2e_fb_unsent_1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false, scouterId: accountSession.scouterId, deviceId, sessionId: accountSession.sessionId }); save(LS_MATCHES, matches); });
+
+  const { page: dev2 } = await newPage();
+  await signIn(dev2, { username: 'sam_shared', password: 'SamPass123' });
+  const dev2SignedIn = await dev2.evaluate(() => wayMode);
+  // dev1's live session-watcher fires on the server-confirmed change.
+  await dev1.waitForTimeout(1500);
+  const dev1AfterKick = await dev1.evaluate(() => ({ hasSession: !!accountSession, unsentKept: matches.some(m => m.id === 'e2e_fb_unsent_1' && !m.sent) }));
+  record('session', 'Second device signs in -> first device is signed out, unsent entry kept', dev2SignedIn === 'ready' && !dev1AfterKick.hasSession && dev1AfterKick.unsentKept, { dev2SignedIn, dev1AfterKick });
+
+  // ══════════ Deactivate while online ══════════
+  await leadDeactivate(lead, 'sam_shared');
+  await dev2.waitForTimeout(1500);
+  const dev2AfterDeactivate = await dev2.evaluate(() => !!accountSession);
+  record('deactivate', 'Lead deactivates an active, online account -> it is signed out immediately', !dev2AfterDeactivate);
+
+  // ══════════ First-time device, never signed in, offline ══════════
+  const { ctx: freshCtx } = await newPage(); // loads once online so the service worker/assets are cached
+  const freshPage2 = await freshCtx.newPage();
+  await freshCtx.setOffline(true);
+  await freshPage2.goto(APP_URL, { waitUntil: 'load' }).catch(() => {});
+  await freshPage2.waitForTimeout(500);
+  await openWhoAreYou(freshPage2);
+  const freshOfflineMode = await freshPage2.evaluate(() => wayMode);
+  const freshOfflineText = await freshPage2.locator('#wayOfflineFirstCard').textContent().catch(() => '');
+  record('offline-first', 'A device that has never signed in, offline, shows "Sign in needs internet"', freshOfflineMode === 'offline-new' && freshOfflineText.toLowerCase().includes('internet'), { freshOfflineMode, freshOfflineText });
+  await freshCtx.setOffline(false);
+
+  record('errors', 'No page errors on the lead device', leadErrors.length === 0, leadErrors);
+  record('errors', 'No page errors on Mia\'s device', miaErrors.length === 0, miaErrors);
+} catch (err) {
+  record('FATAL', 'Script crashed', false, err.stack || err.message);
+}
+
+await browser.close();
+
+console.log('\n' + '='.repeat(70));
+const passCount = results.filter(r => r.pass).length;
+console.log(`TOTAL: ${results.length}, PASS: ${passCount}, FAIL: ${results.length - passCount}`);
+if (passCount < results.length) {
+  console.log('\nFAILURES:');
+  results.filter(r => !r.pass).forEach(r => console.log(`  [${r.step}] ${r.name}`));
+  process.exit(1);
+}

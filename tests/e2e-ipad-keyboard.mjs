@@ -47,6 +47,23 @@ async function goScoutStep(page, step) {
   await page.click(`#page-scout .step-nav button[data-step="${step}"]`);
   await page.waitForTimeout(100);
 }
+// performActualSave() requires a signed-in account (scouter accounts are
+// real Firebase sign-in now) — these touch-device checks are about
+// save/reload/edit UI behavior, not accounts, so a seeded local session is
+// enough to get past the guard, same approach as e2e-event-day.mjs.
+async function signInLocally(page, name, username) {
+  await page.evaluate(({ name, username }) => {
+    beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role: 'scouter', isOwner: false });
+  }, { name, username });
+}
+// WebKit (unlike Chromium) surfaces Firestore's long-polling Listen
+// channel being aborted on context.close()/navigation as a page error —
+// "due to access control checks" — not a real app bug, just how WebKit
+// reports an in-flight XHR getting cut off. Only a signed-in page (one
+// with a live startSessionWatcher() listener) can ever produce this.
+function isBenignFirestoreAbort(msg) {
+  return /google\.firestore\.v1\.Firestore\/Listen\/channel/.test(msg) && /access control checks/.test(msg);
+}
 async function setStart(page, alliance) {
   await page.waitForTimeout(150);
   await page.click('#set-start-btn');
@@ -178,10 +195,13 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
       scannerClosedBeforeShown.scannerOverlayDisplay === 'none' && scannerClosedBeforeShown.whoAreYouDisplay === 'block',
       scannerClosedBeforeShown);
 
-    const fontSize = await page1.evaluate(() => parseFloat(getComputedStyle(document.getElementById('way-scouterName')).fontSize));
-    record(`${iPadLabel}: #way-scouterName font-size is >= 16px (iOS auto-zooms inputs below that on focus)`, fontSize >= 16, { fontSize });
+    // A fresh, never-signed-in, online device lands on the sign-in card —
+    // #waySignInUsername is the Who-Are-You overlay's first real text input
+    // now (the old free-text #way-scouterName no longer exists).
+    const fontSize = await page1.evaluate(() => parseFloat(getComputedStyle(document.getElementById('waySignInUsername')).fontSize));
+    record(`${iPadLabel}: #waySignInUsername font-size is >= 16px (iOS auto-zooms inputs below that on focus)`, fontSize >= 16, { fontSize });
 
-    await tapTypeCheck(page1, `${iPadLabel}: Who-Are-You name input: tap focuses it and accepts typed text`, '#way-scouterName', 'iPad Tester');
+    await tapTypeCheck(page1, `${iPadLabel}: Who-Are-You username input: tap focuses it and accepts typed text`, '#waySignInUsername', 'iPad Tester');
     await ctx1.close();
 
     // ══════════ TEST 2: Lead PIN input ══════════
@@ -310,10 +330,11 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
     const ctx4c = await browser.newContext({ ...profile });
     const page4c = await ctx4c.newPage();
     const pageErrors4c = [];
-    page4c.on('pageerror', err => pageErrors4c.push(err.message));
+    page4c.on('pageerror', err => { if (!isBenignFirestoreAbort(err.message)) pageErrors4c.push(err.message); });
     page4c.on('dialog', d => d.accept());
     await page4c.goto(LIVE_URL, { waitUntil: 'load' });
     await page4c.waitForTimeout(300);
+    await signInLocally(page4c, 'iPad Rating Tester', 'ipadratingtester' + shotSuffix);
 
     async function revealManualEntryAndGoToEndgame(page) {
       await page.click('nav button[data-page="scout"]');
@@ -479,10 +500,11 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
     const ctx4e = await browser.newContext({ ...profile });
     const page4e = await ctx4e.newPage();
     const pageErrors4e = [];
-    page4e.on('pageerror', err => pageErrors4e.push(err.message));
+    page4e.on('pageerror', err => { if (!isBenignFirestoreAbort(err.message)) pageErrors4e.push(err.message); });
     page4e.on('dialog', d => d.accept());
     await page4e.goto(LIVE_URL, { waitUntil: 'load' });
     await page4e.waitForTimeout(300);
+    await signInLocally(page4e, 'iPad Reopen Tester', 'ipadreopentester' + shotSuffix);
 
     async function captureDraftState4e(page) {
       return page.evaluate(() => ({

@@ -1,0 +1,209 @@
+// BIOBUZZ Scouter Accounts — Firestore security rules.
+//
+// The web config (apiKey etc.) is PUBLIC — these rules are the actual
+// security boundary, not the config. Three collections, deliberately
+// decoupled so a password reset (which must create a brand-new Firebase
+// Auth account on the free Spark plan — there is no server-side "change
+// this user's password" without Cloud Functions/Admin SDK, and no real
+// email to send a reset link to) never has to touch a student's
+// `scouters` document or its history:
+//
+//   usernames/{usernameLower}  { scouterId, uid, authEmail, createdAt }
+//     - Looked up BY USERNAME, unauthenticated, to resolve the hidden
+//       authEmail before sign-in even happens (readable by anyone — it
+//       holds no more than what the student already publicly chose when
+//       they typed a username).
+//
+//   resetRequests/{usernameLower}  { requestedAt }
+//     - A "forgot password" tap writes HERE, not to the scouters doc
+//       directly — a student who forgot their password is, by
+//       definition, not signed in, and every scouters/ write requires
+//       being authenticated as that exact account. This collection holds
+//       nothing sensitive (no PII, no secrets, just "someone claiming to
+//       be this username wants a reset") and is intentionally writable
+//       by anyone, so a logged-out student can flag it; the lead reads
+//       it, cross-references the username, and is the one who actually
+//       flips scouters/{id}.resetAllowed (a real authenticated write).
+//       Worst case for abuse is noise in the lead's Reset-requests list,
+//       never an account compromise.
+//     - get is PUBLIC (not just lead-only): completePasswordReset() runs
+//       while the student is logged out by definition — the scouters
+//       doc itself requires being signed in as that exact account to
+//       read, which is impossible here, so this publicly-gettable,
+//       single-document (never listable) doc is the ONLY way a
+//       logged-out client can confirm "yes, the lead actually allowed
+//       this" before creating a new Auth account.
+//     - Either side can create this doc first: a student taps "Forgot
+//       password" (requestedAt only) before any lead action exists, OR a
+//       lead taps "Allow password reset" (allowed only) pre-emptively.
+//     - Updating an existing doc: the student's own field is
+//       requestedAt only; the lead's own field (flipping `allowed`,
+//       mirrored from scouters/{id}.resetAllowed since THAT doc can't be
+//       read by a logged-out client) is lead-only.
+//
+//   authLinks/{uid}  { scouterId }
+//     - A reverse lookup: "which scouterId does THIS Firebase Auth
+//       account currently control." Firestore rules can't query "find my
+//       document" when you don't know its ID, and there's no Admin SDK
+//       here to set custom claims — so every authenticated action reads
+//       its own authLinks/{request.auth.uid} doc first to find its
+//       scouterId, then every scouters/ rule re-checks that link via
+//       get(), never trusting a client-supplied scouterId on its own.
+//     - A password reset creates a NEW authLinks doc for the NEW uid,
+//       pointing at the SAME scouterId as before — the OLD uid's link
+//       just becomes unused (not deleted; harmless, and simpler/safer
+//       than trying to delete another account's own doc from rules).
+//
+//   scouters/{scouterId}  (scouterId is a random id, NOT the Firebase uid)
+//     { name, username, status, role, isOwner, sessionId, deviceId,
+//       sessionChangedAt, resetRequested, resetRequestedAt, resetAllowed,
+//       createdAt, approvedAt, deactivatedAt, renamedAt }
+//     - status: 'pending' | 'active' | 'deactivated' | 'denied'
+//     - role: 'scouter' | 'lead'
+//     - isOwner / role / username / createdAt are IMMUTABLE after create
+//       via these rules — the only way to become a lead or the owner is
+//       the one-time manual edit in the Firebase Console described in
+//       the setup notes (the Console authenticates as project owner and
+//       bypasses these rules entirely by design, which is the standard,
+//       well-documented bootstrap pattern for a backend-less app) — EXCEPT
+//       role, which an owner may promote/demote via a dedicated rule below.
+//     - A scouter may update only resetRequested/resetRequestedAt and
+//       sessionId/deviceId/sessionChangedAt/lastSignInAt on their OWN doc
+//       (the latter is what "one session per account" actually is:
+//       signing in just means writing a fresh sessionId, which every
+//       other device is listening for and treats as "someone else signed
+//       in, sign out").
+//     - A lead may update status/sessionId/deactivatedAt/resetAllowed/
+//       name/renamedAt on ANY non-owner doc (approve/deny/deactivate/
+//       reactivate/rename/allow-reset/sign-out-everywhere). An owner may
+//       additionally update status/sessionId on OTHER lead accounts
+//       (deactivate/reactivate a fellow lead) but never isOwner, and
+//       owners are never deactivatable via the app at all (simpler than
+//       an unsupported aggregate COUNT check, and trivially satisfies
+//       "never deactivate the last active owner").
+//
+// No entries/pits ever touch Firestore — scouting stays fully offline;
+// only accounts/sessions/roster metadata sync online, before/between
+// events.
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myLinkDoc() { return get(/databases/$(database)/documents/authLinks/$(request.auth.uid)); }
+    function myScouterId() { return myLinkDoc().data.scouterId; }
+    function myScouterDoc() { return get(/databases/$(database)/documents/scouters/$(myScouterId())); }
+    function amActiveLead() {
+      return signedIn() && exists(/databases/$(database)/documents/authLinks/$(request.auth.uid))
+        && myScouterDoc().data.role == 'lead' && myScouterDoc().data.status == 'active';
+    }
+    function amActiveOwner() {
+      return amActiveLead() && myScouterDoc().data.isOwner == true;
+    }
+    function isOwnScouterId(scouterId) {
+      return signedIn() && exists(/databases/$(database)/documents/authLinks/$(request.auth.uid))
+        && myScouterId() == scouterId;
+    }
+
+    match /usernames/{usernameLower} {
+      // Public read: resolving a username to its hidden authEmail has to
+      // work BEFORE sign-in (that's the whole point of this doc).
+      allow get: if true;
+      // list is never needed (the app only ever gets by exact username);
+      // leaving it disallowed by default also means no one can enumerate
+      // every username in the roster this way.
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['scouterId', 'uid', 'authEmail', 'createdAt']);
+
+      // Password reset completion ONLY: same scouterId, new uid/authEmail,
+      // and the reset must have actually been lead-approved first.
+      allow update: if signedIn()
+        && request.resource.data.scouterId == resource.data.scouterId
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'authEmail'])
+        && get(/databases/$(database)/documents/scouters/$(resource.data.scouterId)).data.resetAllowed == true;
+
+      allow delete: if false;
+    }
+
+    match /authLinks/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if signedIn() && request.auth.uid == uid && !exists(/databases/$(database)/documents/authLinks/$(uid));
+      allow update, delete: if false;
+    }
+
+    match /resetRequests/{usernameLower} {
+      allow get: if true;
+      allow list: if amActiveLead();
+      allow create: if request.resource.data.keys().hasOnly(['requestedAt'])
+        || (amActiveLead() && request.resource.data.keys().hasOnly(['allowed']));
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['requestedAt'])
+        || (amActiveLead() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allowed']));
+      allow delete: if amActiveLead();
+    }
+
+    match /scouters/{scouterId} {
+      // A scouter reads only their own doc; any active lead can read any
+      // doc (needed for the Scouters screen's live lists).
+      allow get: if isOwnScouterId(scouterId) || amActiveLead();
+      // Listing/querying the whole collection (Pending/Active/
+      // Deactivated/Reset-requests lists) is lead-only.
+      allow list: if amActiveLead();
+
+      allow create: if signedIn()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.role == 'scouter'
+        && request.resource.data.isOwner == false
+        && request.resource.data.resetRequested == false
+        && request.resource.data.resetAllowed == false
+        && request.resource.data.keys().hasAll(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetAllowed', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetRequestedAt', 'resetAllowed', 'createdAt']);
+
+      // Self-service update: only your own doc, only the fields that
+      // represent "I signed in" (fresh session) or "please reset my
+      // password" — never status/role/isOwner/username/name.
+      allow update: if isOwnScouterId(scouterId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['sessionId', 'sessionChangedAt', 'deviceId', 'lastSignInAt', 'resetRequested', 'resetRequestedAt'])
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.isOwner == resource.data.isOwner
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.name == resource.data.name;
+
+      // Lead update: approve/deny/deactivate/reactivate/rename/allow-
+      // reset/sign-out-everywhere on any non-lead (scouter) doc, or on a
+      // fellow lead's status/session if (and only if) the actor is the
+      // owner — and never touching isOwner/username/role/createdAt, and
+      // never deactivating the last remaining active owner.
+      allow update: if amActiveLead()
+        && request.resource.data.isOwner == resource.data.isOwner
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'sessionId', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
+        && (
+          resource.data.role == 'scouter'
+          || (amActiveOwner() && !(resource.data.isOwner == true && request.resource.data.status != 'active'))
+        );
+
+      // Owner-only: promote a scouter to lead, or demote a non-owner lead
+      // back to scouter — role is the ONLY field this touches, and isOwner
+      // can never be part of it (so this can never create a second
+      // owner — that stays a one-time manual Console edit, see setup
+      // notes). Never applies to an owner's own doc.
+      allow update: if amActiveOwner()
+        && resource.data.isOwner == false
+        && request.resource.data.isOwner == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
+
+      allow delete: if false;
+    }
+  }
+}
