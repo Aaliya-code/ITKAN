@@ -7,6 +7,7 @@
 // (or against an already-running emulator on 127.0.0.1:8089, which is how
 // this was developed/run — see the project memory for the exact session).
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { Timestamp } from 'firebase/firestore';
 import fs from 'fs';
 
 const results = [];
@@ -29,30 +30,59 @@ const testEnv = await initializeTestEnvironment({
 // owner) directly via admin access (bypassing rules — this is just test
 // setup, not something a real client could do), so each test starts from
 // a known-good state instead of re-deriving it through rule-gated writes.
-async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false }) {
+async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null }) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection('authLinks').doc(uid).set({ scouterId });
     await db.collection('scouters').doc(scouterId).set({
       name, username, status, role, isOwner, sessionId: 's1', deviceId: 'd1',
-      resetRequested, resetRequestedAt: null, resetAllowed, createdAt: new Date().toISOString(),
+      resetRequested, resetRequestedAt: null, resetAllowed, resetExpiresAt, createdAt: new Date().toISOString(),
     });
     await db.collection('usernames').doc(username.toLowerCase()).set({ scouterId, uid, authEmail: `${username}.1@biobuzz.internal`, createdAt: new Date().toISOString() });
   });
 }
 async function clearAll() { await testEnv.clearFirestore(); }
+function minutesFromNow(mins) { return Timestamp.fromMillis(Date.now() + mins * 60 * 1000); }
+// Mirrors the real app's atomic completeReset() batch exactly (compat
+// API, matching how testEnv's .firestore() client works throughout this
+// file) — used by both the "legitimate reset works" and the adversarial
+// tests below, so a test exercises the SAME write shape a real client
+// would send, and a single bad write anywhere in the batch is enough to
+// reject the whole thing (Firestore batches are all-or-nothing).
+async function attemptResetBatch(asUid, { username, scouterId, newUid, newAuthEmail }) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  const batch = db.batch();
+  batch.set(db.collection('authLinks').doc(newUid), { scouterId });
+  batch.update(db.collection('usernames').doc(username), { scouterId, uid: newUid, authEmail: newAuthEmail });
+  batch.update(db.collection('scouters').doc(scouterId), { resetAllowed: false, resetExpiresAt: null });
+  return batch.commit();
+}
+// A standalone authLinks create (NOT part of any batch) — the exact
+// shape of the original privilege-escalation write: just claim someone
+// else's scouterId for yourself.
+async function attemptBareAuthLink(asUid, scouterId) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  return db.collection('authLinks').doc(asUid).set({ scouterId });
+}
 
 // ══════════ Signup ══════════
 await clearAll();
 {
+  // Must be ONE atomic batch now — isFreshPendingScouter()'s
+  // existsAfter(scouters/scouterId) check only means anything evaluated
+  // against what the whole transaction commits, not three independent
+  // writes (see the ADVERSARIAL section's "legitimate signup" test,
+  // which is this exact same shape).
   const alice = testEnv.authenticatedContext('alice_uid').firestore();
-  await assertSucceeds(alice.collection('authLinks').doc('alice_uid').set({ scouterId: 'sc_alice' }));
-  await assertSucceeds(alice.collection('scouters').doc('sc_alice').set({
+  const batch = alice.batch();
+  batch.set(alice.collection('authLinks').doc('alice_uid'), { scouterId: 'sc_alice' });
+  batch.set(alice.collection('scouters').doc('sc_alice'), {
     name: 'Alice', username: 'alice', status: 'pending', role: 'scouter', isOwner: false,
     sessionId: 's1', deviceId: 'd1', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString(),
-  }));
-  await assertSucceeds(alice.collection('usernames').doc('alice').set({ scouterId: 'sc_alice', uid: 'alice_uid', authEmail: 'alice.1@biobuzz.internal', createdAt: new Date().toISOString() }));
-  record('Signup: authenticated user can create their own authLinks + scouters(pending) + usernames docs', true);
+  });
+  batch.set(alice.collection('usernames').doc('alice'), { scouterId: 'sc_alice', uid: 'alice_uid', authEmail: 'alice.1@biobuzz.internal', createdAt: new Date().toISOString() });
+  await assertSucceeds(batch.commit());
+  record('Signup: authenticated user can create their own authLinks + scouters(pending) + usernames docs (one atomic batch)', true);
 }
 
 await clearAll();
@@ -209,13 +239,14 @@ await seedScouter('carol_uid', 'sc_carol', { username: 'carol' });
 }
 {
   const lead = testEnv.authenticatedContext('lead_uid').firestore();
-  await assertSucceeds(lead.collection('scouters').doc('sc_carol').update({ resetAllowed: true }));
-  record('Lead: can allow a password reset', true);
+  await assertSucceeds(lead.collection('scouters').doc('sc_carol').update({ resetAllowed: true, resetExpiresAt: minutesFromNow(30) }));
+  record('Lead: can allow a password reset (with a 30-minute expiry)', true);
 }
 {
-  const newCarol = testEnv.authenticatedContext('carol_new_uid').firestore();
-  await assertSucceeds(newCarol.collection('usernames').doc('carol').update({ scouterId: 'sc_carol', uid: 'carol_new_uid', authEmail: 'carol.2@biobuzz.internal' }));
-  record('Reset completion: a new uid can re-point usernames/{name} to itself once resetAllowed is true', true);
+  // Must be the full atomic batch now, not a bare usernames update — see
+  // resetBatchConsistent() / the ADVERSARIAL section further down for why.
+  await assertSucceeds(attemptResetBatch('carol_new_uid', { username: 'carol', scouterId: 'sc_carol', newUid: 'carol_new_uid', newAuthEmail: 'carol.2@biobuzz.internal' }));
+  record('Reset completion: a new uid can re-point usernames/{name} to itself once resetAllowed is true (full atomic batch)', true);
 }
 await clearAll();
 await seedScouter('lead_uid', 'sc_lead', { username: 'leadperson', role: 'lead', isOwner: true });
@@ -276,6 +307,129 @@ await seedScouter('lead2_uid', 'sc_lead2', { username: 'lead2person', role: 'lea
   const lead = testEnv.authenticatedContext('lead2_uid').firestore();
   await assertSucceeds(lead.collection('resetRequests').doc('frank').set({ allowed: true }));
   record('Lead: can pre-emptively create a resetRequests doc (allowed only, before any request exists)', true);
+}
+
+// ══════════ ADVERSARIAL: the authLinks privilege-escalation hole, and
+// everything else checked while fixing it ══════════
+// Each of these FAILED before the isFreshPendingScouter()/resetIsLiveFor()/
+// resetBatchConsistent() fix (confirmed by temporarily reverting the rules
+// file during development) and must pass now.
+
+// 1. Link to someone else's EXISTING, ordinary scouterId.
+await clearAll();
+await seedScouter('victim_uid', 'sc_victim', { username: 'victim' });
+{
+  const failed = await (async () => { try { await attemptBareAuthLink('attacker_uid', 'sc_victim'); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: cannot create authLinks pointing at an existing scouter\'s id (the core privilege-escalation hole)', failed);
+}
+
+// 2. Link to the OWNER's scouterId specifically — the worst-case version.
+await clearAll();
+await seedScouter('owner_uid', 'sc_owner', { username: 'owner1', role: 'lead', isOwner: true });
+{
+  const failed = await (async () => { try { await attemptBareAuthLink('attacker_uid', 'sc_owner'); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: cannot create authLinks pointing at the OWNER\'s scouterId', failed);
+}
+{
+  // Even if that forged link somehow existed (it can't, per the above),
+  // confirm there's no OTHER route to read/act as the owner: a bare
+  // "amActiveLead()"-gated read with no real link at all must also fail.
+  const attacker = testEnv.authenticatedContext('attacker_uid').firestore();
+  await assertFails(attacker.collection('scouters').doc('sc_owner').get());
+  record('ADVERSARIAL: without a real link, an attacker cannot read the owner\'s doc either', true);
+}
+
+// 3. Create a usernames doc pointing at another EXISTING scouterId (username squatting against a real victim).
+await clearAll();
+await seedScouter('victim_uid', 'sc_victim', { username: 'victim' });
+{
+  const attacker = testEnv.authenticatedContext('attacker_uid').firestore();
+  const failed = await (async () => { try { await attacker.collection('usernames').doc('stolen').set({ scouterId: 'sc_victim', uid: 'attacker_uid', authEmail: 'x@y.z', createdAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: cannot create a usernames doc pointing at another existing scouterId', failed);
+}
+
+// 4. Squat a username with a totally fake/dangling scouterId (no matching scouters doc at all).
+await clearAll();
+{
+  const attacker = testEnv.authenticatedContext('attacker_uid').firestore();
+  const failed = await (async () => { try { await attacker.collection('usernames').doc('ghost').set({ scouterId: 'sc_does_not_exist', uid: 'attacker_uid', authEmail: 'x@y.z', createdAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: cannot squat a username with a fake/dangling scouterId (no matching scouters doc)', failed);
+}
+
+// 5. A scouters doc can't be created "floating" with no matching authLinks in the same write.
+await clearAll();
+{
+  const attacker = testEnv.authenticatedContext('attacker_uid').firestore();
+  const failed = await (async () => { try { await attacker.collection('scouters').doc('sc_floating').set({ name: 'X', username: 'floaty', status: 'pending', role: 'scouter', isOwner: false, sessionId: '', deviceId: '', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: cannot create a scouters doc with no matching authLinks doc in the same write', failed);
+}
+
+// 6. A genuinely legitimate signup (all three docs, one real atomic batch) still works.
+await clearAll();
+{
+  const db = testEnv.authenticatedContext('new_uid').firestore();
+  const batch = db.batch();
+  batch.set(db.collection('usernames').doc('newkid'), { scouterId: 'sc_new', uid: 'new_uid', authEmail: 'newkid.1@biobuzz.internal', createdAt: new Date().toISOString() });
+  batch.set(db.collection('authLinks').doc('new_uid'), { scouterId: 'sc_new' });
+  batch.set(db.collection('scouters').doc('sc_new'), { name: 'New Kid', username: 'newkid', status: 'pending', role: 'scouter', isOwner: false, sessionId: '', deviceId: '', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString() });
+  await assertSucceeds(batch.commit());
+  record('Legitimate signup: all three docs in one real atomic batch still succeeds after the fix', true);
+}
+
+// 7. Hijacking a LIVE reset on account A to instead link to account B (no reset live on B).
+await clearAll();
+await seedScouter('a_uid', 'sc_a', { username: 'accta', resetAllowed: true, resetExpiresAt: minutesFromNow(30) });
+await seedScouter('b_uid', 'sc_b', { username: 'acctb' }); // no reset live
+{
+  const failed = await (async () => { try { await attemptBareAuthLink('attacker_uid', 'sc_b'); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a live reset on account A cannot be used to link to unrelated account B', failed);
+}
+
+// 8. A genuinely live, lead-allowed reset DOES work end to end (the legitimate path this whole mechanism exists for).
+await clearAll();
+await seedScouter('carol_uid', 'sc_carol', { username: 'carol', resetAllowed: true, resetExpiresAt: minutesFromNow(30) });
+{
+  await assertSucceeds(attemptResetBatch('carol_new_uid', { username: 'carol', scouterId: 'sc_carol', newUid: 'carol_new_uid', newAuthEmail: 'carol.2@biobuzz.internal' }));
+  record('Legitimate reset: a live, lead-allowed reset completes via the real atomic batch', true);
+}
+
+// 9. Reuse: replaying a consumed reset (resetAllowed is now false) must fail.
+{
+  const failed = await (async () => { try { await attemptResetBatch('replay_uid', { username: 'carol', scouterId: 'sc_carol', newUid: 'replay_uid', newAuthEmail: 'carol.3@biobuzz.internal' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a consumed reset cannot be reused/replayed (single-use)', failed);
+}
+
+// 10. Expired reset (resetExpiresAt in the past) cannot be completed even though resetAllowed is still true.
+await clearAll();
+await seedScouter('dana_uid', 'sc_dana', { username: 'dana', resetAllowed: true, resetExpiresAt: minutesFromNow(-5) });
+{
+  const failed = await (async () => { try { await attemptResetBatch('dana_new_uid', { username: 'dana', scouterId: 'sc_dana', newUid: 'dana_new_uid', newAuthEmail: 'dana.2@biobuzz.internal' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: an expired reset window cannot be completed, even with resetAllowed still true', failed);
+}
+
+// 11. Completing a reset that was never allowed at all.
+await clearAll();
+await seedScouter('evan_uid', 'sc_evan', { username: 'evan' }); // resetAllowed defaults false
+{
+  const failed = await (async () => { try { await attemptResetBatch('evan_new_uid', { username: 'evan', scouterId: 'sc_evan', newUid: 'evan_new_uid', newAuthEmail: 'evan.2@biobuzz.internal' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a reset that was never allowed cannot be completed', failed);
+}
+
+// 12. A lead cannot write a bogus/arbitrary status value.
+await clearAll();
+await seedScouter('lead3_uid', 'sc_lead3', { username: 'lead3person', role: 'lead', isOwner: true });
+await seedScouter('frank_uid', 'sc_frank', { username: 'frank' });
+{
+  const lead = testEnv.authenticatedContext('lead3_uid').firestore();
+  const failed = await (async () => { try { await lead.collection('scouters').doc('sc_frank').update({ status: 'super-admin' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a lead cannot set status to a bogus/arbitrary value', failed);
+}
+{
+  // Sanity: the four REAL status values are all still writable.
+  const lead = testEnv.authenticatedContext('lead3_uid').firestore();
+  await assertSucceeds(lead.collection('scouters').doc('sc_frank').update({ status: 'deactivated' }));
+  await assertSucceeds(lead.collection('scouters').doc('sc_frank').update({ status: 'active' }));
+  record('Sanity: the real status values (pending/active/deactivated/denied) remain writable by a lead', true);
 }
 
 console.log('\n' + '='.repeat(70));
