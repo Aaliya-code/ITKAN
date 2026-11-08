@@ -56,13 +56,29 @@
 //       same transaction" closes that.
 //
 //   scouters/{scouterId}  (scouterId is a random id, NOT the Firebase uid)
-//     { name, username, status, role, isOwner, sessionId, deviceId,
-//       sessionChangedAt, resetRequested, resetRequestedAt, resetAllowed,
-//       resetExpiresAt, resetCode, resetCodeAttempt, createdAt, approvedAt,
-//       deactivatedAt, renamedAt }
+//     { name, username, status, role, isOwner, sessionId, sessionActive,
+//       sessionMode, deviceId, sessionChangedAt, resetRequested,
+//       resetRequestedAt, resetAllowed, resetExpiresAt, resetCode,
+//       resetCodeAttempt, createdAt, approvedAt, deactivatedAt, renamedAt }
 //     - status: 'pending' | 'active' | 'deactivated' | 'denied' (lead
 //       writes are restricted to exactly this set — so a bogus status
 //       value can never be written at all).
+//     - ONE SESSION PER ACCOUNT, FIRST SESSION WINS (sessionCurrentlyActive()):
+//       sessionActive/sessionMode ('installed'|'browser')/lastSeenAt
+//       together decide whether a NEW sign-in is refused. An installed
+//       session never expires on its own (must keep working offline at an
+//       event); a browser session's lastSeenAt heartbeat (every 60s,
+//       serverTimestamp() only — never client-supplied, so a client can't
+//       fake freshness) frees the slot automatically ~3 minutes after the
+//       tab closes/goes offline. Starting a session, heartbeating it, and
+//       ending it are three SEPARATE self-update rules below, each with
+//       its own precondition — not one generic "update your own session
+//       fields" rule — because each has a different one: starting
+//       requires no OTHER active session; heartbeating and ending both
+//       require THIS device to already hold the current one (checked via
+//       sessionId equality for ending, so a queued offline sign-out that
+//       arrives late can never wrongly end a session someone else has
+//       since started).
 //     - role: 'scouter' | 'lead'
 //     - isOwner / role / username / createdAt are IMMUTABLE after create
 //       via these rules — the only way to become a lead or the owner is
@@ -126,6 +142,27 @@ service cloud.firestore {
     function isOwnScouterId(scouterId) {
       return signedIn() && exists(/databases/$(database)/documents/authLinks/$(request.auth.uid))
         && myScouterId() == scouterId;
+    }
+    // ONE SESSION PER ACCOUNT, FIRST SESSION WINS. "Active" means: the
+    // session is installed (never expires on its own — an installed app
+    // must keep working offline at an event with no way to heartbeat), OR
+    // it's a browser session whose lastSeenAt heartbeat is still within
+    // the last 3 minutes (a closed/crashed browser tab frees the account
+    // automatically once its heartbeat goes stale, with no action needed
+    // from anyone). Takes the doc's data directly (resource.data or
+    // getAfter(...).data) rather than re-fetching — every call site
+    // already has the data in hand.
+    // Firestore rules throw (not just "false") on accessing a map key that
+    // genuinely doesn't exist — unlike JS, there's no implicit undefined.
+    // Every field here is new, so an admin/Console-seeded doc (the owner
+    // bootstrap, or any doc from before this shipped) may simply not have
+    // them yet — 'key' in doc guards each access before it's ever made.
+    function sessionCurrentlyActive(doc) {
+      return ('sessionActive' in doc) && doc.sessionActive == true
+        && (
+          (('sessionMode' in doc) && doc.sessionMode == 'installed')
+          || (('lastSeenAt' in doc) && doc.lastSeenAt is timestamp && doc.lastSeenAt > request.time - duration.value(3, 'm'))
+        );
     }
 
     // A brand-new scouter signup: this scouterId must not have existed
@@ -277,23 +314,68 @@ service cloud.firestore {
         && request.resource.data.isOwner == false
         && request.resource.data.resetRequested == false
         && request.resource.data.resetAllowed == false
-        && request.resource.data.keys().hasAll(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetAllowed', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'resetRequested', 'resetRequestedAt', 'resetAllowed', 'createdAt'])
+        && request.resource.data.sessionActive == false
+        && request.resource.data.keys().hasAll(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'sessionActive', 'resetRequested', 'resetAllowed', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'username', 'status', 'role', 'isOwner', 'sessionId', 'deviceId', 'sessionActive', 'resetRequested', 'resetRequestedAt', 'resetAllowed', 'createdAt'])
         && existsAfter(/databases/$(database)/documents/authLinks/$(request.auth.uid))
         && getAfter(/databases/$(database)/documents/authLinks/$(request.auth.uid)).data.scouterId == scouterId
         && isUsernameConsistent(request.resource.data.username, scouterId);
 
-      // Self-service update: only your own doc, only the fields that
-      // represent "I signed in" (fresh session) or "please reset my
-      // password" — never status/role/isOwner/username/name.
+      // Self-service: request a password-reset flag on your own doc (dead
+      // in the current app — the real forgot-password flow writes to the
+      // separate resetRequests/ collection instead — kept for schema
+      // back-compat, orthogonal to session state below).
       allow update: if isOwnScouterId(scouterId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['sessionId', 'sessionChangedAt', 'deviceId', 'lastSignInAt', 'resetRequested', 'resetRequestedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetRequested', 'resetRequestedAt']);
+
+      // Self-service: START a session (sign-in, the auto-sign-in right
+      // after a lead approves, or right after completing a password
+      // reset). ONE SESSION PER ACCOUNT, FIRST SESSION WINS: refused
+      // outright if sessionCurrentlyActive() is already true for this
+      // doc — the app signs out of Firebase Auth immediately and shows an
+      // alert when this write comes back permission-denied (see
+      // signInAccount()). lastSeenAt must be a timestamp (always
+      // serverTimestamp() from the app — see startSession() — so a client
+      // can never claim to be fresher than request.time really is).
+      allow update: if isOwnScouterId(scouterId)
+        && resource.data.status == 'active'
         && request.resource.data.status == resource.data.status
         && request.resource.data.role == resource.data.role
         && request.resource.data.isOwner == resource.data.isOwner
         && request.resource.data.username == resource.data.username
-        && request.resource.data.name == resource.data.name;
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['sessionActive', 'sessionId', 'sessionMode', 'deviceId', 'lastSeenAt', 'sessionChangedAt', 'lastSignInAt'])
+        && request.resource.data.sessionActive == true
+        && request.resource.data.sessionMode in ['installed', 'browser']
+        && request.resource.data.lastSeenAt is timestamp
+        && !sessionCurrentlyActive(resource.data);
+
+      // Self-service: HEARTBEAT (browser sessions only — installed
+      // sessions never need this). Only the current session holder can
+      // heartbeat — if sessionActive is already false (e.g. the lead
+      // ended it), this fails too, same as everything else self-service.
+      allow update: if isOwnScouterId(scouterId)
+        && ('sessionActive' in resource.data) && resource.data.sessionActive == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
+        && request.resource.data.lastSeenAt is timestamp;
+
+      // Self-service: END your own session (sign-out, or Reset this
+      // device). The app sends sessionId UNCHANGED (not just
+      // sessionActive) — a queued offline sign-out that arrives late,
+      // after someone else has since taken the slot (a new sessionId), is
+      // rejected instead of wrongly ending THEIRS. In practice hasOnly(['sessionActive'])
+      // ALONE already guarantees this (any sessionId VALUE that differs
+      // from the doc's current one counts as a changed key, which isn't
+      // in that list) — the explicit equality check below is deliberate
+      // defense-in-depth on top of that, not the sole thing enforcing it
+      // (verified: removing hasOnly's narrowness, not just the explicit
+      // check, is what actually lets the attack through).
+      allow update: if isOwnScouterId(scouterId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sessionActive'])
+        && ('sessionActive' in resource.data) && resource.data.sessionActive == true
+        && request.resource.data.sessionActive == false
+        && request.resource.data.sessionId == resource.data.sessionId;
 
       // Lead update: approve/deny/deactivate/reactivate/rename/allow-
       // reset/sign-out-everywhere on any non-lead (scouter) doc, or on a
@@ -312,7 +394,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.status in ['pending', 'active', 'deactivated', 'denied']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'sessionId', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
+             .hasOnly(['status', 'sessionId', 'sessionActive', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
         && (
           resource.data.role == 'scouter'
           || (amActiveOwner() && !(resource.data.isOwner == true && request.resource.data.status != 'active'))
@@ -346,9 +428,13 @@ service cloud.firestore {
         && resetBatchConsistent(scouterId)
         && resource.data.resetCode is string
         && request.resource.data.resetCodeAttempt == resource.data.resetCode
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetAllowed', 'resetExpiresAt', 'resetCode', 'resetCodeAttempt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resetAllowed', 'resetExpiresAt', 'resetCode', 'resetCodeAttempt', 'sessionActive'])
         && request.resource.data.resetAllowed == false
-        && request.resource.data.resetCode == null;
+        && request.resource.data.resetCode == null
+        // A reset is often exactly "I lost/can't use my old device" — the
+        // old session must not go on blocking the whole point of
+        // resetting (signing in again) under one-session-first-wins.
+        && request.resource.data.sessionActive == false;
 
       allow delete: if false;
     }

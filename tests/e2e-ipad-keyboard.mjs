@@ -31,6 +31,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
+import { installAutoSignIn, clearAutoSignIn } from './auto-signin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -53,8 +54,18 @@ async function goScoutStep(page, step) {
 // save/reload/edit UI behavior, not accounts, so a seeded local session is
 // enough to get past the guard, same approach as e2e-event-day.mjs.
 async function signInLocally(page, name, username) {
+  // beginAccountSession() -> startSessionWatcher() touches window.FB, which
+  // the Firebase bootstrap module script populates asynchronously — a
+  // fixed waitForTimeout() after goto() isn't always long enough (module
+  // script + vendored SDK parse time varies), so wait on the same promise
+  // the app's own classic-script code waits on before touching window.FB.
+  await page.evaluate(() => window.__fbReadyPromise);
   await page.evaluate(({ name, username }) => {
     beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role: 'scouter', isOwner: false });
+    // Deliberately does NOT force the overlay closed — installAutoSignIn()
+    // seeds a session before the page's own init() ever runs, so the
+    // universal sign-in gate never triggers for these contexts in the
+    // first place; there's nothing to close.
   }, { name, username });
 }
 // WebKit (unlike Chromium) surfaces Firestore's long-polling Listen
@@ -165,7 +176,7 @@ async function tapTypeCheck(page, label, selector, text) {
 
 const iPad = devices['iPad (gen 7)'];
 const iPhone = devices['iPhone 13']; // 390px width, DPR 3, hasTouch, isMobile
-const browser = installMailerGuard(await webkit.launch());
+const browser = installAutoSignIn(installMailerGuard(await webkit.launch()));
 
 // Runs the full WebKit regression suite once per device profile — iPad and
 // iPhone are different enough (viewport, DPR, touch target sizing) that a fix
@@ -174,7 +185,11 @@ const browser = installMailerGuard(await webkit.launch());
 // Chromium Android, Chromium desktop.
 async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
     // ══════════ TEST 1: Setup QR -> Who-Are-You name input ══════════
+    // Genuinely fresh/signed-out — this test specifically exercises the
+    // sign-in CARD itself (font-size, tap-to-focus), so it must NOT use
+    // installAutoSignIn()'s seeded session like every other test here does.
     const ctx1 = await browser.newContext({ ...profile });
+    await clearAutoSignIn(ctx1);
     const page1 = await ctx1.newPage();
     const pageErrors1 = [];
     page1.on('pageerror', err => pageErrors1.push(err.message));
@@ -680,7 +695,7 @@ try {
 // A second, separate real-device-emulation pass — WebKit-on-macOS and
 // Chromium-on-Android are different enough (different touch/selection
 // stacks) that a fix verified only in one isn't verified for the other.
-const androidBrowser = installMailerGuard(await chromium.launch());
+const androidBrowser = installAutoSignIn(installMailerGuard(await chromium.launch()));
 try {
   const pixel5 = devices['Pixel 5'];
   const ctx5 = await androidBrowser.newContext({ ...pixel5 });

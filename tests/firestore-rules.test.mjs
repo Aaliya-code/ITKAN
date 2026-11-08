@@ -30,19 +30,45 @@ const testEnv = await initializeTestEnvironment({
 // owner) directly via admin access (bypassing rules — this is just test
 // setup, not something a real client could do), so each test starts from
 // a known-good state instead of re-deriving it through rule-gated writes.
-async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null, resetCode = null }) {
+async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null, resetCode = null, sessionActive = false, sessionMode = null, lastSeenAt = null, sessionId = 's1' }) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection('authLinks').doc(uid).set({ scouterId });
-    await db.collection('scouters').doc(scouterId).set({
-      name, username, status, role, isOwner, sessionId: 's1', deviceId: 'd1',
+    const doc = {
+      name, username, status, role, isOwner, sessionId, deviceId: 'd1', sessionActive,
       resetRequested, resetRequestedAt: null, resetAllowed, resetExpiresAt, resetCode, createdAt: new Date().toISOString(),
-    });
+    };
+    if (sessionMode !== null) doc.sessionMode = sessionMode;
+    if (lastSeenAt !== null) doc.lastSeenAt = lastSeenAt;
+    await db.collection('scouters').doc(scouterId).set(doc);
     await db.collection('usernames').doc(username.toLowerCase()).set({ scouterId, uid, authEmail: `${username}.1@biobuzz.internal`, createdAt: new Date().toISOString() });
   });
 }
 async function clearAll() { await testEnv.clearFirestore(); }
 function minutesFromNow(mins) { return Timestamp.fromMillis(Date.now() + mins * 60 * 1000); }
+// For session-liveness tests — a fake clock via an explicit past/future
+// Timestamp, never a real wait. sessionCurrentlyActive() compares
+// lastSeenAt against request.time - 3min, so secondsAgo(200) simulates a
+// browser session whose heartbeat went stale 3min20s ago (just past the
+// boundary) without the test ever actually waiting 3 minutes.
+function secondsAgo(secs) { return Timestamp.fromMillis(Date.now() - secs * 1000); }
+// Mirrors the real app's startSession() — the self-service write that
+// claims a session. code param omitted; this is NOT a reset.
+async function attemptStartSession(asUid, scouterId, { sessionId, sessionMode, deviceId = 'd2' }) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  return db.collection('scouters').doc(scouterId).update({
+    sessionActive: true, sessionId, sessionMode, deviceId, lastSeenAt: Timestamp.now(),
+    sessionChangedAt: new Date().toISOString(), lastSignInAt: new Date().toISOString(),
+  });
+}
+async function attemptHeartbeat(asUid, scouterId) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  return db.collection('scouters').doc(scouterId).update({ lastSeenAt: Timestamp.now() });
+}
+async function attemptEndSessionSelf(asUid, scouterId, sessionId) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  return db.collection('scouters').doc(scouterId).update({ sessionActive: false, sessionId });
+}
 // Mirrors the real app's atomic completeReset() batch exactly (compat
 // API, matching how testEnv's .firestore() client works throughout this
 // file) — used by both the "legitimate reset works" and the adversarial
@@ -56,7 +82,7 @@ async function attemptResetBatch(asUid, { username, scouterId, newUid, newAuthEm
   const batch = db.batch();
   batch.set(db.collection('authLinks').doc(newUid), { scouterId });
   batch.update(db.collection('usernames').doc(username), { scouterId, uid: newUid, authEmail: newAuthEmail });
-  batch.update(db.collection('scouters').doc(scouterId), { resetAllowed: false, resetExpiresAt: null, resetCode: null, resetCodeAttempt: code });
+  batch.update(db.collection('scouters').doc(scouterId), { resetAllowed: false, resetExpiresAt: null, resetCode: null, resetCodeAttempt: code, sessionActive: false });
   return batch.commit();
 }
 // A standalone authLinks create (NOT part of any batch) — the exact
@@ -80,7 +106,7 @@ await clearAll();
   batch.set(alice.collection('authLinks').doc('alice_uid'), { scouterId: 'sc_alice' });
   batch.set(alice.collection('scouters').doc('sc_alice'), {
     name: 'Alice', username: 'alice', status: 'pending', role: 'scouter', isOwner: false,
-    sessionId: 's1', deviceId: 'd1', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString(),
+    sessionId: 's1', deviceId: 'd1', sessionActive: false, resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString(),
   });
   batch.set(alice.collection('usernames').doc('alice'), { scouterId: 'sc_alice', uid: 'alice_uid', authEmail: 'alice.1@biobuzz.internal', createdAt: new Date().toISOString() });
   await assertSucceeds(batch.commit());
@@ -153,9 +179,8 @@ await seedScouter('alice_uid', 'sc_alice', { username: 'alice', status: 'pending
   record('Scouter: cannot change their own status', failed);
 }
 {
-  const alice = testEnv.authenticatedContext('alice_uid').firestore();
-  await assertSucceeds(alice.collection('scouters').doc('sc_alice').update({ sessionId: 's2', deviceId: 'd2', sessionChangedAt: new Date().toISOString(), lastSignInAt: new Date().toISOString() }));
-  record('Scouter: CAN update their own sessionId/deviceId/sessionChangedAt (this is what sign-in actually does)', true);
+  await assertSucceeds(attemptStartSession('alice_uid', 'sc_alice', { sessionId: 's2', sessionMode: 'installed', deviceId: 'd2' }));
+  record('Scouter: CAN start a session (sessionActive/sessionId/sessionMode/deviceId/lastSeenAt) — this is what sign-in actually does', true);
 }
 {
   const lead = testEnv.authenticatedContext('lead_uid').firestore();
@@ -361,7 +386,7 @@ await clearAll();
   const batch = db.batch();
   batch.set(db.collection('usernames').doc('newkid'), { scouterId: 'sc_new', uid: 'new_uid', authEmail: 'newkid.1@biobuzz.internal', createdAt: new Date().toISOString() });
   batch.set(db.collection('authLinks').doc('new_uid'), { scouterId: 'sc_new' });
-  batch.set(db.collection('scouters').doc('sc_new'), { name: 'New Kid', username: 'newkid', status: 'pending', role: 'scouter', isOwner: false, sessionId: '', deviceId: '', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString() });
+  batch.set(db.collection('scouters').doc('sc_new'), { name: 'New Kid', username: 'newkid', status: 'pending', role: 'scouter', isOwner: false, sessionId: '', deviceId: '', sessionActive: false, resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString() });
   await assertSucceeds(batch.commit());
   record('Legitimate signup: all three docs in one real atomic batch still succeeds after the fix', true);
 }
@@ -482,7 +507,7 @@ await clearAll();
   batch.set(db.collection('authLinks').doc('jack_uid'), { scouterId: 'sc_jack' });
   batch.set(db.collection('scouters').doc('sc_jack'), {
     name: 'Jack', username: 'jack99', status: 'pending', role: 'scouter', isOwner: false,
-    sessionId: '', deviceId: '', resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString(),
+    sessionId: '', deviceId: '', sessionActive: false, resetRequested: false, resetAllowed: false, createdAt: new Date().toISOString(),
   });
   batch.set(db.collection('usernames').doc('jack99'), { scouterId: 'sc_jack', uid: 'jack_uid', authEmail: 'jack99.1@biobuzz.internal', createdAt: new Date().toISOString() });
   await assertSucceeds(batch.commit());
@@ -504,6 +529,112 @@ await seedScouter('frank_uid', 'sc_frank', { username: 'frank' });
   await assertSucceeds(lead.collection('scouters').doc('sc_frank').update({ status: 'deactivated' }));
   await assertSucceeds(lead.collection('scouters').doc('sc_frank').update({ status: 'active' }));
   record('Sanity: the real status values (pending/active/deactivated/denied) remain writable by a lead', true);
+}
+
+// ══════════ ONE SESSION PER ACCOUNT, FIRST SESSION WINS ══════════
+// 19. Starting a session is refused while an INSTALLED session is active
+// (installed never expires on its own — no lastSeenAt needed at all).
+await clearAll();
+await seedScouter('kay_uid', 'sc_kay', { username: 'kay', sessionActive: true, sessionMode: 'installed', sessionId: 's_old' });
+{
+  const failed = await (async () => { try { await attemptStartSession('kay_uid', 'sc_kay', { sessionId: 's_new', sessionMode: 'browser' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a second sign-in is refused while an INSTALLED session is already active', failed);
+}
+
+// 20. Starting a session is refused while a BROWSER session's heartbeat is
+// still fresh (well within the 3-minute window) — same uid, simulating a
+// second tab/device signing in with the same credentials.
+await clearAll();
+await seedScouter('lee_uid', 'sc_lee', { username: 'lee', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(60), sessionId: 's_old' });
+{
+  const failed = await (async () => { try { await attemptStartSession('lee_uid', 'sc_lee', { sessionId: 's_new', sessionMode: 'browser' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a second sign-in (second tab/device, same account) is refused while a browser session\'s heartbeat is still fresh', failed);
+}
+
+// 21. Fake-clock, not a real wait: once that browser session's heartbeat
+// is more than 3 minutes stale (a closed/crashed tab), a new sign-in is
+// allowed through automatically.
+await clearAll();
+await seedScouter('mo_uid', 'sc_mo', { username: 'mo', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(200), sessionId: 's_old' });
+{
+  await assertSucceeds(attemptStartSession('mo_uid', 'sc_mo', { sessionId: 's_new', sessionMode: 'browser' }));
+  record('A browser session whose heartbeat has gone stale (>3 min, fake clock) frees the slot for a new sign-in automatically', true);
+}
+
+// 22. Signing out properly (sessionActive -> false) frees the slot right away.
+await clearAll();
+await seedScouter('nia_uid', 'sc_nia', { username: 'nia', sessionActive: true, sessionMode: 'installed', sessionId: 's_old' });
+{
+  await assertSucceeds(attemptEndSessionSelf('nia_uid', 'sc_nia', 's_old'));
+  await assertSucceeds(attemptStartSession('nia_uid', 'sc_nia', { sessionId: 's_new', sessionMode: 'browser' }));
+  record('Signing out (ending your own session) immediately allows a new sign-in, even an installed one', true);
+}
+
+// 23. A queued/delayed offline sign-out with a STALE sessionId (someone
+// else has since taken the slot) must NOT be allowed to wrongly end
+// THEIR session — this is exactly the race a late-arriving queued
+// endSessionSelf() write could hit.
+await clearAll();
+await seedScouter('oli_uid', 'sc_oli', { username: 'oli', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(10), sessionId: 's_new_owner' });
+{
+  const failed = await (async () => { try { await attemptEndSessionSelf('oli_uid', 'sc_oli', 's_stale_old'); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a stale/mismatched sessionId cannot end a session someone else has since started (the delayed-offline-signout race)', failed);
+}
+
+// 24. Heartbeat: succeeds for the current session holder, fails once
+// sessionActive is already false (e.g. the lead ended it).
+await clearAll();
+await seedScouter('pat_uid', 'sc_pat', { username: 'pat', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(30), sessionId: 's1' });
+await seedScouter('quinn_uid', 'sc_quinn', { username: 'quinn', sessionActive: false });
+{
+  await assertSucceeds(attemptHeartbeat('pat_uid', 'sc_pat'));
+  record('Heartbeat succeeds for the device that currently holds the session', true);
+}
+{
+  const failed = await (async () => { try { await attemptHeartbeat('quinn_uid', 'sc_quinn'); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: heartbeat fails once sessionActive is already false (nothing left to keep alive)', failed);
+}
+
+// 25. Lead's "End session" (sessionActive -> false, a plain lead-update)
+// immediately frees the slot for a new sign-in — the lost/dead-device
+// escape hatch.
+await clearAll();
+await seedScouter('rex_uid', 'sc_rex', { username: 'rex', sessionActive: true, sessionMode: 'installed', sessionId: 's_lost_device' });
+await seedScouter('leadend_uid', 'sc_leadend', { username: 'leadend_person', role: 'lead', isOwner: true });
+{
+  const lead = testEnv.authenticatedContext('leadend_uid').firestore();
+  await assertSucceeds(lead.collection('scouters').doc('sc_rex').update({ sessionActive: false }));
+  await assertSucceeds(attemptStartSession('rex_uid', 'sc_rex', { sessionId: 's_new_device', sessionMode: 'installed' }));
+  record("Lead's End session immediately frees the slot — the lost/dead-device escape hatch", true);
+}
+
+// 26. A modified client cannot start a session for an account it doesn't
+// own — isOwnScouterId() still gates this, same as every other self-write.
+await clearAll();
+await seedScouter('sal_uid', 'sc_sal', { username: 'sal' });
+await seedScouter('eve_uid', 'sc_eve', { username: 'eve_other' }); // eve_uid's OWN scouterId is sc_eve, not sc_sal
+{
+  const failed = await (async () => { try { await attemptStartSession('eve_uid', 'sc_sal', { sessionId: 'hijack', sessionMode: 'installed' }); return false; } catch (e) { return true; } })();
+  record("ADVERSARIAL: a signed-in user cannot start a session on an account that isn't their own", failed);
+}
+
+// 27. A modified client cannot sneak extra/forbidden fields into a
+// session-start write (e.g. trying to also flip status/role in the same
+// write) — the hasOnly()/unchanged-field checks still apply.
+await clearAll();
+await seedScouter('tam_uid', 'sc_tam', { username: 'tam' });
+{
+  const db = testEnv.authenticatedContext('tam_uid').firestore();
+  const failed = await (async () => {
+    try {
+      await db.collection('scouters').doc('sc_tam').update({
+        sessionActive: true, sessionId: 's1', sessionMode: 'installed', deviceId: 'd1', lastSeenAt: Timestamp.now(),
+        role: 'lead', // smuggled in
+      });
+      return false;
+    } catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: a session-start write cannot smuggle in an unrelated field change (e.g. role) in the same update', failed);
 }
 
 console.log('\n' + '='.repeat(70));

@@ -28,6 +28,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
+import { installAutoSignIn } from './auto-signin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -116,12 +117,26 @@ async function receiveViaImportLink(receiverPage, decodedParts) {
 // the same way ?test=1's own self-tests do, without a real network round
 // trip (harmless even against the live site: it's a no-op Firestore listen
 // on a scouterId that doesn't exist there, never a write).
-async function signInLocally(page, name, username) {
-  await page.evaluate(({ name, username }) => {
-    beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role: 'scouter', isOwner: false });
+async function signInLocally(page, name, username, role = 'scouter') {
+  // beginAccountSession() -> startSessionWatcher() touches window.FB, which
+  // the Firebase bootstrap module script populates asynchronously — a
+  // fixed waitForTimeout() after goto() isn't always long enough (module
+  // script + vendored SDK parse time varies), so wait on the same promise
+  // the app's own classic-script code waits on before touching window.FB.
+  await page.evaluate(() => window.__fbReadyPromise);
+  await page.evaluate(({ name, username, role }) => {
+    beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role, isOwner: role === 'lead' });
     wayMode = 'ready';
     renderWhoAreYou();
-  }, { name, username });
+    // Deliberately does NOT force the overlay closed — renderWhoAreYou()
+    // only updates which CARD is visible inside it, never the overlay's
+    // own display. The Setup-QR-triggered flow (STEP 3) relies on this:
+    // it opens the overlay itself, then calls this to flip it to the
+    // station-picker card, which must stay open and clickable. Every
+    // OTHER caller never has the overlay open in the first place —
+    // installAutoSignIn() seeds a session before the page's own init()
+    // ever runs, so the sign-in gate never triggers for these contexts.
+  }, { name, username, role });
 }
 async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
@@ -132,6 +147,11 @@ async function longPressTitle(page) {
   await page.waitForTimeout(150);
 }
 async function enterLeadMode(page, pin) {
+  // The universal sign-in gate now blocks everything, including the
+  // title's long-press (it sits ABOVE the header, z-index 300 vs 100) —
+  // so a (fake, local) signed-in lead account has to close the gate
+  // FIRST, before the PIN long-press can even be reached.
+  await signInLocally(page, 'E2E Lead', 'e2e_lead', 'lead');
   await longPressTitle(page);
   await page.fill('#pinInput', pin);
   await page.click('#pinSubmitBtn');
@@ -265,7 +285,7 @@ const DUMMY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
 const DUMMY_PNG_PATH = path.join(__dirname, 'dummy.png');
 fs.writeFileSync(DUMMY_PNG_PATH, DUMMY_PNG);
 
-const browser = installMailerGuard(await chromium.launch());
+const browser = installAutoSignIn(installMailerGuard(await chromium.launch()));
 const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
 const aCtx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
 const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6 });
@@ -299,6 +319,12 @@ try {
   await shot(a, '01_scouterA_fresh');
   await shot(b, '01_scouterB_fresh');
 
+  // The universal sign-in gate blocks the title's long-press like
+  // everything else — a (fake, local) session has to close it before the
+  // PIN gate is even reachable, including for this negative (wrong-PIN)
+  // check. enterLeadMode() below re-establishes its own, redundant but
+  // harmless.
+  await signInLocally(lead, 'E2E Lead', 'e2e_lead', 'lead');
   await longPressTitle(lead);
   await lead.fill('#pinInput', '0000');
   await lead.click('#pinSubmitBtn');
@@ -325,6 +351,11 @@ try {
   // Step 2/3 give it a real schedule ("edit" is audited in step 6 instead,
   // once there's a real saved entry to edit).
   console.log('\n=== SCOUTER REACHABILITY AUDIT: scan setup (both entry points), send data, pit ===');
+  // The universal sign-in gate blocks a fresh, never-signed-in device from
+  // reaching ANY of this (Setup QR included) — signInLocally() here is the
+  // exact same (name, username) STEP 2/3 signs B in with again later, so
+  // this is a harmless, idempotent re-establish, not a different identity.
+  await signInLocally(b, 'Scouter B', 'scouterb');
   const notSetUpVisible = await b.locator('#scoutNotSetUpCard').isVisible();
   record('1', 'Scouter: "Not set up yet" card with Scan Setup QR is visible on the Scout tab before any schedule is loaded', notSetUpVisible);
   await b.click('#scoutScanSetupBtn');
@@ -385,6 +416,9 @@ try {
   // less at this point — CSV import happens in step 2, right after this)
   // and 820px (A), plus a one-off 1440px desktop context.
   await shot(lead, '01b_scout_notsetup_390');
+  // Same idempotent-reestablish pattern as B above — A gets this exact
+  // (name, username) again in STEP 2.
+  await signInLocally(a, 'Scouter A', 'scoutera');
   await a.click('nav button[data-page="scout"]');
   await a.waitForTimeout(150);
   await shot(a, '01b_scout_notsetup_820');

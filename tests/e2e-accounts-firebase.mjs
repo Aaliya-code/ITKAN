@@ -85,8 +85,24 @@ const ownerUid = await adminCreateAuthUser('owner1.1@biobuzz-accounts.internal',
 await adminSeedFirestore(ownerUid, 'sc_owner', { username: 'owner1', name: 'Owner Lead', role: 'lead', isOwner: true });
 
 const browser = installMailerGuard(await chromium.launch());
-async function newPage() {
+// Playwright has no built-in way to emulate PWA display-mode — this
+// patches window.matchMedia so '(display-mode: standalone)' reports true
+// BEFORE the page's own scripts ever run, which is all isStandaloneApp()
+// (classic script) and the module script's isInstalledMode both check.
+async function installedModeInitScript(ctx) {
+  await ctx.addInitScript(() => {
+    const orig = window.matchMedia.bind(window);
+    window.matchMedia = (query) => {
+      if (typeof query === 'string' && query.includes('display-mode: standalone')) {
+        return { matches: true, media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } };
+      }
+      return orig(query);
+    };
+  });
+}
+async function newPage({ installed = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  if (installed) await installedModeInitScript(ctx);
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', err => pageErrors.push(err.message));
@@ -185,8 +201,16 @@ async function leadAllowResetAndGetCode(leadPage, username) {
 }
 
 try {
-  // ══════════ Lead device: PIN-unlock + sign in as the seeded owner ══════════
+  // ══════════ Lead device: sign in as the seeded owner (via the universal
+  // sign-in gate, shown automatically at load) + PIN-unlock ══════════
+  // The gate blocks everything, including the title's long-press PIN
+  // trigger, until someone is signed in — so signing in comes FIRST now,
+  // through the gate that's already up, and the PIN unlock (a separate,
+  // purely device-local deviceRole toggle) only happens after.
   const { page: lead, pageErrors: leadErrors } = await newPage();
+  await signIn(lead, { username: 'owner1', password: 'OwnerPass123' });
+  await lead.click('#wayDoneBtn');
+  await lead.waitForTimeout(200);
   await (async () => {
     const box = await lead.locator('#headerTitle').boundingBox();
     await lead.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -197,7 +221,6 @@ try {
   await lead.fill('#pinInput', '8462');
   await lead.click('#pinSubmitBtn');
   await lead.waitForTimeout(200);
-  await signIn(lead, { username: 'owner1', password: 'OwnerPass123' });
   const leadSignedIn = await lead.evaluate(() => ({ role: deviceRole, mode: wayMode, acctRole: accountSession && accountSession.role }));
   record('setup', 'Lead device: PIN unlock + Firebase sign-in as the seeded owner', leadSignedIn.role === 'lead' && leadSignedIn.mode === 'ready' && leadSignedIn.acctRole === 'lead', leadSignedIn);
   await lead.click('#wayDoneBtn').catch(() => {});
@@ -291,37 +314,63 @@ try {
   const gwenAfterWrongCode = await gwen.evaluate(() => ({ mode: wayMode, hasSession: !!accountSession, hint: document.getElementById('wayResetPwHint').textContent }));
   record('reset', 'Wrong reset code is rejected through the real UI, with a clear error, not a silent success', gwenAfterWrongCode.mode === 'resetpw' && !gwenAfterWrongCode.hasSession && gwenAfterWrongCode.hint.length > 0 && gwenAfterWrongCode.hint.toLowerCase() !== 'setting new password…', gwenAfterWrongCode);
 
-  // ══════════ Persisted session: sign in, "close the app", reopen offline ══════════
-  const { page: pam, ctx: pamCtx } = await newPage();
+  // ══════════ Installed persistence: sign in, close, reopen OFFLINE -> still signed in ══════════
+  const { page: pam, ctx: pamCtx } = await newPage({ installed: true });
   await signUp(pam, { name: 'Pam Persisted', username: 'pam_p', password: 'PamPass123' });
   await leadApprove(lead, 'pam_p');
   await pam.waitForTimeout(600);
   const pamBeforeClose = await pam.evaluate(() => wayMode);
   await pam.close(); // "closing the app"
   const pam2 = await pamCtx.newPage();
+  await installedModeInitScript(pamCtx); // addInitScript doesn't apply retroactively to a context's EXISTING pages, but DOES apply to new ones in it — belt-and-suspenders for pam2 specifically
   await pamCtx.setOffline(true); // "reopen offline"
   await pam2.goto(APP_URL, { waitUntil: 'load' }).catch(() => {});
   await pam2.waitForTimeout(800);
   const pamAfterOfflineReopen = await pam2.evaluate(() => ({ hasSession: !!accountSession, name: accountSession && accountSession.name, online: navigator.onLine }));
-  record('persist', 'Sign in -> close app -> reopen OFFLINE -> still signed in', pamBeforeClose === 'ready' && pamAfterOfflineReopen.hasSession && pamAfterOfflineReopen.name === 'Pam Persisted' && !pamAfterOfflineReopen.online, pamAfterOfflineReopen);
+  record('persist', 'Installed: sign in -> close -> reopen OFFLINE -> still signed in', pamBeforeClose === 'ready' && pamAfterOfflineReopen.hasSession && pamAfterOfflineReopen.name === 'Pam Persisted' && !pamAfterOfflineReopen.online, pamAfterOfflineReopen);
   await pamCtx.setOffline(false);
 
-  // ══════════ One session per account: second device signs the first out ══════════
+  // ══════════ Browser-tab persistence: same-tab reload keeps it, a new context (closed tab/window) shows the gate ══════════
+  const { page: bea, ctx: beaCtx } = await newPage();
+  await signUp(bea, { name: 'Bea Browser', username: 'bea_browser', password: 'BeaPass123' });
+  await leadApprove(lead, 'bea_browser');
+  await bea.waitForTimeout(600);
+  await bea.click('#wayDoneBtn').catch(() => {});
+  await bea.reload({ waitUntil: 'load' });
+  await bea.waitForTimeout(500);
+  const beaAfterReload = await bea.evaluate(() => ({ hasSession: !!accountSession, name: accountSession && accountSession.name }));
+  record('persist', 'Browser tab: reloading the SAME tab stays signed in', beaAfterReload.hasSession && beaAfterReload.name === 'Bea Browser', beaAfterReload);
+  await beaCtx.close(); // "closing the tab/window" — sessionStorage is gone with it
+  const { page: bea2 } = await newPage(); // a fresh context = "opening the link again"
+  const beaFreshGate = await bea2.evaluate(() => ({ hasSession: !!accountSession, overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none', wayMode }));
+  record('persist', "Browser tab: closing the tab/window and opening the link again shows the gate (no session restored)", !beaFreshGate.hasSession && beaFreshGate.overlayShown && beaFreshGate.wayMode === 'signin', beaFreshGate);
+
+  // ══════════ ONE SESSION PER ACCOUNT, FIRST SESSION WINS: a second sign-in is refused, not a kick ══════════
   const { page: dev1 } = await newPage();
   await signUp(dev1, { name: 'Sam Shared', username: 'sam_shared', password: 'SamPass123' });
   await leadApprove(lead, 'sam_shared');
   await dev1.waitForTimeout(600);
   await dev1.click('#wayDoneBtn').catch(() => {});
-  // Give dev1 an unsent entry before it gets kicked, to confirm it's kept.
+  // Give dev1 an unsent entry before the second sign-in attempt, to confirm it's kept regardless.
   await dev1.evaluate(() => { matches.push({ id: 'e2e_fb_unsent_1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false, scouterId: accountSession.scouterId, deviceId, sessionId: accountSession.sessionId }); save(LS_MATCHES, matches); });
 
   const { page: dev2 } = await newPage();
   await signIn(dev2, { username: 'sam_shared', password: 'SamPass123' });
-  const dev2SignedIn = await dev2.evaluate(() => wayMode);
-  // dev1's live session-watcher fires on the server-confirmed change.
-  await dev1.waitForTimeout(1500);
-  const dev1AfterKick = await dev1.evaluate(() => ({ hasSession: !!accountSession, unsentKept: matches.some(m => m.id === 'e2e_fb_unsent_1' && !m.sent) }));
-  record('session', 'Second device signs in -> first device is signed out, unsent entry kept', dev2SignedIn === 'ready' && !dev1AfterKick.hasSession && dev1AfterKick.unsentKept, { dev2SignedIn, dev1AfterKick });
+  const dev2Refused = await dev2.evaluate(() => ({
+    mode: wayMode, hasSession: !!accountSession,
+    hint: document.getElementById('waySignInHint').textContent,
+  }));
+  const dev1StillSignedIn = await dev1.evaluate(() => ({ hasSession: !!accountSession, unsentKept: matches.some(m => m.id === 'e2e_fb_unsent_1' && !m.sent) }));
+  record('session', 'First session wins: a second sign-in attempt is refused with a clear message, naming the other session', dev2Refused.mode === 'signin' && !dev2Refused.hasSession
+    && /already signed in/i.test(dev2Refused.hint) && /browser/i.test(dev2Refused.hint), dev2Refused);
+  record('session', "First session wins: the FIRST device's session is untouched, and its unsent entry is kept", dev1StillSignedIn.hasSession && dev1StillSignedIn.unsentKept, dev1StillSignedIn);
+
+  // dev1 signs out for real -> the slot frees up -> dev2's retry now works.
+  await dev1.evaluate(() => endAccountSession());
+  await dev1.waitForTimeout(300);
+  await signIn(dev2, { username: 'sam_shared', password: 'SamPass123' });
+  const dev2AfterDev1SignsOut = await dev2.evaluate(() => wayMode);
+  record('session', "First session wins: once the first device signs out, the second device's sign-in succeeds", dev2AfterDev1SignsOut === 'ready', { dev2AfterDev1SignsOut });
 
   // ══════════ Deactivate while online ══════════
   await leadDeactivate(lead, 'sam_shared');
@@ -340,6 +389,106 @@ try {
   const freshOfflineText = await freshPage2.locator('#wayOfflineFirstCard').textContent().catch(() => '');
   record('offline-first', 'A device that has never signed in, offline, shows "Sign in needs internet"', freshOfflineMode === 'offline-new' && freshOfflineText.toLowerCase().includes('internet'), { freshOfflineMode, freshOfflineText });
   await freshCtx.setOffline(false);
+
+  // ══════════ Gate shown first, both modes — Sign In AND Create Account both visible ══════════
+  for (const [label, opts] of [['browser', {}], ['standalone', { installed: true }]]) {
+    const { page: gatePage } = await newPage(opts);
+    const gateState = await gatePage.evaluate(() => ({
+      overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none',
+      wayMode,
+      signInVisible: getComputedStyle(document.getElementById('waySignInBtn')).display !== 'none',
+      createAccountVisible: getComputedStyle(document.getElementById('wayGoSignupBtn')).display !== 'none',
+    }));
+    record('gate', `${label}: the sign-in gate is shown first, before anything else, with both Sign In and Create Account visible`,
+      gateState.overlayShown && gateState.wayMode === 'signin' && gateState.signInVisible && gateState.createAccountVisible, gateState);
+  }
+
+  // ══════════ Different account on the same device — no mixing/losing unsent entries ══════════
+  const { page: shared } = await newPage();
+  await signUp(shared, { name: 'Xavier First', username: 'xavier_first', password: 'XavierPass1' });
+  await leadApprove(lead, 'xavier_first');
+  await shared.waitForTimeout(600);
+  await shared.click('#wayDoneBtn').catch(() => {});
+  const xavierScouterId = await shared.evaluate(() => accountSession.scouterId);
+  await shared.evaluate((xavierScouterId) => {
+    matches.push({ id: 'e2e_fb_xavier_unsent', schemaVersion: 9, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'blue', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false, scouterId: xavierScouterId, deviceId, sessionId: accountSession.sessionId });
+    save(LS_MATCHES, matches);
+  }, xavierScouterId);
+  await shared.evaluate(() => endAccountSession());
+  await shared.waitForTimeout(300);
+  await signUp(shared, { name: 'Yara Second', username: 'yara_second', password: 'YaraPass123' });
+  await leadApprove(lead, 'yara_second');
+  await shared.waitForTimeout(600);
+  const afterSwitch = await shared.evaluate((xavierScouterId) => ({
+    yaraScouterId: accountSession.scouterId,
+    xavierEntryIntact: matches.some(m => m.id === 'e2e_fb_xavier_unsent' && m.scouterId === xavierScouterId && !m.sent),
+  }), xavierScouterId);
+  record('switch-account', "Different account on the same device: the previous person's unsent entry is kept, correctly tagged, not mixed into the new account", afterSwitch.yaraScouterId !== xavierScouterId && afterSwitch.xavierEntryIntact, afterSwitch);
+
+  // ══════════ Lead's "End session" button (real UI, lost/dead-device escape hatch) ══════════
+  const { page: lost } = await newPage();
+  await signUp(lost, { name: 'Leo Lost', username: 'leo_lost', password: 'LeoPass123' });
+  await leadApprove(lead, 'leo_lost');
+  await lost.waitForTimeout(600);
+  await lost.click('#wayDoneBtn').catch(() => {});
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(100);
+  await lead.click('#openScoutersBtn');
+  await lead.waitForTimeout(200);
+  await lead.locator('#scoutersOverlay .review-row', { hasText: '@leo_lost' }).locator('[data-scouter-endsession]').click();
+  await lead.waitForTimeout(300);
+  await lead.click('#scoutersCloseBtn');
+  const { page: lost2 } = await newPage();
+  await signIn(lost2, { username: 'leo_lost', password: 'LeoPass123' });
+  const lost2SignedIn = await lost2.evaluate(() => wayMode);
+  record('end-session', "Lead's End session button (real UI) frees the account for a new sign-in elsewhere", lost2SignedIn === 'ready', { lost2SignedIn });
+
+  // ══════════ #review=<scouterId> deep link, both modes ══════════
+  // A dedicated second lead account — 'owner1' (the `lead` page) never
+  // signs out over the course of this whole file, so one-session-first-
+  // wins would otherwise correctly refuse reusing it from a new "device".
+  const reviewLeadUid = await adminCreateAuthUser('review_lead.1@biobuzz-accounts.internal', 'ReviewLeadPass1');
+  await adminSeedFirestore(reviewLeadUid, 'sc_review_lead', { username: 'review_lead', name: 'Review Lead', role: 'lead', isOwner: true });
+  const { page: reviewTarget } = await newPage();
+  await signUp(reviewTarget, { name: 'Rhea Review', username: 'rhea_review', password: 'RheaPass123' });
+  const reviewScouterId = await reviewTarget.evaluate(() => pendingSignup.scouterId);
+  for (const [label, opts] of [['browser', {}], ['standalone', { installed: true }]]) {
+    const { page: reviewer } = await newPage(opts);
+    await reviewer.goto(`${APP_URL}#review=${reviewScouterId}`, { waitUntil: 'load' });
+    await reviewer.waitForTimeout(300);
+    // Not signed in as lead yet — the gate should be up, target remembered.
+    const beforeSignIn = await reviewer.evaluate(() => ({ overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none', pending: pendingReviewScouterId }));
+    // isSignedInAsLead() needs BOTH a lead Firebase account AND
+    // deviceRole === 'lead' (the PIN toggle) — a brand-new device (never
+    // PIN-unlocked) needs both steps, same as test #1's setup, before the
+    // deep link can actually resolve to the highlighted row.
+    // A SEPARATE lead account, not 'owner1' — the `lead` page from the
+    // very first test never signed out, so one-session-first-wins would
+    // otherwise refuse this exact sign-in (correctly — that's the feature
+    // working, not a bug in this test).
+    await signIn(reviewer, { username: 'review_lead', password: 'ReviewLeadPass1' });
+    await reviewer.click('#wayDoneBtn').catch(() => {});
+    await reviewer.waitForTimeout(200);
+    const box = await reviewer.locator('#headerTitle').boundingBox();
+    await reviewer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await reviewer.mouse.down();
+    await reviewer.waitForTimeout(1200);
+    await reviewer.mouse.up();
+    await reviewer.fill('#pinInput', '8462');
+    await reviewer.click('#pinSubmitBtn');
+    await reviewer.waitForTimeout(500);
+    const afterSignIn = await reviewer.evaluate((id) => ({
+      onExport: document.getElementById('page-export').classList.contains('active'),
+      rowHighlighted: !!document.querySelector(`[data-scouter-row="${id}"].scouter-row-highlight`),
+    }), reviewScouterId);
+    record('review-link', `${label}: #review deep link remembers the target while signed out, then jumps to the highlighted row once signed in as lead`,
+      beforeSignIn.overlayShown && beforeSignIn.pending === reviewScouterId && afterSignIn.onExport && afterSignIn.rowHighlighted, { beforeSignIn, afterSignIn });
+    // Free the review_lead account's session before the next mode's
+    // iteration tries to sign in as it again — one-session-first-wins
+    // would otherwise correctly refuse that reuse.
+    await reviewer.evaluate(() => endAccountSession());
+    await reviewer.waitForTimeout(300);
+  }
 
   record('errors', 'No page errors on the lead device', leadErrors.length === 0, leadErrors);
   record('errors', 'No page errors on Mia\'s device', miaErrors.length === 0, miaErrors);

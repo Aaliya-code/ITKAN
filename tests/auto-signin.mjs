@@ -1,0 +1,51 @@
+// Shared Playwright helper: the universal sign-in gate (shown first, before
+// anything else, whenever no one is signed in — see biobuzz.html's
+// maybeShowSignInGate()) now blocks every generic regression test that
+// isn't ITSELF testing the gate. installAutoSignIn(browser) monkey-patches
+// browser.newContext (composable with installMailerGuard — each wrapper
+// calls the previous one, same pattern) so every page in every context it
+// creates gets a fake session seeded via addInitScript, BEFORE the page's
+// own init() ever runs — accountSession is non-null from the very first
+// top-level script read, so the gate never shows in the first place.
+//
+// Tests that specifically exercise the gate itself (first-open behavior,
+// persistence-mode differences, etc.) must NOT use this — they create
+// their own raw, unmodified contexts instead, same as e2e-accounts-firebase.mjs
+// already does for Firebase-account-specific flows.
+//
+// A test needing a SPECIFIC identity (a named student, a real lead) just
+// calls the app's own signInLocally()-style helper afterward as before —
+// that overwrites this generic seed with its own, exactly like signing in
+// for real would overwrite any other session.
+const LS_ACCOUNT_SESSION = 'biobuzz2026_accountSession';
+
+// For the rare test that specifically needs a genuinely fresh,
+// never-signed-in context despite installAutoSignIn() being active on the
+// whole browser (e.g. testing the sign-in gate/form itself) — registers a
+// SECOND addInitScript on this context that clears the seeded session.
+// Init scripts run in registration order, so this one (added after
+// installAutoSignIn's) runs right after it and wins, leaving the page
+// with no accountSession by the time its own init() reads storage.
+export async function clearAutoSignIn(context) {
+  await context.addInitScript(({ key }) => {
+    try { localStorage.removeItem(key); } catch (e) {}
+    try { sessionStorage.removeItem(key); } catch (e) {}
+  }, { key: LS_ACCOUNT_SESSION });
+}
+
+export function installAutoSignIn(browser, { role = 'scouter', name = 'E2E Auto', username = 'e2e_auto' } = {}) {
+  const origNewContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await origNewContext(...args);
+    await ctx.addInitScript(({ key, session }) => {
+      const isInstalled = window.matchMedia('(display-mode: standalone)').matches
+        || window.matchMedia('(display-mode: fullscreen)').matches
+        || window.matchMedia('(display-mode: minimal-ui)').matches
+        || window.navigator.standalone === true;
+      const store = isInstalled ? window.localStorage : window.sessionStorage;
+      try { store.setItem(key, JSON.stringify(session)); } catch (e) {}
+    }, { key: LS_ACCOUNT_SESSION, session: { scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role, isOwner: role === 'lead' } });
+    return ctx;
+  };
+  return browser;
+}
