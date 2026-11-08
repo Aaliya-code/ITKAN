@@ -22,6 +22,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_URL = process.env.BIOBUZZ_TEST_URL || 'http://localhost:8099/biobuzz.html';
@@ -83,7 +84,7 @@ await testEnv.clearFirestore();
 const ownerUid = await adminCreateAuthUser('owner1.1@biobuzz-accounts.internal', 'OwnerPass123');
 await adminSeedFirestore(ownerUid, 'sc_owner', { username: 'owner1', name: 'Owner Lead', role: 'lead', isOwner: true });
 
-const browser = await chromium.launch();
+const browser = installMailerGuard(await chromium.launch());
 async function newPage() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
@@ -346,6 +347,8 @@ try {
   record('FATAL', 'Script crashed', false, err.stack || err.message);
 }
 
+await new Promise(r => setTimeout(r, 200)); // let any fire-and-forget notification settle before checking
+assertMailerNeverReal((name, pass, detail) => record('guard', name, pass, detail));
 await browser.close();
 
 console.log('\n' + '='.repeat(70));

@@ -27,6 +27,7 @@ import { chromium } from 'playwright';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -264,7 +265,7 @@ const DUMMY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
 const DUMMY_PNG_PATH = path.join(__dirname, 'dummy.png');
 fs.writeFileSync(DUMMY_PNG_PATH, DUMMY_PNG);
 
-const browser = await chromium.launch();
+const browser = installMailerGuard(await chromium.launch());
 const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
 const aCtx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
 const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6 });
@@ -2373,6 +2374,8 @@ try {
   console.error('FATAL ERROR during run:', err);
   record('FATAL', 'Script crashed', false, err.message + '\n' + (err.stack || ''));
 } finally {
+  await new Promise(r => setTimeout(r, 200)); // let any fire-and-forget notification settle before checking
+  assertMailerNeverReal((name, pass, detail) => record('GUARD', name, pass, detail));
   await browser.close();
 }
 

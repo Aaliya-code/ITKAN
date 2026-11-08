@@ -30,6 +30,7 @@ import { webkit, chromium, devices } from 'playwright';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -164,7 +165,7 @@ async function tapTypeCheck(page, label, selector, text) {
 
 const iPad = devices['iPad (gen 7)'];
 const iPhone = devices['iPhone 13']; // 390px width, DPR 3, hasTouch, isMobile
-const browser = await webkit.launch();
+const browser = installMailerGuard(await webkit.launch());
 
 // Runs the full WebKit regression suite once per device profile — iPad and
 // iPhone are different enough (viewport, DPR, touch target sizing) that a fix
@@ -679,7 +680,7 @@ try {
 // A second, separate real-device-emulation pass — WebKit-on-macOS and
 // Chromium-on-Android are different enough (different touch/selection
 // stacks) that a fix verified only in one isn't verified for the other.
-const androidBrowser = await chromium.launch();
+const androidBrowser = installMailerGuard(await chromium.launch());
 try {
   const pixel5 = devices['Pixel 5'];
   const ctx5 = await androidBrowser.newContext({ ...pixel5 });
@@ -689,6 +690,8 @@ try {
   await checkTitleLongPress(page5, 'Chromium Android');
   await ctx5.close();
 } finally {
+  await new Promise(r => setTimeout(r, 200)); // let any fire-and-forget notification settle before checking
+  assertMailerNeverReal(record);
   await androidBrowser.close();
 }
 
