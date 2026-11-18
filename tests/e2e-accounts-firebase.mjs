@@ -489,6 +489,112 @@ try {
     await reviewer.evaluate(() => endAccountSession());
     await reviewer.waitForTimeout(300);
   }
+  // rhea_review was only ever used to have A pending scouterId to point
+  // #review at — never approved/denied — clean her up so the banner
+  // tests below start from a known, exact pending count.
+  await leadDeny(lead, 'rhea_review');
+
+  // ══════════ Pending sign-ups banner (lead-only, every page) ══════════
+  // A dedicated NON-OWNER lead (the review_lead account above is an
+  // owner) — the banner must work for both, not just owners.
+  const nonOwnerLeadUid = await adminCreateAuthUser('banner_lead.1@biobuzz-accounts.internal', 'BannerLeadPass1');
+  await adminSeedFirestore(nonOwnerLeadUid, 'sc_banner_lead', { username: 'banner_lead', name: 'Banner Lead', role: 'lead', isOwner: false });
+
+  // Not for scouters: an approved scouter device must never see this
+  // banner, even with a real pending signup sitting in the roster.
+  const { page: scouterCheck } = await newPage();
+  await signUp(scouterCheck, { name: 'Sam Scouter', username: 'sam_scouter_banner', password: 'SamBannerPass1' });
+  await leadApprove(lead, 'sam_scouter_banner');
+  await scouterCheck.waitForTimeout(500);
+  await scouterCheck.click('#wayDoneBtn').catch(() => {});
+  const { page: pendingPerson } = await newPage();
+  await signUp(pendingPerson, { name: 'Penny Pending', username: 'penny_pending', password: 'PennyPass123' });
+  await scouterCheck.waitForTimeout(400);
+  const scouterBannerShown = await scouterCheck.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
+  record('banner', 'Pending sign-ups banner never shows for a scouter, even with a real pending signup in the roster', !scouterBannerShown, { scouterBannerShown });
+
+  // "At startup", non-owner lead: a FRESH lead page sees the banner the
+  // moment its own live listener gets its first snapshot. Polls instead
+  // of a fixed wait — the listener's first round trip to the emulator
+  // isn't instant and varies under load.
+  const { page: freshLead } = await newPage();
+  await signIn(freshLead, { username: 'banner_lead', password: 'BannerLeadPass1' });
+  await freshLead.click('#wayDoneBtn').catch(() => {});
+  // Deliberately NO PIN unlock here — deviceRole stays 'scouter' through
+  // this whole check and the next, proving the banner needs only the
+  // signed-in ACCOUNT to be a lead, not the device's local PIN mode.
+  await freshLead.waitForFunction(() => document.getElementById('pendingSignupsBanner').style.display !== 'none', { timeout: 5000 }).catch(() => {});
+  const freshLeadBanner = await freshLead.evaluate(() => ({
+    shown: document.getElementById('pendingSignupsBanner').style.display !== 'none',
+    text: document.getElementById('pendingSignupsBannerText').textContent,
+  }));
+  record('banner', 'A non-owner lead with a pending sign-up sees the banner at startup (first live snapshot)', freshLeadBanner.shown && /1 new sign-up/.test(freshLeadBanner.text), freshLeadBanner);
+
+  // "On foreground": fake a background->foreground cycle and confirm the
+  // banner re-asserts, not just relying on a fresh snapshot happening to
+  // arrive at the same moment.
+  await freshLead.evaluate(() => {
+    document.getElementById('pendingSignupsBanner').style.display = 'none';
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await freshLead.waitForTimeout(200);
+  const afterForeground = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
+  record('banner', 'The banner re-asserts itself when the tab returns to the foreground (visibilitychange)', afterForeground);
+
+  // Tap -> opens Scouters with the (newest) pending person highlighted —
+  // reuses the same #review highlight mechanism.
+  const pennyScouterId = await pendingPerson.evaluate(() => pendingSignup.scouterId);
+  await freshLead.click('#pendingSignupsBanner');
+  await freshLead.waitForTimeout(500);
+  const tapResult = await freshLead.evaluate((id) => ({
+    onExport: document.getElementById('page-export').classList.contains('active'),
+    rowHighlighted: !!document.querySelector(`[data-scouter-row="${id}"].scouter-row-highlight`),
+  }), pennyScouterId);
+  record('banner', 'Tapping the banner opens Scouters with the pending person highlighted', tapResult.onExport && tapResult.rowHighlighted, tapResult);
+  await freshLead.click('#scoutersCloseBtn').catch(() => {});
+
+  // leadApprove()/leadRowAction() below click REAL (visible) nav buttons,
+  // which are hidden while deviceRole stays 'scouter' — PIN-unlock here,
+  // AFTER the no-PIN checks above already proved the banner itself
+  // doesn't need it.
+  {
+    const box = await freshLead.locator('#headerTitle').boundingBox();
+    await freshLead.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await freshLead.mouse.down();
+    await freshLead.waitForTimeout(1200);
+    await freshLead.mouse.up();
+  }
+  await freshLead.fill('#pinInput', '8462');
+  await freshLead.click('#pinSubmitBtn');
+  await freshLead.waitForTimeout(200);
+
+  // "Gone when none are pending": approve the only pending signup.
+  await leadApprove(freshLead, 'penny_pending');
+  await freshLead.waitForTimeout(600);
+  const bannerAfterApprove = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
+  record('banner', 'The banner clears once there are no pending sign-ups left', !bannerAfterApprove, { bannerAfterApprove });
+
+  // "Reappears for a new one": a fresh signup brings it right back.
+  const { page: pendingPerson2 } = await newPage();
+  await signUp(pendingPerson2, { name: 'Quinn Pending2', username: 'quinn_pending2', password: 'QuinnPass123' });
+  await freshLead.waitForTimeout(600);
+  const bannerForNewSignup = await freshLead.evaluate(() => ({
+    shown: document.getElementById('pendingSignupsBanner').style.display !== 'none',
+    text: document.getElementById('pendingSignupsBannerText').textContent,
+  }));
+  record('banner', 'A brand-new sign-up brings the banner back', bannerForNewSignup.shown && /1 new sign-up/.test(bannerForNewSignup.text), bannerForNewSignup);
+
+  // Dismiss clears it now, but a LATER new signup still shows — dismissal
+  // is per-signup, not a permanent "never show me this again".
+  await freshLead.click('#pendingSignupsDismissBtn');
+  await freshLead.waitForTimeout(200);
+  const afterDismiss = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
+  const { page: pendingPerson3 } = await newPage();
+  await signUp(pendingPerson3, { name: 'Remy Pending3', username: 'remy_pending3', password: 'RemyPass123' });
+  await freshLead.waitForTimeout(600);
+  const afterDismissThenNew = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
+  record('banner', 'Dismiss hides the banner, but a NEW sign-up afterward still brings it back', !afterDismiss && afterDismissThenNew, { afterDismiss, afterDismissThenNew });
 
   record('errors', 'No page errors on the lead device', leadErrors.length === 0, leadErrors);
   record('errors', 'No page errors on Mia\'s device', miaErrors.length === 0, miaErrors);

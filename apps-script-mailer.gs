@@ -22,7 +22,9 @@
 // "not found" when the lead clicks it, which is low-stakes and already
 // bounded by the rate limit below.
 
-var NOTIFY_EMAIL = 'REPLACE_WITH_YOUR_EMAIL@gmail.com'; // <-- set this to your own address
+// One address, or several comma-separated (MailApp.sendEmail's `to` field
+// already accepts that natively) — e.g. 'a@gmail.com,b@gmail.com'.
+var NOTIFY_EMAILS = 'REPLACE_WITH_YOUR_EMAIL@gmail.com'; // <-- set this to your own address(es)
 var APP_URL = 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
 var MAX_EMAILS_PER_HOUR = 20;
 var MAX_FIELD_LENGTH = 100;
@@ -79,14 +81,22 @@ function escapeHtml_(s) {
 }
 
 function sendNotification_(name, username, scouterId) {
+  // iOS/iPadOS can never open a tapped link in an already-installed
+  // home-screen app (no Chromium-style link capturing on WebKit) — so
+  // the PRIMARY instruction is "open the app yourself," not a link. The
+  // link is kept only as a small secondary fallback for anyone not
+  // signed in there yet (Chromium desktop/Android may actually route it
+  // straight into the installed app — see launch_handler in the
+  // manifest — but iPhone/iPad never will).
   var reviewUrl = APP_URL + '#review=' + encodeURIComponent(scouterId);
   var safeName = escapeHtml_(name);
   var safeUsername = escapeHtml_(username);
   var htmlBody =
+    '<p style="font-size:16px;">Open the BIOBUZZ app — you\'ll see the request.</p>' +
     '<p>' + safeName + ' (@' + safeUsername + ') wants to join BIOBUZZ scouting.</p>' +
-    '<p><a href="' + reviewUrl + '" style="display:inline-block;padding:10px 16px;background:#4a90e2;color:#fff;text-decoration:none;border-radius:6px;">Review in app</a></p>';
+    '<p style="margin-top:20px;font-size:12px;color:#666;">Or <a href="' + reviewUrl + '">open on the web</a> (needs sign-in)</p>';
   MailApp.sendEmail({
-    to: NOTIFY_EMAIL,
+    to: NOTIFY_EMAILS,
     subject: 'BIOBUZZ: new scouter sign-up — ' + name,
     htmlBody: htmlBody,
   });
