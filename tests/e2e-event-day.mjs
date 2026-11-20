@@ -181,13 +181,12 @@ async function setStart(page, alliance) {
   const py = box.y + (fieldY / 144) * box.height;
   await page.mouse.click(px, py);
   await page.waitForTimeout(100);
-  // "Set Start" is a toggle, not a one-shot mode — placing a start does NOT
-  // turn it off by itself (confirmed by design: the button stays visually
-  // "active" until tapped again). Toggle it back off here, otherwise the
-  // next canvas interaction (drawing a path) gets misread as repositioning
-  // the start square instead of drawing a stroke.
-  await page.click('#set-start-btn');
-  await page.waitForTimeout(50);
+  // placeStartAt() now turns Set Start off automatically right after a
+  // placement (bug fix — it used to stay on, misreading the next canvas
+  // interaction as repositioning the start instead of drawing a stroke).
+  // This used to manually toggle it back off here; doing that NOW would
+  // just toggle it back ON again (double-toggle), reintroducing the
+  // exact bug this fixed.
 }
 // Draws entirely on the caller's own alliance half of the field (left
 // quarter for red, right quarter for blue), not through the shared
@@ -598,11 +597,11 @@ try {
   record('4B', 'Auto Hive stepper ("Launched into Hive") increments draft.autoHiveMade', autoHiveVal === 2, { autoHiveVal });
 
   // Illegal start: tap a spot that snaps into the RED loading zone.
+  // placeStartAt() turns Set Start off automatically after this placement.
   const pathBox = await cov.locator('#auto-path-canvas').boundingBox();
   await cov.click('#set-start-btn');
   await cov.mouse.click(pathBox.x + (18 / 144) * pathBox.width, pathBox.y + (36 / 144) * pathBox.height);
   await cov.waitForTimeout(100);
-  await cov.click('#set-start-btn');
   const illegalWarning = await cov.evaluate(() => ({
     visible: document.getElementById('startWarning').style.display !== 'none',
     text: document.getElementById('startWarning').textContent,
@@ -988,6 +987,80 @@ try {
   const afterDelete = await lead.evaluate(() => ({ len: matches.length, stillThere: matches.some(m => m.id === 'delete_me_test') }));
   record('7', 'LEAD Matches: Delete (after confirming the dialog) removes the entry', beforeDelete - afterDelete.len === 1 && !afterDelete.stillThere, { beforeDelete, afterDelete });
 
+  // ══════════ STEP 7B ══════════
+  // Regression: the main A/B/lead flow above deliberately runs with a
+  // BLANK event code throughout (STEP 2 resets it to '' right after the
+  // FTCScout-message check, before the real Setup QR is even generated)
+  // — blank-to-blank can never reveal "the event tag was lost over QR",
+  // since the correct and buggy outcomes look identical. This isolated
+  // block (its own fresh contexts) uses a REAL, non-blank event code
+  // start to finish — Setup QR -> scout -> send QR -> LEAD Averages —
+  // the only way to actually catch that regression.
+  console.log('\n=== STEP 7B: a real event code survives Setup QR -> scout -> send QR -> LEAD Averages ===');
+  {
+    const tagLeadCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const tagLead = await tagLeadCtx.newPage();
+    const tagErrors = [];
+    tagLead.on('pageerror', err => tagErrors.push('LEAD: ' + err.message));
+    tagLead.on('dialog', defaultDialogHandler);
+    await tagLead.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await tagLead.waitForTimeout(300);
+    await enterLeadMode(tagLead, '8462');
+
+    const tagScoutCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const tagScout = await tagScoutCtx.newPage();
+    tagScout.on('pageerror', err => tagErrors.push('SCOUT: ' + err.message));
+    tagScout.on('dialog', defaultDialogHandler);
+    await tagScout.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await tagScout.waitForTimeout(300);
+
+    await tagLead.click('nav button[data-page="export"]');
+    await tagLead.waitForTimeout(150);
+    await tagLead.evaluate(() => { eventData.eventCode = 'QRTAGTEST'; eventData.eventName = 'QR Tag Test Event'; eventData.season = 2026; saveEventData(); });
+    await tagLead.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,301,302,401,402');
+    await tagLead.click('#scheduleImportBtn');
+    await tagLead.waitForTimeout(300);
+    await tagLead.click('#showSetupQrBtn');
+    await tagLead.waitForTimeout(300);
+
+    const tagSetupParts = await renderAndDecodeQr(tagLead, tagScout);
+    await tagLead.click('#qrCloseBtn'); // must close before tagLead is ever used as a receiver later (openScanner() for a lead navigates via nav, blocked by qrOverlay still open)
+    await receiveViaInAppScan(tagScout, tagSetupParts);
+    await signInLocally(tagScout, 'Tag Scout', 'tagscout');
+    await tagScout.click('#wayStationRow button[data-station="Red 1"]');
+    await tagScout.click('#wayDoneBtn');
+    await tagScout.waitForTimeout(200);
+    const scoutEventCode = await tagScout.evaluate(() => draft.eventCode);
+    record('7B', 'Scouter: the imported Setup QR carries the real event code into the draft', scoutEventCode === 'QRTAGTEST', { scoutEventCode });
+
+    await goScoutStep(tagScout, 'auto');
+    await tagScout.click('[data-toggle="leave"]');
+    await goScoutStep(tagScout, 'endgame');
+    await tagScout.click('#saveMatchBtn');
+    await tagScout.waitForTimeout(200);
+    await tagScout.click('#reviewConfirmBtn');
+    await tagScout.waitForTimeout(300);
+    const savedEventCode = await tagScout.evaluate(() => { const m = matches.find(mm => mm.teamNumber === '301'); return m ? m.eventCode : null; });
+    record('7B', 'Scouter: the SAVED match entry carries the real event code (not blank)', savedEventCode === 'QRTAGTEST', { savedEventCode });
+
+    await tagScout.click('#meBtn');
+    await tagScout.waitForTimeout(150);
+    await tagScout.click('#meSendQrBtn');
+    await tagScout.waitForTimeout(300);
+    const tagSendParts = await renderAndDecodeQr(tagScout, tagLead);
+    await receiveViaInAppScan(tagLead, tagSendParts);
+    const leadReceivedEventCode = await tagLead.evaluate(() => { const m = matches.find(mm => mm.teamNumber === '301'); return m ? m.eventCode : null; });
+    record('7B', 'CRITICAL: the LEAD receives the entry WITH its event code intact (not lost/blank over QR)', leadReceivedEventCode === 'QRTAGTEST', { leadReceivedEventCode });
+
+    await tagLead.evaluate(() => { viewEventFilter = 'current'; ourTeamNumber = '301'; renderData(); });
+    const inCurrentAverages = await tagLead.evaluate(() => teamAverages().some(r => r.team === '301' && r.matches > 0));
+    record('7B', "LEAD: Current Event Averages includes the team with real stats (not \"No data yet\")", inCurrentAverages);
+
+    record('7B', 'Event-tag regression step: no page errors', tagErrors.length === 0, tagErrors);
+    await tagLeadCtx.close();
+    await tagScoutCtx.close();
+  }
+
   // ══════════ STEP 8 ══════════
   console.log('\n=== STEP 8: exports — CSVs, full backup round trip ===');
   await lead.click('nav button[data-page="export"]');
@@ -1290,6 +1363,24 @@ try {
   }));
   record('10B', 'Scouter C (1 unsent): scanning the Reset QR (#import= link) is blocked, shows the unsent count', blockedState.overlayVisible && blockedState.blockedVisible && !blockedState.actionsVisible && /1 unsent entry/.test(blockedState.hintText), blockedState);
   await shot(c, '10b_scouterC_reset_blocked');
+
+  // Regression: the blocked screen used to hide Cancel along with the
+  // (correctly-hidden) Reset button, trapping anyone who opened it by
+  // mistake. Cancel closes the overlay without resetting anything.
+  const cancelVisible = await c.locator('#resetBlockedCancelBtn').isVisible();
+  record('10B', 'Regression: the blocked (unsent data) screen has its own visible Cancel button', cancelVisible);
+  await c.click('#resetBlockedCancelBtn');
+  await c.waitForTimeout(150);
+  const afterBlockedCancel = await c.evaluate(() => ({
+    overlayHidden: document.getElementById('resetConfirmOverlay').style.display === 'none',
+    unsentStillThere: matches.some(m => !m.sent) || pits.some(p => !p.sent),
+  }));
+  record('10B', 'Cancel from the blocked screen closes the overlay without resetting the device', afterBlockedCancel.overlayHidden && afterBlockedCancel.unsentStillThere, afterBlockedCancel);
+
+  // Re-open the SAME blocked screen to continue the existing flow below
+  // (Send my data -> re-scan) exactly as before this regression check.
+  await receiveViaImportLink(c, resetParts2);
+  await c.waitForTimeout(300);
 
   // Tap "Send my data (QR)" from the blocked screen (opens the real QR
   // overlay via openQrForEntries), then mark it sent and re-scan the
@@ -2065,7 +2156,8 @@ try {
     await page.click(`[data-routinetools="${idx}"] .routine-setstart-btn`);
     await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.5);
     await page.waitForTimeout(100);
-    await page.click(`[data-routinetools="${idx}"] .routine-setstart-btn`); // toggle back off, same as match's setStart()
+    // placeStartAt() now turns Set Start off automatically — no manual
+    // toggle-back-off needed (and doing one would just toggle it back on).
   }
 
   await rp.click('nav button[data-page="pit"]');

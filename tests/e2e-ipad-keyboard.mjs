@@ -86,8 +86,9 @@ async function setStart(page, alliance) {
   const py = box.y + (fieldY / 144) * box.height;
   await page.mouse.click(px, py);
   await page.waitForTimeout(100);
-  await page.click('#set-start-btn');
-  await page.waitForTimeout(50);
+  // placeStartAt() now turns Set Start off automatically after a
+  // placement — no manual toggle-back-off needed (and doing one would
+  // just toggle it back on, reintroducing the bug this fixed).
 }
 async function drawPath(page, alliance = 'red') {
   // On a short viewport (e.g. the iPhone 13 preset's 664px height) the Auto

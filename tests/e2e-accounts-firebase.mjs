@@ -174,6 +174,7 @@ async function leadRowAction(leadPage, username, attr) {
 const leadApprove = (p, u) => leadRowAction(p, u, 'data-scouter-approve');
 const leadDeny = (p, u) => leadRowAction(p, u, 'data-scouter-deny');
 const leadDeactivate = (p, u) => leadRowAction(p, u, 'data-scouter-deactivate');
+const leadPromote = (p, u) => leadRowAction(p, u, 'data-scouter-promote');
 // "Allow password reset" now shows the one-time code via a real alert()
 // (never a toast — it has to stay up long enough to read aloud), which
 // the lead page's default dialog handler would otherwise just swallow.
@@ -375,8 +376,50 @@ try {
   // ══════════ Deactivate while online ══════════
   await leadDeactivate(lead, 'sam_shared');
   await dev2.waitForTimeout(1500);
-  const dev2AfterDeactivate = await dev2.evaluate(() => !!accountSession);
-  record('deactivate', 'Lead deactivates an active, online account -> it is signed out immediately', !dev2AfterDeactivate);
+  const dev2AfterDeactivate = await dev2.evaluate(() => ({
+    hasSession: !!accountSession,
+    // Regression: the device used to just sit on the main screen signed
+    // out, with no way back in except manually reopening Who-Are-You.
+    gateShown: document.getElementById('whoAreYouOverlay').style.display !== 'none',
+    wayMode,
+  }));
+  record('deactivate', 'Lead deactivates an active, online account -> it is signed out immediately', !dev2AfterDeactivate.hasSession);
+  record('deactivate', 'Regression: a remote sign-out (deactivated) shows the sign-in screen right away, not the main screen',
+    dev2AfterDeactivate.gateShown && dev2AfterDeactivate.wayMode === 'signin', dev2AfterDeactivate);
+
+  // ══════════ Live role sync (no sign-out/in needed) ══════════
+  // Regression: approving then promoting used to leave the device on
+  // accountSession.role 'scouter' (no banner/lead sync) until it signed
+  // out and back in — the session watcher now syncs role/isOwner/name
+  // from the scouter doc live.
+  const { page: polly } = await newPage();
+  await signUp(polly, { name: 'Polly Promote', username: 'polly_promote', password: 'PollyPass123' });
+  await leadApprove(lead, 'polly_promote');
+  await polly.waitForTimeout(600);
+  await polly.click('#wayDoneBtn').catch(() => {});
+  const pollyBeforePromote = await polly.evaluate(() => accountSession.role);
+  record('role-sync', 'Before promotion: a freshly-approved scouter has accountSession.role \'scouter\'', pollyBeforePromote === 'scouter', { pollyBeforePromote });
+  await leadPromote(lead, 'polly_promote');
+  await polly.waitForTimeout(1500);
+  const pollyAfterPromote = await polly.evaluate(() => ({ role: accountSession.role, name: accountSession.name }));
+  record('role-sync', "A lead promoting a signed-in scouter reaches that device live — accountSession.role flips to 'lead' with no sign-out/in", pollyAfterPromote.role === 'lead', pollyAfterPromote);
+
+  // A live name change (Rename) reaches the device the same way.
+  await lead.click('nav button[data-page="export"]');
+  await lead.waitForTimeout(100);
+  await lead.click('#openScoutersBtn');
+  await lead.waitForTimeout(200);
+  lead.removeAllListeners('dialog');
+  lead.on('dialog', d => d.accept('Polly Renamed'));
+  await lead.locator('#scoutersOverlay .review-row', { hasText: '@polly_promote' }).locator('[data-scouter-rename]').click();
+  await lead.waitForTimeout(300);
+  lead.removeAllListeners('dialog');
+  lead.on('dialog', d => d.accept());
+  await lead.click('#scoutersCloseBtn');
+  await polly.waitForTimeout(1000);
+  const pollyNameAfterRename = await polly.evaluate(() => accountSession.name);
+  record('role-sync', 'A live name change (Rename) also reaches the signed-in device', pollyNameAfterRename === 'Polly Renamed', { pollyNameAfterRename });
+  await polly.evaluate(() => endAccountSession());
 
   // ══════════ First-time device, never signed in, offline ══════════
   const { ctx: freshCtx } = await newPage(); // loads once online so the service worker/assets are cached
