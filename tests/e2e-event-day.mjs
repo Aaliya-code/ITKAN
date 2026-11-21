@@ -2488,8 +2488,13 @@ try {
     // run entirely before the second starts, or both are touching the
     // same shared state (qrState, the auto-advance timer, etc.) at once
     // — the QR auto-advance test alone now runs for ~5s of real timers,
-    // so the old 3s wait left the two runs overlapping and racing.
-    await page.waitForTimeout(9000);
+    // so the old 3s wait left the two runs overlapping and racing. The
+    // IndexedDB migration/3,000-match/quota/interrupted-migration tests
+    // (storage-ceiling fix) added real additional async work on top of
+    // that, so 9s stopped being enough margin too — an overlap here isn't
+    // just flaky, it can genuinely hang (two runs racing on the same
+    // matches/pits IndexedDB store at once).
+    await page.waitForTimeout(16000);
     const testResults = await page.evaluate(async () => await runSelfTests());
     const fails = testResults.filter(r => !r.pass);
     record('11', `${label}: ?test=1 self-tests pass`, fails.length === 0, { total: testResults.length, pass: testResults.length - fails.length, fails: fails.map(f => f.name) });
