@@ -1061,6 +1061,120 @@ try {
     await tagScoutCtx.close();
   }
 
+  // ══════════ STEP 7C ══════════
+  // Regression (commit 2ac6cec moved matches/pits to IndexedDB): matches/
+  // pits now load ASYNCHRONOUSLY in init() (loadMatchesAndPitsFromIDB()),
+  // but a stray TOP-LEVEL maybeAutoFillSetup() call ran at script-parse
+  // time, before that load resolved — with matches still [], it always
+  // auto-filled Q1 again even when Q1+Q2 were already saved, and the
+  // later, correct call inside init() saw a non-blank draft and bailed,
+  // leaving the wrong match showing after every reopen.
+  console.log('\n=== STEP 7C: closing and reopening the app auto-fills the NEXT match, not Q1 again ===');
+  {
+    const afCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const af = await afCtx.newPage();
+    const afErrors = [];
+    af.on('pageerror', err => afErrors.push(err.message));
+    af.on('dialog', defaultDialogHandler);
+    await af.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await af.waitForTimeout(300);
+    await enterLeadMode(af, '8462');
+    await af.click('nav button[data-page="export"]');
+    await af.waitForTimeout(150);
+    await af.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,501,502,601,602\nQ,2,503,504,603,604\nQ,3,505,506,605,606');
+    await af.click('#scheduleImportBtn');
+    await af.waitForTimeout(300);
+    await af.evaluate(() => setStation('Red 1'));
+    await af.waitForTimeout(100);
+
+    const minimalInp = { leave: true, autoPark: false, teleopPark: false, flowerMade: 0, garden: 0, autoTips: 0, teleopTips: 0, card: '', defense: false, driverStars: 3, defenseStars: null };
+
+    const q1Before = await af.evaluate(() => ({ mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber }));
+    record('7C', 'Fresh schedule auto-fills Q1 (team 501) before anything is saved', q1Before.mt === 'Qualification' && q1Before.mn === '1' && q1Before.tn === '501', q1Before);
+
+    await scoutMatch(af, { team: '501', alliance: 'red', station: 'Red 1', matchNumber: '1', inp: minimalInp });
+    await scoutMatch(af, { team: '503', alliance: 'red', station: 'Red 1', matchNumber: '2', inp: minimalInp });
+
+    // A pit entry too, for the "pit done marks ... correct right after
+    // reopening" check further down.
+    await af.click('nav button[data-page="pit"]');
+    await af.waitForTimeout(150);
+    await af.fill('#p-teamNumber', '501');
+    await af.fill('#p-teamName', 'Team 501');
+    await af.click('#savePitBtn');
+    await af.waitForTimeout(300);
+
+    // Close and reopen the app (a real navigation, not an SPA re-render —
+    // this is the exact ordering the regression came from: matches/pits
+    // load asynchronously from IndexedDB on this fresh load). 'load', not
+    // 'networkidle': the lead session's live Firestore listener keeps
+    // network activity going indefinitely once signed in.
+    await af.reload({ waitUntil: 'load' });
+    await af.waitForTimeout(500);
+    await af.click('nav button[data-page="scout"]');
+    await goScoutStep(af, 'setup');
+    const afterReopen = await af.evaluate(() => ({
+      mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber,
+      warnings: document.getElementById('setupWarnings').innerHTML.trim(),
+    }));
+    record('7C', 'After closing and reopening with Q1+Q2 already saved, Setup auto-fills Q3 (team 505) — not Q1 again',
+      afterReopen.mt === 'Qualification' && afterReopen.mn === '3' && afterReopen.tn === '505', afterReopen);
+    record('7C', 'No duplicate-entry warning shown for the freshly auto-filled Q3', afterReopen.warnings === '', afterReopen);
+
+    // Pit done mark + unsent count must already be correct right after
+    // this reopen. The team picker itself (#pitTeamPicker) only renders
+    // on a real interaction with the pit form (typing a team number,
+    // resetPitForm() after a save, etc. — not simply navigating to the
+    // tab, same as a fresh load with no in-progress pit draft) — this
+    // matches the existing test suite's own convention (STEP 5) of
+    // calling resetPitForm() directly to get a clean, rendered picker.
+    // "Hide done" also defaults back to true every fresh load (session-
+    // only, by design) and team 501 IS done, so it has to come off first
+    // or the chip we're checking is hidden rather than missing/wrong.
+    await af.click('nav button[data-page="pit"]');
+    await af.waitForTimeout(150);
+    await af.evaluate(() => resetPitForm());
+    await af.click('#pitHideDoneToggle');
+    await af.click('#pitPickerShowAllBtn').catch(() => {});
+    await af.waitForTimeout(100);
+    const pitAndUnsentAfterReopen = await af.evaluate(() => ({
+      team501Done: document.querySelector('[data-pick-team="501"]')?.classList.contains('done'),
+      unsentHint: document.getElementById('unsentCountHint').textContent,
+    }));
+    record('7C', 'Pit done mark (team 501) and the unsent-entries count are both correct immediately after reopening',
+      pitAndUnsentAfterReopen.team501Done === true && pitAndUnsentAfterReopen.unsentHint === '3 unsent entries', pitAndUnsentAfterReopen);
+
+    // Reopen AGAIN — must stay on Q3, not drift or revert.
+    await af.reload({ waitUntil: 'load' });
+    await af.waitForTimeout(500);
+    await af.click('nav button[data-page="scout"]');
+    await goScoutStep(af, 'setup');
+    const afterSecondReopen = await af.evaluate(() => ({ mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber }));
+    record('7C', 'A second reopen still shows Q3 (team 505), not drifting or reverting',
+      afterSecondReopen.mt === 'Qualification' && afterSecondReopen.mn === '3' && afterSecondReopen.tn === '505', afterSecondReopen);
+
+    // An in-progress (unsaved) draft must survive a reopen exactly as it
+    // was — even though its identity fields (Q3/505/red) came from
+    // auto-fill too, the drawn auto path + toggled Leave are real
+    // progress that must never be silently dropped/re-filled away.
+    await goScoutStep(af, 'auto');
+    await setStart(af, 'red');
+    await drawPath(af, 'red');
+    await af.click('[data-toggle="leave"]');
+    await af.waitForTimeout(250); // let saveDraftAutosave()'s debounce flush
+    const inProgressBefore = await af.evaluate(() => ({ mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber, strokes: draft.autoPathStrokes.length, leave: draft.leave }));
+    await af.reload({ waitUntil: 'load' });
+    await af.waitForTimeout(500);
+    const inProgressAfter = await af.evaluate(() => ({ mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber, strokes: draft.autoPathStrokes.length, leave: draft.leave }));
+    record('7C', 'An in-progress (unsaved) draft survives a reopen exactly as it was, not silently re-auto-filled out from under it',
+      inProgressAfter.mt === inProgressBefore.mt && inProgressAfter.mn === inProgressBefore.mn && inProgressAfter.tn === inProgressBefore.tn &&
+      inProgressAfter.strokes === inProgressBefore.strokes && inProgressAfter.strokes > 0 && inProgressAfter.leave === true,
+      { inProgressBefore, inProgressAfter });
+
+    record('7C', 'Setup auto-fill reopen regression step: no page errors', afErrors.length === 0, afErrors);
+    await afCtx.close();
+  }
+
   // ══════════ STEP 8 ══════════
   console.log('\n=== STEP 8: exports — CSVs, full backup round trip ===');
   await lead.click('nav button[data-page="export"]');
