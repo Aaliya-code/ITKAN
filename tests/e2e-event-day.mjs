@@ -654,6 +654,195 @@ try {
   record('4B', 'Coverage step: no page errors', pageErrorsCov.length === 0, pageErrorsCov);
   await covCtx.close();
 
+  // ══════════ STEP 4C ══════════
+  // Phase 1 post-competition changes, Setup/Auto-step related (items 1, 2,
+  // 4) plus the Confirm & Save guard (item 3) — all on one isolated
+  // throwaway context/schedule so nothing here collides with the hand-
+  // computed averages other steps check.
+  console.log('\n=== STEP 4C: Setup match-identity auto-correlate, Set Start alliance warning, No Show/Didn\'t Move, Confirm & Save guard ===');
+  {
+    const icCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const ic = await icCtx.newPage();
+    const icErrors = [];
+    ic.on('pageerror', err => icErrors.push(err.message));
+    ic.on('dialog', defaultDialogHandler);
+    await ic.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await ic.waitForTimeout(300);
+    await enterLeadMode(ic, '8462');
+    await ic.click('nav button[data-page="export"]');
+    await ic.waitForTimeout(150);
+    await ic.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9701,9702,9703,9704\nQ,2,9705,9706,9707,9708');
+    await ic.click('#scheduleImportBtn');
+    await ic.waitForTimeout(300);
+    await ic.evaluate(() => setStation('Red 1'));
+    await ic.waitForTimeout(100);
+    await ic.click('nav button[data-page="scout"]');
+    await goScoutStep(ic, 'setup');
+
+    // ── Item 1: changing match number re-correlates team + alliance ──
+    const q1State = await ic.evaluate(() => ({ mt: draft.matchType, mn: draft.matchNumber, tn: draft.teamNumber, al: draft.alliance }));
+    record('4C', 'Fresh schedule auto-fills match 1 (team 9701, red) before any edits', q1State.mn === '1' && q1State.tn === '9701' && q1State.al === 'red', q1State);
+
+    await ic.fill('#f-matchNumber', '2');
+    await ic.waitForTimeout(100);
+    const afterMatchChange = await ic.evaluate(() => ({
+      tn: draft.teamNumber, al: draft.alliance,
+      notice: document.getElementById('setupMatchChangeNotice').textContent,
+      noticeVisible: document.getElementById('setupMatchChangeNotice').style.display !== 'none',
+    }));
+    record('4C', 'Changing the match number to one IN the schedule auto-fills the new team + alliance and shows a "Match changed" notice',
+      afterMatchChange.tn === '9705' && afterMatchChange.al === 'red' && afterMatchChange.noticeVisible && /changed from 1 to 2/.test(afterMatchChange.notice),
+      afterMatchChange);
+
+    // Hand-type a team number for match 2, then re-fire the SAME match
+    // number (no real change) — must never be clobbered back to 9705.
+    await ic.fill('#f-teamNumber', '9999');
+    await ic.waitForTimeout(100);
+    await ic.fill('#f-matchNumber', '2'); // same value — a no-op re-fire, not a real change
+    await ic.waitForTimeout(100);
+    const afterNoOpRefire = await ic.evaluate(() => draft.teamNumber);
+    record('4C', 'Never overwrite a team number the scouter typed for the SAME match (a redundant re-fire is not treated as a change)',
+      afterNoOpRefire === '9999', { afterNoOpRefire });
+
+    // A match NOT in the schedule leaves team/alliance alone and says so.
+    await ic.fill('#f-matchNumber', '99');
+    await ic.waitForTimeout(100);
+    const notInSchedule = await ic.evaluate(() => ({
+      tn: draft.teamNumber, al: draft.alliance,
+      notice: document.getElementById('setupMatchChangeNotice').textContent,
+    }));
+    record('4C', 'A match number not in the schedule leaves team/alliance untouched and explains why',
+      notInSchedule.tn === '9999' && notInSchedule.al === 'red' && /isn't in the schedule/.test(notInSchedule.notice), notInSchedule);
+
+    // ── Item 2: Set Start warning when alliance is unknown ──
+    await ic.evaluate(() => { draft.alliance = ''; document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active')); restoreStartPositionUI(); });
+    await goScoutStep(ic, 'auto');
+    await ic.click('#set-start-btn');
+    // Same field spot the shared setStart(page, 'red') helper uses
+    // elsewhere in this file, known legal for red — alliance is unknown
+    // at placement time, so this has to be legal for WHICHEVER alliance
+    // gets picked afterward, not just happen to be legal for one.
+    const pathBox4c = await ic.locator('#auto-path-canvas').boundingBox();
+    await ic.mouse.click(pathBox4c.x + (30 / 144) * pathBox4c.width, pathBox4c.y + (20 / 144) * pathBox4c.height);
+    await ic.waitForTimeout(100);
+    const noAllianceWarning = await ic.evaluate(() => ({
+      visible: document.getElementById('startWarning').style.display !== 'none',
+      text: document.getElementById('startWarning').textContent,
+    }));
+    record('4C', 'Placing a start with no alliance picked shows a "Pick Red or Blue" message instead of a false legality warning',
+      noAllianceWarning.visible && /Pick Red or Blue/.test(noAllianceWarning.text), noAllianceWarning);
+
+    // Picking the matching alliance afterward re-checks the already-
+    // placed (legal, for red) start — the "pick alliance" message is
+    // gone and there's no legality warning either. The alliance buttons
+    // live on Setup, not Auto — switch back to tap one.
+    await goScoutStep(ic, 'setup');
+    await ic.click('.alliance-row button[data-alliance="red"]');
+    await ic.waitForTimeout(100);
+    const afterAlliancePicked = await ic.evaluate(() => document.getElementById('startWarning').style.display);
+    record('4C', 'Picking an alliance re-runs the Set Start warning for the already-placed start', afterAlliancePicked === 'none', { afterAlliancePicked });
+
+    // ── Item 4: No Show / Didn't Move ──
+    await goScoutStep(ic, 'teleop');
+    await clickStepper(ic, 'teleopHiveMade', 3);
+    await goScoutStep(ic, 'setup'); // #noShowBtn lives on Setup
+    await ic.click('#noShowBtn');
+    await ic.waitForTimeout(200);
+    const noShowDraft = await ic.evaluate(() => ({ status: draft.status, teleopHiveMade: draft.teleopHiveMade, startX: draft.startX }));
+    const noShowReviewText = await ic.locator('#reviewContent').textContent().catch(() => '');
+    const noShowBannerText = await ic.locator('#reviewOverlay').textContent().catch(() => '');
+    record('4C', 'No Show: sets draft.status, zeroes scoring fields (incl. the just-placed start), and opens Confirm & Save',
+      noShowDraft.status === 'noShow' && noShowDraft.teleopHiveMade === 0 && noShowDraft.startX === null &&
+      await ic.locator('#reviewOverlay').isVisible() && /No Show/.test(noShowBannerText),
+      { noShowDraft, noShowReviewText: noShowReviewText.slice(0, 60) });
+    await ic.click('#reviewConfirmBtn');
+    await ic.waitForTimeout(300);
+    const noShowSaved = await ic.evaluate(() => { const m = matches.find(mm => mm.teamNumber === '9999' && mm.status === 'noShow'); return m ? { status: m.status, teleopHiveMade: m.teleopHiveMade } : null; });
+    record('4C', 'No Show entry actually saves with status intact', !!noShowSaved && noShowSaved.status === 'noShow' && noShowSaved.teleopHiveMade === 0, noShowSaved);
+
+    await goDataTab(ic, 'matches');
+    const matchListStatus = await ic.locator('#matchList').textContent();
+    record('4C', 'Matches list shows the No Show status', /No Show/.test(matchListStatus));
+
+    await ic.evaluate(() => { ourTeamNumber = '9999'; viewEventFilter = 'all'; renderData(); });
+    await goDataTab(ic, 'byteam');
+    await ic.selectOption('#teamSelect', '9999');
+    await ic.waitForTimeout(150);
+    const byTeamText = await ic.locator('#teamDetail').textContent();
+    record('4C', 'By Team shows "N no-shows / N didn\'t move" for a team with a No Show entry', /1 no-show.*0 didn't move/.test(byTeamText), { byTeamText: byTeamText.slice(0, 400) });
+    const avgRow9999 = await ic.evaluate(() => teamAverages().find(r => r.team === '9999'));
+    record('4C', 'Averages include the No Show match (counted, scored as zero) rather than excluding it',
+      !!avgRow9999 && avgRow9999.matches === 1 && avgRow9999.avgTotal === 0, avgRow9999);
+
+    // ── Item 3: must Confirm & Save before leaving/switching ──
+    await ic.click('nav button[data-page="scout"]');
+    await goScoutStep(ic, 'setup');
+    await ic.fill('#f-matchNumber', '50');
+    await ic.fill('#f-teamNumber', '9801');
+    await ic.click('.alliance-row button[data-alliance="red"]');
+    await goScoutStep(ic, 'auto');
+    await drawPath(ic, 'red');
+    await ic.waitForTimeout(150);
+
+    await ic.click('nav button[data-page="pit"]');
+    await ic.waitForTimeout(150);
+    const blockedForPit = { overlayVisible: await ic.locator('#confirmSaveFirstOverlay').isVisible(), pitActive: await ic.locator('#page-pit').evaluate(el => el.classList.contains('active')) };
+    record('4C', 'Leaving the Scout page with unsaved changes (to scout Pit) is blocked by "Confirm & Save this match first"',
+      blockedForPit.overlayVisible && !blockedForPit.pitActive, blockedForPit);
+
+    await ic.click('#confirmSaveFirstCancelBtn');
+    await ic.waitForTimeout(100);
+    const afterCancel = { overlayVisible: await ic.locator('#confirmSaveFirstOverlay').isVisible(), scoutActive: await ic.locator('#page-scout').evaluate(el => el.classList.contains('active')) };
+    record('4C', 'Cancel closes the guard overlay and leaves the draft exactly where it was', !afterCancel.overlayVisible && afterCancel.scoutActive, afterCancel);
+
+    await ic.click('nav button[data-page="data"]');
+    await ic.waitForTimeout(150);
+    await ic.click('#confirmSaveFirstGoBtn');
+    await ic.waitForTimeout(250);
+    const afterGoToConfirm = { reviewVisible: await ic.locator('#reviewOverlay').isVisible(), scoutActive: await ic.locator('#page-scout').evaluate(el => el.classList.contains('active')) };
+    record('4C', '"Go to Confirm & Save" takes the scouter straight to the review screen for the blocked match',
+      afterGoToConfirm.reviewVisible && afterGoToConfirm.scoutActive, afterGoToConfirm);
+    await ic.click('#reviewBackBtn');
+    await ic.waitForTimeout(150);
+
+    await ic.click('nav button[data-page="export"]');
+    await ic.waitForTimeout(150);
+    await ic.click('#confirmSaveFirstDiscardBtn'); // real confirm() dialog, auto-accepted by the page's dialog handler
+    await ic.waitForTimeout(250);
+    const afterDiscard = {
+      overlayVisible: await ic.locator('#confirmSaveFirstOverlay').isVisible(),
+      exportActive: await ic.locator('#page-export').evaluate(el => el.classList.contains('active')),
+      draftCleared: await ic.evaluate(() => !draftHasData(draft)),
+    };
+    record('4C', 'Discard (after a second confirm) clears the draft AND completes the nav that was originally blocked',
+      !afterDiscard.overlayVisible && afterDiscard.exportActive && afterDiscard.draftCleared, afterDiscard);
+
+    // Switching to edit a DIFFERENT match while the current one is being
+    // edited, unsaved, is blocked too — startEditMatch()'s own guard,
+    // exercised directly since reaching a second Edit button through the
+    // real UI is already impossible without first clearing the generic
+    // nav guard just tested above (Data, where every Edit button lives,
+    // is unreachable with an unsaved edit in progress).
+    await goDataTab(ic, 'matches');
+    await ic.click('[data-editmatch]'); // edit the saved No Show entry (9999) — no unsaved changes yet, should succeed normally
+    await ic.waitForTimeout(200);
+    const editLoaded = await ic.evaluate(() => editingId !== null);
+    record('4C', 'Starting an edit with nothing unsaved beforehand succeeds normally', editLoaded);
+    await ic.fill('#f-teamNumber', '9998'); // an unsaved change to the entry being edited
+    await ic.waitForTimeout(100);
+    const blockedForSwitch = await ic.evaluate((otherId) => {
+      startEditMatch(otherId);
+      return { overlayVisible: document.getElementById('confirmSaveFirstOverlay').style.display !== 'none', stillEditingOriginal: draft.teamNumber === '9998' };
+    }, 'some-other-id-that-does-not-exist');
+    record('4C', 'Switching to edit another match while the current edit has unsaved changes is blocked (startEditMatch\'s own guard)',
+      blockedForSwitch.overlayVisible && blockedForSwitch.stillEditingOriginal, blockedForSwitch);
+    await ic.click('#confirmSaveFirstDiscardBtn');
+    await ic.waitForTimeout(200);
+
+    record('4C', 'Setup/Auto/No-Show/Confirm-Save-guard step: no page errors', icErrors.length === 0, icErrors);
+    await icCtx.close();
+  }
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {
@@ -2013,7 +2202,11 @@ try {
 
   // Editing the saved match 1 entry: its own rating (4) shows correctly,
   // AND the row is still tappable (overriding to a new value works).
-  // Edit lives on the Data tab, which is Lead-only.
+  // Edit lives on the Data tab, which is Lead-only. The rating-2 tap just
+  // above is a throwaway draft change this step doesn't care about
+  // keeping — discard it directly so the "Confirm & Save first" guard
+  // (unrelated to what THIS step is checking) doesn't block the nav away.
+  await rating.evaluate(() => discardCurrentScoutDraft());
   await enterLeadMode(rating, '8462');
   await rating.click('nav button[data-page="data"]');
   await rating.waitForTimeout(150);

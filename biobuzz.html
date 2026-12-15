@@ -598,6 +598,10 @@
     font-size: 12px; color: var(--yellow); background: rgba(240,192,64,.1); border: 1px solid var(--yellow);
     border-radius: 8px; padding: 8px 10px; margin-top: 8px;
   }
+  .setup-match-notice {
+    font-size: 12px; color: var(--blue); background: rgba(74,144,226,.1); border: 1px solid var(--blue);
+    border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+  }
 
   /* ── TEAM STATS GRID (task 9, Phase 4) ── */
   table.stats-grid { white-space: nowrap; font-size: 12px; }
@@ -1004,6 +1008,15 @@
           <input type="text" id="f-scouter" placeholder="Your name" autocomplete="name" enterkeyhint="done" />
         </div>
         <div id="setupWarnings"></div>
+        <div id="setupMatchChangeNotice" class="setup-match-notice" style="display:none;"></div>
+      </div>
+      <div class="card" id="noShowCard" style="display:none;">
+        <div class="card-title">Robot not there?</div>
+        <div class="hint">One tap records this match as a zero and jumps straight to Confirm &amp; Save. Notes and Card stay editable after.</div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="btn btn-secondary" id="noShowBtn" style="flex:1;">No Show</button>
+          <button class="btn btn-secondary" id="didntMoveBtn" style="flex:1;">Didn't Move</button>
+        </div>
       </div>
     </div>
 
@@ -1762,6 +1775,18 @@
   <div class="review-actions" id="resetConfirmActions">
     <button class="btn btn-secondary" id="resetConfirmCancelBtn">Cancel</button>
     <button class="btn btn-danger" id="resetConfirmGoBtn">Reset this device</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="confirmSaveFirstOverlay" style="display:none;">
+  <h2 class="section-title">Confirm &amp; Save This Match First</h2>
+  <div class="card">
+    <div class="hint" id="confirmSaveFirstMessage">You have unsaved changes on the current match. Save it or discard it before continuing.</div>
+  </div>
+  <div class="review-actions" id="confirmSaveFirstActions">
+    <button class="btn btn-secondary" id="confirmSaveFirstCancelBtn">Cancel</button>
+    <button class="btn btn-danger" id="confirmSaveFirstDiscardBtn">Discard this match</button>
+    <button class="btn btn-primary" id="confirmSaveFirstGoBtn">Go to Confirm &amp; Save</button>
   </div>
 </div>
 
@@ -2540,6 +2565,7 @@ const blankDraft = () => ({
   notes: '',
   startX: null, startY: null, startTile: '',
   autoPathStrokes: [],
+  status: '', // '' (normal) | 'noShow' | 'didntMove'
   eventCode: '', season: null, // stamped from eventData by stampCurrentEvent() wherever a FRESH draft is created — left blank here so edit/restore spreads over it with the original entry's own event, not today's
 });
 let draft = blankDraft();
@@ -2573,13 +2599,27 @@ function draftHasData(d) {
     d.card || d.defense || d.brokeDown ||
     d.ratingDriver || d.ratingDefense ||
     d.startTile || (d.startX !== null && d.startX !== undefined) ||
-    (Array.isArray(d.autoPathStrokes) && d.autoPathStrokes.length > 0));
+    (Array.isArray(d.autoPathStrokes) && d.autoPathStrokes.length > 0) ||
+    d.status);
 }
 function pitDraftHasData(d) {
   return !!(d.teamNumber || d.teamName || d.drivetrain ||
     d.canHive || d.canFlower || d.canGarden || d.canParkLZ ||
     (d.intake && d.intake.length) || (d.routines && d.routines.length) ||
     d.preferredSide || d.driverPractice || d.notes || (d.photoIds && d.photoIds.length));
+}
+// "Must Confirm & Save before moving on": a fresh (non-edit) draft is
+// unsaved whenever draftHasData() would — the same bar beforeunload
+// already uses. An EDIT in progress is different: draftHasData() is
+// ALWAYS true there (the loaded entry already has real data), so instead
+// this compares the live draft against a snapshot taken the moment
+// startEditMatch() loaded it — "has anything actually changed since you
+// started correcting this entry", including identity fields (a changed
+// team number on an edit is exactly the kind of change worth protecting).
+let editSnapshot = null;
+function hasUnsavedScoutChanges() {
+  if (editingId) return editSnapshot !== null && JSON.stringify(draft) !== editSnapshot;
+  return draftHasData(draft);
 }
 
 /* ══════════ ESTIMATED CONTRIBUTION ══════════
@@ -2599,6 +2639,7 @@ function pitDraftHasData(d) {
 // with a real event's "Qual 1".
 function matchKeyOf(m) { return `${m.matchType || 'Qualification'}|${m.matchNumber}|${m.eventCode || ''}`; }
 function matchLabelOf(m) { return `${m.matchType || 'Qualification'} ${m.matchNumber}`; }
+function matchStatusLabel(status) { return status === 'noShow' ? 'No Show' : status === 'didntMove' ? "Didn't Move" : ''; }
 
 // A plain .filter() here is O(n) per call, and this gets called once per
 // entry while computing team stats across a whole event (teamAverages()
@@ -2863,11 +2904,18 @@ function computeTeamStats(entriesRaw) {
 
   const cardCounts = { Yellow: 0, Red: 0 };
   entries.forEach(m => { if (m.card === 'Yellow') cardCounts.Yellow++; else if (m.card === 'Red') cardCounts.Red++; });
+  // No-show/didn't-move matches stay IN every average above (as zeros —
+  // that's the point, a no-show should drag a team's average down same
+  // as it would in real life) but are called out separately here so By
+  // Team can show the counts instead of burying them in the numbers.
+  let noShowCount = 0, didntMoveCount = 0;
+  entries.forEach(m => { if (m.status === 'noShow') noShowCount++; else if (m.status === 'didntMove') didntMoveCount++; });
 
   return {
     team: entries[0] ? normTeam(entries[0].teamNumber) : '',
     matches: n,
     entries,
+    noShowCount, didntMoveCount,
     total: statBlock(estimates.map(e => e.total)),
     auto: statBlock(estimates.map(e => e.auto)),
     teleop: statBlock(estimates.map(e => e.teleop)),
@@ -2940,14 +2988,20 @@ document.getElementById('assignUntaggedBtn').addEventListener('click', async () 
 });
 
 /* ══════════ NAV ══════════ */
+function doPageNav(btn) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + btn.dataset.page).classList.add('active');
+  if (btn.dataset.page === 'data') renderData();
+  if (btn.dataset.page === 'export') { renderStorageUsage(); renderPersistStatus(); }
+}
 document.querySelectorAll('nav button').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-    document.getElementById('page-' + btn.dataset.page).classList.add('active');
-    if (btn.dataset.page === 'data') renderData();
-    if (btn.dataset.page === 'export') { renderStorageUsage(); renderPersistStatus(); }
+    const leavingScoutWithChanges = btn.dataset.page !== 'scout' &&
+      document.getElementById('page-scout').classList.contains('active') && hasUnsavedScoutChanges();
+    if (leavingScoutWithChanges) { guardScoutLeave(() => doPageNav(btn)); return; }
+    doPageNav(btn);
   });
 });
 
@@ -2977,13 +3031,15 @@ document.querySelectorAll('#matchTypeRow button').forEach(btn => {
     document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     clearAutoFillTag('matchType');
+    handleSetupMatchIdentityChange();
     renderSetupWarnings();
+    restoreStartPositionUI(); // alliance may have just been re-correlated above — re-check/redraw an already-placed start
     saveDraftAutosave();
   });
 });
 
-document.getElementById('f-matchNumber').addEventListener('input', e => { draft.matchNumber = e.target.value; clearAutoFillTag('matchNumber'); renderSetupWarnings(); saveDraftAutosave(); });
-document.getElementById('f-teamNumber').addEventListener('input', e => { draft.teamNumber = e.target.value; clearAutoFillTag('teamNumber'); renderSetupWarnings(); saveDraftAutosave(); });
+document.getElementById('f-matchNumber').addEventListener('input', e => { draft.matchNumber = e.target.value; clearAutoFillTag('matchNumber'); handleSetupMatchIdentityChange(); renderSetupWarnings(); restoreStartPositionUI(); saveDraftAutosave(); });
+document.getElementById('f-teamNumber').addEventListener('input', e => { draft.teamNumber = e.target.value; clearAutoFillTag('teamNumber'); renderSetupWarnings(); restoreStartPositionUI(); saveDraftAutosave(); });
 document.getElementById('f-scouter').addEventListener('input', e => {
   draft.scouter = e.target.value;
   persistedScouter = e.target.value;
@@ -2998,6 +3054,7 @@ document.querySelectorAll('.alliance-row button').forEach(btn => {
     btn.classList.add('active');
     clearAutoFillTag('alliance');
     renderSetupWarnings();
+    restoreStartPositionUI(); // re-check legality + redraw the start square's color now that alliance is known/changed
     saveDraftAutosave();
   });
 });
@@ -3180,6 +3237,7 @@ function renderReviewScreen() {
   ].filter(Boolean).join(' · ') || 'None set';
   const warningsHtml = document.getElementById('setupWarnings').innerHTML;
   document.getElementById('reviewContent').innerHTML = `
+    ${matchStatusLabel(draft.status) ? `<div class="setup-warning">⚠ ${esc(matchStatusLabel(draft.status))} — scoring fields were zeroed</div>` : ''}
     <div class="card">
       <div class="card-title">${esc(matchLabelOf(draft))} · #${esc(draft.teamNumber)}</div>
       <div class="review-row"><span class="k">Alliance</span><span>${esc(String(draft.alliance).toUpperCase())}</span></div>
@@ -3218,10 +3276,12 @@ document.getElementById('reviewConfirmBtn').addEventListener('click', performAct
    strokes and start square — for correction. Saving writes back to the
    SAME id (performActualSave branches on editingId). */
 function startEditMatch(id) {
+  if (hasUnsavedScoutChanges()) { guardScoutLeave(() => startEditMatch(id)); return; }
   const entry = matches.find(m => String(m.id) === String(id));
   if (!entry) return;
   editingId = id;
   draft = { ...blankDraft(), ...JSON.parse(JSON.stringify(entry)) };
+  editSnapshot = JSON.stringify(draft);
   restoreDraftFieldsUI();
   // Reconstruct ink from the stored vector strokes (Phase 3) rather than
   // the saved bg+ink composite JPEG, which can't be cleanly un-merged.
@@ -3240,14 +3300,48 @@ function startEditMatch(id) {
 }
 function exitEditMode() {
   editingId = null;
+  editSnapshot = null;
   document.getElementById('editingBar').style.display = 'none';
 }
-document.getElementById('editingCancelBtn').addEventListener('click', () => {
-  exitEditMode();
+function discardCurrentScoutDraft() {
+  if (editingId) exitEditMode();
   resetScoutForm();
+}
+document.getElementById('editingCancelBtn').addEventListener('click', () => {
+  if (hasUnsavedScoutChanges() && !confirm('Discard all changes to this match? This cannot be undone.')) return;
+  discardCurrentScoutDraft();
 });
 
-document.getElementById('saveMatchBtn').addEventListener('click', () => {
+// ══════════ "Must Confirm & Save before moving on" ══════════ Blocks
+// leaving the Scout page, switching to edit a different match, or
+// starting a new one while the CURRENT draft/edit has unsaved changes —
+// never the Me sheet's Send my data, which never touches draft at all.
+let pendingScoutLeaveAction = null;
+function guardScoutLeave(proceedFn) {
+  if (!hasUnsavedScoutChanges()) { proceedFn(); return; }
+  pendingScoutLeaveAction = proceedFn;
+  document.getElementById('confirmSaveFirstOverlay').style.display = 'block';
+}
+document.getElementById('confirmSaveFirstCancelBtn').addEventListener('click', () => {
+  pendingScoutLeaveAction = null;
+  document.getElementById('confirmSaveFirstOverlay').style.display = 'none';
+});
+document.getElementById('confirmSaveFirstDiscardBtn').addEventListener('click', () => {
+  if (!confirm('Discard all changes to this match? This cannot be undone.')) return;
+  document.getElementById('confirmSaveFirstOverlay').style.display = 'none';
+  discardCurrentScoutDraft();
+  const proceed = pendingScoutLeaveAction;
+  pendingScoutLeaveAction = null;
+  if (proceed) proceed();
+});
+document.getElementById('confirmSaveFirstGoBtn').addEventListener('click', () => {
+  pendingScoutLeaveAction = null;
+  document.getElementById('confirmSaveFirstOverlay').style.display = 'none';
+  document.querySelector('nav button[data-page="scout"]').click();
+  document.getElementById('saveMatchBtn').click();
+});
+
+function trySaveMatch() {
   if (!draft.matchType || !draft.matchNumber || !draft.teamNumber || !draft.alliance) {
     showToast('Match Type, Match #, Team #, and Alliance are required', true);
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
@@ -3259,7 +3353,28 @@ document.getElementById('saveMatchBtn').addEventListener('click', () => {
     return;
   }
   openReviewScreen();
-});
+}
+document.getElementById('saveMatchBtn').addEventListener('click', trySaveMatch);
+
+// "No Show" / "Didn't Move": one tap records the match as a zero and
+// jumps straight to Confirm & Save — notes/card are left exactly as they
+// are (never cleared), only the SCORING fields are. Still goes through
+// trySaveMatch()'s own required-fields check, same as a normal save —
+// Setup still needs type/number/team/alliance filled in first.
+function markMatchStatus(status) {
+  draft.status = status;
+  draft.leave = false; draft.autoPark = false; draft.teleopPark = false;
+  draft.autoHiveMade = 0; draft.teleopHiveMade = 0; draft.teleopFlowerMade = 0; draft.ownGarden = 0;
+  draft.autoTips = 0; draft.teleopTips = 0;
+  draft.brokeDown = false; draft.defense = false;
+  clearStartPosition();
+  clearAutoPath();
+  restoreDraftFieldsUI();
+  saveDraftAutosave();
+  trySaveMatch();
+}
+document.getElementById('noShowBtn').addEventListener('click', () => markMatchStatus('noShow'));
+document.getElementById('didntMoveBtn').addEventListener('click', () => markMatchStatus('didntMove'));
 
 // The only place a match entry is actually written — new or edited.
 async function performActualSave() {
@@ -3453,6 +3568,10 @@ function restoreDraftFieldsUI() {
   document.getElementById('f-notes').value = draft.notes || '';
   renderAllianceTipsVisibility();
   restoreStartPositionUI();
+  // So the NEXT real edit to match type/number is correctly seen as a
+  // change relative to whatever this draft (restored, or loaded for
+  // edit) already says, not relative to a stale/unrelated prior value.
+  lastSetupMatchKey = setupMatchKeyOf();
 }
 
 async function applyDraftSnapshot(snap) {
@@ -4094,7 +4213,7 @@ function renderMatchList() {
     <div class="entry">
       <div class="entry-top">
         <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
-        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}</span>
+        <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}${matchStatusLabel(m.status) ? ' · <span style="color:var(--yellow)">' + matchStatusLabel(m.status) + '</span>' : ''}</span>
       </div>
       <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.legacyRating ? '· legacy rating ' + '★'.repeat(safeRating(m.legacyRating)) : ''}</div>
       <div class="entry-stats">
@@ -4518,6 +4637,7 @@ function renderTeamDetail() {
         <span>Defense Played: <b>${stats.defensePct.toFixed(0)}%</b></span>
         <span>Broke Down: <b>${stats.brokeDownPct.toFixed(0)}%</b></span>
         <span>Cards: <b>${stats.cardCounts.Yellow}Y / ${stats.cardCounts.Red}R</b></span>
+        ${(stats.noShowCount || stats.didntMoveCount) ? `<span>${stats.noShowCount} no-show${stats.noShowCount === 1 ? '' : 's'} / ${stats.didntMoveCount} didn't move</span>` : ''}
       </div>
       <h2 class="section-title" style="margin:10px 0 4px;font-size:12px;">Ratings (N/A excluded)</h2>
       <div class="entry-stats" style="font-size:13px;">
@@ -4719,6 +4839,7 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
   if (!matches.length) return showToast('No match data to export', true);
   const headers = [
     'matchType','matchNumber','eventCode','teamNumber','alliance','scouter','scouterId',
+    'status',
     'leave','autoPark','teleopPark',
     'startTile','startX','startY',
     'autoHiveMade','teleopHiveMade','teleopFlowerMade','ownGarden',
@@ -5231,7 +5352,17 @@ function createDrawSurface(cfg) {
     }
     if (cfg.tileLabelEl) cfg.tileLabelEl.textContent = 'Start: ' + tile;
     const alliance = cfg.getAlliance();
-    if (!alliance) { cfg.warningEl.style.display = 'none'; return; }
+    if (!alliance) {
+      // Genuinely unknown (match surface before Setup's alliance is
+      // picked) — say so instead of silently hiding, which looked like
+      // "this placement is fine" when it was actually never checked at
+      // all. Pit routines always infer a non-empty alliance from the
+      // start position itself once one is placed, so this can only be
+      // reached by the match surface.
+      cfg.warningEl.textContent = 'Pick Red or Blue on Setup so we can check the start position';
+      cfg.warningEl.style.display = 'block';
+      return;
+    }
     const warnings = checkStartLegality(x, y, alliance);
     if (warnings.length) {
       cfg.warningEl.textContent = '⚠ Start position ' + warnings.join(', ');
@@ -5712,8 +5843,12 @@ function checkStartLegality(x, y, alliance) {
 function drawStartSquare(ctx, x, y, alliance) {
   const half = START_SIZE / 2;
   const px0 = fieldXToPx(x - half), py0 = fieldYToPx(y - half), size = IN * START_SIZE;
-  ctx.fillStyle = alliance === 'blue' ? 'rgba(74,144,226,.35)' : 'rgba(226,74,74,.35)';
-  ctx.strokeStyle = alliance === 'blue' ? '#4a90e2' : '#e24a4a';
+  // Neutral (not red) when alliance is genuinely unknown — red/blue here
+  // means "placed on this alliance", not "this placement might be
+  // illegal"; defaulting to red for an unset alliance looked like a
+  // false legality warning before the scouter had even picked one.
+  ctx.fillStyle = alliance === 'blue' ? 'rgba(74,144,226,.35)' : alliance === 'red' ? 'rgba(226,74,74,.35)' : 'rgba(255,255,255,.3)';
+  ctx.strokeStyle = alliance === 'blue' ? '#4a90e2' : alliance === 'red' ? '#e24a4a' : '#ffffff';
   ctx.lineWidth = 2;
   ctx.fillRect(px0, py0, size, size);
   ctx.strokeRect(px0, py0, size, size);
@@ -7364,9 +7499,11 @@ function renderScoutSetupState() {
   const showForm = schedule.length > 0 || manualEntryRevealed;
   const notSetUpCard = document.getElementById('scoutNotSetUpCard');
   const matchInfoCard = document.getElementById('matchInfoCard');
+  const noShowCard = document.getElementById('noShowCard');
   const stepNav = document.querySelector('#page-scout .step-nav');
   if (notSetUpCard) notSetUpCard.style.display = (schedule.length === 0 && !manualEntryRevealed) ? '' : 'none';
   if (matchInfoCard) matchInfoCard.style.display = showForm ? '' : 'none';
+  if (noShowCard) noShowCard.style.display = showForm ? '' : 'none';
   if (stepNav) stepNav.style.display = showForm ? '' : 'none';
 }
 document.getElementById('scoutManualEntryLink').addEventListener('click', (e) => {
@@ -7444,6 +7581,7 @@ const QR_KEY_MAP = [
   ['card','cd'], ['defense','df'], ['brokeDown','bd'],
   ['ratingDriver','rd'], ['ratingDefense','rdf'],
   ['notes','no'],
+  ['status','sta'],
 ];
 const QR_STROKE_KEY_MAP = [['color','c'], ['width','w'], ['erase','e'], ['pts','p']];
 function shortenEntry(m) {
@@ -8670,7 +8808,9 @@ function applyAutoFill(fill) {
   autoFillTags = { matchType: true, matchNumber: true, teamNumber: true, alliance: true };
   renderAutoFillTags();
   renderSetupWarnings();
+  restoreStartPositionUI(); // alliance may have just changed — re-check/redraw an already-placed start
   saveDraftAutosave();
+  lastSetupMatchKey = setupMatchKeyOf();
 }
 // Clears the Setup step's match-identifying fields back to blank, in
 // both the draft and the DOM — shared by maybeAutoFillSetup() and
@@ -8682,6 +8822,55 @@ function clearDraftMatchFields() {
   document.getElementById('f-matchNumber').value = '';
   document.getElementById('f-teamNumber').value = '';
   document.querySelectorAll('.alliance-row button').forEach(b => b.classList.remove('active'));
+  lastSetupMatchKey = null;
+  restoreStartPositionUI(); // alliance just went back to unknown — neutral color, re-check message
+}
+// ══════════ Setup: editing the match identity (type/number) re-correlates
+// team+alliance from the schedule for the scouter's own station ══════════
+// lastSetupMatchKey tracks the match the fields CURRENTLY belong to, so a
+// redundant re-fire (blur without an edit, the SAME value typed again) is
+// never mistaken for a real change — a hand-typed team number for the
+// match that's already showing must never be clobbered. Only an ACTUAL
+// change to a different match re-correlates (and that's correct even if
+// the team field was hand-typed before — it belonged to the OLD match).
+let lastSetupMatchKey = null;
+function setupMatchKeyOf() { return `${draft.matchType}|${draft.matchNumber}`; }
+function renderSetupMatchChangeNotice(msg) {
+  const el = document.getElementById('setupMatchChangeNotice');
+  if (!el) return;
+  if (!msg) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+function handleSetupMatchIdentityChange() {
+  if (editingId) return; // never "helpfully" correct a saved entry being fixed by hand
+  const key = setupMatchKeyOf();
+  if (key === lastSetupMatchKey) return;
+  const prevKey = lastSetupMatchKey;
+  lastSetupMatchKey = key;
+  if (!draft.matchType || !draft.matchNumber) { renderSetupMatchChangeNotice(null); return; }
+  const slot = stationToSlot(station);
+  if (!slot) { renderSetupMatchChangeNotice(null); return; }
+  const row = schedule.find(r => r.type === draft.matchType && String(r.match) === String(draft.matchNumber));
+  const scheduledTeam = row ? row[slot.col] : null;
+  if (!scheduledTeam) {
+    renderSetupMatchChangeNotice(`${matchLabelOf(draft)} isn't in the schedule for ${station} — enter team/alliance manually.`);
+    return;
+  }
+  const newTeam = String(scheduledTeam);
+  const prevMatchNumber = prevKey ? prevKey.split('|')[1] : '';
+  draft.teamNumber = newTeam;
+  draft.alliance = slot.alliance;
+  document.getElementById('f-teamNumber').value = newTeam;
+  document.querySelectorAll('.alliance-row button').forEach(b => b.classList.toggle('active', b.dataset.alliance === slot.alliance));
+  autoFillTags.teamNumber = true;
+  autoFillTags.alliance = true;
+  renderAutoFillTags();
+  renderSetupWarnings();
+  saveDraftAutosave();
+  renderSetupMatchChangeNotice(prevMatchNumber && prevMatchNumber !== draft.matchNumber
+    ? `Match changed from ${prevMatchNumber} to ${draft.matchNumber} — team updated to #${newTeam}`
+    : `Team updated to #${newTeam} for ${matchLabelOf(draft)}`);
 }
 // True if `draft` has any real scouting progress beyond the schedule-
 // identifying fields (a drawn auto path, a touched stepper/toggle/rating,

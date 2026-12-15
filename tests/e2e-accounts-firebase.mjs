@@ -519,7 +519,11 @@ try {
     await reviewer.mouse.up();
     await reviewer.fill('#pinInput', '8462');
     await reviewer.click('#pinSubmitBtn');
-    await reviewer.waitForTimeout(500);
+    // A fixed wait here raced highlightScouterRowWhenReady()'s own retry
+    // loop (up to 6 attempts x 400ms waiting on the first live Firestore
+    // snapshot after sign-in) under load — poll for the real outcome
+    // instead of guessing how long that takes.
+    await reviewer.waitForFunction((id) => !!document.querySelector(`[data-scouter-row="${id}"].scouter-row-highlight`), reviewScouterId, { timeout: 7000 }).catch(() => {});
     const afterSignIn = await reviewer.evaluate((id) => ({
       onExport: document.getElementById('page-export').classList.contains('active'),
       rowHighlighted: !!document.querySelector(`[data-scouter-row="${id}"].scouter-row-highlight`),

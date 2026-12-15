@@ -428,6 +428,11 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
       { bannerVisible, afterRestoreTappable, afterRestoreTapWorked });
 
     // Editing the saved match 1 entry shows its real rating and stays tappable.
+    // The rating-2 tap just above is a throwaway draft change this step
+    // doesn't care about keeping — discard it directly so the "Confirm &
+    // Save first" guard (unrelated to what THIS step is checking) doesn't
+    // block the nav away.
+    await page4c.evaluate(() => discardCurrentScoutDraft());
     await longPressTitle(page4c);
     await page4c.fill('#pinInput', '8462');
     await page4c.click('#pinSubmitBtn');
