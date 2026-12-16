@@ -643,6 +643,132 @@ try {
   const afterDismissThenNew = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
   record('banner', 'Dismiss hides the banner, but a NEW sign-up afterward still brings it back', !afterDismiss && afterDismissThenNew, { afterDismiss, afterDismissThenNew });
 
+  // ══════════ Check-in order fix: the INTENDED, normal order is sign in
+  // -> check in -> THEN scan the lead's Setup QR (an event hasn't been
+  // picked yet at check-in time) — this is the whole scenario the fix
+  // exists for, driven end to end with REAL sign-in, a REAL Firestore
+  // check-in write, the lead's REAL live "Scouting today" list, a REAL
+  // Assign Stations pass, and a REAL Setup QR payload (the #import= link
+  // path — same decoded text a camera scan would hand the app, just
+  // skipping the image-render/jsQR round trip that's already exhaustively
+  // covered elsewhere, since this test's focus is the check-in timing/
+  // Firestore behavior, not re-proving the QR pixel pipeline). ══════════
+  {
+    const { page: cho, pageErrors: choErrors } = await newPage(); // "cho" = check-in order
+    await signUp(cho, { name: 'Casey CheckinOrder', username: 'casey_checkin', password: 'CaseyPass123' });
+    await leadApprove(lead, 'casey_checkin');
+    await cho.waitForTimeout(600);
+    await cho.click('#wayDoneBtn').catch(() => {});
+
+    // Step 1: sign in -> check in, with NO event known on this device yet.
+    const eventCodeBeforeCheckIn = await cho.evaluate(() => eventData.eventCode);
+    await cho.click('#meBtn');
+    await cho.waitForTimeout(150);
+    await cho.click('#meSheet [data-checkin-btn]');
+    await cho.waitForTimeout(400);
+    const afterCheckIn = await cho.evaluate(() => ({
+      eventCodeStillEmpty: !eventData.eventCode,
+      checkedInToday: isCheckedInToday(),
+      checkedInEventLocal, checkedInDateLocal,
+    }));
+    record('checkin-order', 'Checking in with no event on the device yet still marks this device checked in today (checkedInEvent stays null)',
+      !eventCodeBeforeCheckIn && afterCheckIn.eventCodeStillEmpty && afterCheckIn.checkedInToday && afterCheckIn.checkedInEventLocal === null && !!afterCheckIn.checkedInDateLocal, afterCheckIn);
+    await cho.click('#meCloseBtn').catch(() => {});
+
+    // Step 2: the lead sees them in "Scouting today" — even with no event
+    // set on EITHER device — via the lead's own real live listener.
+    await lead.click('nav button[data-page="export"]');
+    await lead.waitForTimeout(100);
+    await lead.click('#openScoutersBtn');
+    await lead.waitForFunction(() => document.getElementById('scoutersCheckedInCount').textContent !== '0', { timeout: 5000 }).catch(() => {});
+    const leadSeesCheckin = await lead.evaluate(() => ({
+      count: document.getElementById('scoutersCheckedInCount').textContent,
+      rowChecked: !!document.querySelector('#scoutersCheckedInList .switch.on'),
+    }));
+    record('checkin-order', 'The lead sees the scouter in "Scouting today" the moment they check in — even with no event set on either device',
+      Number(leadSeesCheckin.count) >= 1 && leadSeesCheckin.rowChecked, leadSeesCheckin);
+
+    // Step 3: the lead now sets up the event (no manual-entry UI exists —
+    // a real event-code pick only ever comes from the FTCScout fetch,
+    // which this suite deliberately never calls — so it's set directly,
+    // the same way STEP 4D in e2e-event-day.mjs sets fixture state that
+    // isn't the behavior under test) + a schedule, then runs Assign
+    // stations for the one checked-in scouter.
+    await lead.evaluate(() => { eventData.eventCode = 'CHECKINTEST1'; eventData.eventName = 'Check-in Order Test'; saveEventData(); });
+    await lead.click('#scoutersCloseBtn').catch(() => {});
+    await lead.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,101,102,103,104');
+    await lead.click('#scheduleImportBtn');
+    await lead.waitForTimeout(200);
+    await lead.click('#openScoutersBtn');
+    await lead.waitForTimeout(200);
+    await lead.click('#assignStationsBtn');
+    await lead.waitForTimeout(200);
+    await lead.click('#assignStationsAutoBtn');
+    await lead.waitForTimeout(100);
+    await lead.click('#assignStationsDoneBtn');
+    await lead.waitForTimeout(100);
+    const caseyScouterId = await cho.evaluate(() => accountSession.scouterId);
+    const caseyAssignment = await lead.evaluate((id) => currentAssignments[id], caseyScouterId);
+    record('checkin-order', 'Assign stations gives the checked-in scouter a field+station', !!(caseyAssignment && caseyAssignment.station), caseyAssignment);
+    await lead.click('#scoutersCloseBtn').catch(() => {});
+
+    // Step 4: ONE Setup QR scan sets event + field + station, all at once,
+    // on Casey's device — and attaches the event to the check-in already
+    // sitting on her Firestore doc from step 1.
+    await lead.click('#showSetupQrBtn');
+    await lead.waitForTimeout(200);
+    const setupUrls = await lead.evaluate(() => qrState.urls.slice());
+    for (const url of setupUrls) {
+      const hash = '#' + url.split('#')[1];
+      await cho.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await lead.click('#qrCloseBtn').catch(() => {});
+    await cho.waitForTimeout(400);
+    const afterScan = await cho.evaluate(() => ({
+      eventCode: eventData.eventCode, activeField, station,
+      checkedInEventLocal, checkedInDateLocal,
+    }));
+    record('checkin-order', 'One Setup QR scan sets the event, field and station all at once on the scouter\'s device',
+      afterScan.eventCode === 'CHECKINTEST1' && afterScan.activeField === caseyAssignment.field && afterScan.station === caseyAssignment.station, afterScan);
+    record('checkin-order', 'The scan also attaches the now-known event to the check-in made BEFORE it (same checkedInDate, checkedInEvent filled in)',
+      afterScan.checkedInEventLocal === 'CHECKINTEST1' && afterScan.checkedInDateLocal === afterCheckIn.checkedInDateLocal, afterScan);
+
+    // Confirm Firestore itself (not just this device's local mirror) has
+    // the attached event — a lead re-opening Scouters later, or ticking/
+    // unticking, must see the SAME real write the scouter's own device made.
+    // withSecurityRulesDisabled() awaits its callback but discards its
+    // return value — capture the result in an outer variable instead.
+    let caseyDocAfterScan = {};
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const snap = await ctx.firestore().collection('scouters').doc(caseyScouterId).get();
+      caseyDocAfterScan = snap.data() || {};
+    });
+    record('checkin-order', 'Firestore itself has the attached event on the checked-in scouter\'s doc, not just the local device mirror',
+      caseyDocAfterScan.checkedInEvent === 'CHECKINTEST1' && caseyDocAfterScan.checkedInDate === afterCheckIn.checkedInDateLocal, caseyDocAfterScan);
+
+    // Lead tick/untick still works the same way (sets checkedInDate too,
+    // not just checkedInEvent) — untick Casey, confirm she drops off the
+    // live count, then re-tick her. The "Scouting today" list shows
+    // EVERY active scouter (by design — the lead can tick in someone who
+    // hasn't self-checked-in, e.g. an offline device), not just
+    // already-checked-in ones, so the toggle must be targeted by
+    // Casey's own id, not grabbed as "whichever row is first".
+    await lead.click('#openScoutersBtn');
+    await lead.waitForTimeout(200);
+    const caseyToggle = lead.locator(`[data-checkin-toggle="${caseyScouterId}"]`);
+    await caseyToggle.click();
+    await lead.waitForTimeout(300);
+    const afterUntick = await lead.evaluate(() => document.getElementById('scoutersCheckedInCount').textContent);
+    record('checkin-order', 'Lead can untick a scouter from "Scouting today" and the count drops', afterUntick === '0', { afterUntick });
+    await caseyToggle.click();
+    await lead.waitForTimeout(300);
+    const afterRetick = await lead.evaluate(() => document.getElementById('scoutersCheckedInCount').textContent);
+    record('checkin-order', 'Lead can tick a scouter back in', afterRetick === '1', { afterRetick });
+    await lead.click('#scoutersCloseBtn').catch(() => {});
+
+    record('checkin-order', 'No page errors on the check-in-order device', choErrors.length === 0, choErrors);
+  }
+
   record('errors', 'No page errors on the lead device', leadErrors.length === 0, leadErrors);
   record('errors', 'No page errors on Mia\'s device', miaErrors.length === 0, miaErrors);
 } catch (err) {

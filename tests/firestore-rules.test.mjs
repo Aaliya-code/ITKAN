@@ -637,16 +637,23 @@ await seedScouter('tam_uid', 'sc_tam', { username: 'tam' });
   record('ADVERSARIAL: a session-start write cannot smuggle in an unrelated field change (e.g. role) in the same update', failed);
 }
 
-// 28. Phase 2 item 2: a scouter can check themself in/out for an event
-// (checkedInEvent/checkedInAt on their OWN doc only).
+// 28. Phase 2 item 2 (fixed — checkedInDate is the primary signal now,
+// since the normal order is check in BEFORE a Setup QR ever sets an
+// event): a scouter can check themself in/out on their OWN doc only.
+// checkedInAt is a plain ISO string from the real client (new Date().
+// toISOString()), never a Firestore Timestamp — matched here.
 await clearAll();
 await seedScouter('uma_uid', 'sc_uma', { username: 'uma' });
 {
   const db = testEnv.authenticatedContext('uma_uid').firestore();
-  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }));
-  record('Self check-in: a scouter can set checkedInEvent/checkedInAt on their own doc', true);
-  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: null, checkedInAt: Timestamp.now() }));
-  record('Self check-out: a scouter can clear checkedInEvent on their own doc the same way', true);
+  // The normal order: checked in today, no event known yet.
+  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: null, checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }));
+  record('Self check-in before any event is known: checkedInDate alone is enough (checkedInEvent stays null)', true);
+  // A Setup QR arrives later and attaches the event.
+  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: 'USUTCMP' }));
+  record('Self check-in: the event can be attached afterward, on its own, once a Setup QR reveals it', true);
+  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: null, checkedInDate: null, checkedInAt: null }));
+  record('Self check-out: a scouter can clear checkedInEvent/checkedInDate/checkedInAt on their own doc the same way', true);
 }
 
 // 29. ADVERSARIAL: a scouter cannot check in/out another scouter's doc.
@@ -655,7 +662,7 @@ await seedScouter('val_uid', 'sc_val', { username: 'val' });
 await seedScouter('wes_uid', 'sc_wes', { username: 'wes' }); // val_uid's own scouterId is sc_val, not sc_wes
 {
   const db = testEnv.authenticatedContext('val_uid').firestore();
-  const failed = await (async () => { try { await db.collection('scouters').doc('sc_wes').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }); return false; } catch (e) { return true; } })();
+  const failed = await (async () => { try { await db.collection('scouters').doc('sc_wes').update({ checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
   record("ADVERSARIAL: a scouter cannot check in/out an account that isn't their own", failed);
 }
 
@@ -667,7 +674,7 @@ await seedScouter('xan_uid', 'sc_xan', { username: 'xan' });
   const db = testEnv.authenticatedContext('xan_uid').firestore();
   const failed = await (async () => {
     try {
-      await db.collection('scouters').doc('sc_xan').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now(), role: 'lead' });
+      await db.collection('scouters').doc('sc_xan').update({ checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString(), role: 'lead' });
       return false;
     } catch (e) { return true; }
   })();
@@ -676,16 +683,35 @@ await seedScouter('xan_uid', 'sc_xan', { username: 'xan' });
 
 // 31. A lead can check in/out ANY scouter (e.g. an offline scouter who
 // can't self-check-in) — this rides the existing generic lead-update
-// rule, just with checkedInEvent/checkedInAt added to its allowed keys.
+// rule, just with checkedInEvent/checkedInAt/checkedInDate added to its
+// allowed keys.
 await clearAll();
 await seedScouter('yas_uid', 'sc_yas', { username: 'yas' });
 await seedScouter('zed_uid', 'sc_zed', { username: 'zed_lead', role: 'lead', isOwner: true });
 {
   const lead = testEnv.authenticatedContext('zed_uid').firestore();
-  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }));
+  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: 'USUTCMP', checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }));
   record('A lead can check in any scouter on their behalf (e.g. an offline device)', true);
-  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: null, checkedInAt: Timestamp.now() }));
+  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: null, checkedInDate: null, checkedInAt: null }));
   record('A lead can also check a scouter back out', true);
+}
+
+// 32. ADVERSARIAL: a self check-in write must pass TYPE/LENGTH
+// validation — a client can't smuggle garbage into checkedInDate (must
+// be null or a 10-char string) or checkedInEvent (must be null or a
+// string, max 40 chars) through this one self-service rule.
+await clearAll();
+await seedScouter('bea_uid', 'sc_bea', { username: 'bea' });
+{
+  const db = testEnv.authenticatedContext('bea_uid').firestore();
+  const tooLongDate = await (async () => { try { await db.collection('scouters').doc('sc_bea').update({ checkedInDate: '2026-11-20-extra-junk', checkedInAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: checkedInDate must be exactly 10 characters (a real date string), not arbitrary length', tooLongDate);
+  const wrongTypeDate = await (async () => { try { await db.collection('scouters').doc('sc_bea').update({ checkedInDate: Timestamp.now(), checkedInAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: checkedInDate must be a string, not a Timestamp or other type', wrongTypeDate);
+  const tooLongEvent = await (async () => { try { await db.collection('scouters').doc('sc_bea').update({ checkedInEvent: 'x'.repeat(41), checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: checkedInEvent is capped at 40 characters', tooLongEvent);
+  await assertSucceeds(db.collection('scouters').doc('sc_bea').update({ checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }));
+  record('Sanity: a well-formed check-in still succeeds after all the adversarial attempts above', true);
 }
 
 console.log('\n' + '='.repeat(70));

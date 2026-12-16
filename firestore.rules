@@ -360,13 +360,27 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
         && request.resource.data.lastSeenAt is timestamp;
 
-      // Self-service: check in/out for an event ("I'm scouting today",
-      // Phase 2 item 2). checkedInEvent/checkedInAt ONLY — no status/
-      // role/session field is reachable through this, so it can never be
-      // abused as a backdoor into anything else self-update doesn't
-      // already allow.
+      // Self-service: check in/out ("I'm scouting today", Phase 2 item 2,
+      // fixed). checkedInEvent/checkedInAt/checkedInDate ONLY — no
+      // status/role/session field is reachable through this, so it can
+      // never be abused as a backdoor into anything else self-update
+      // doesn't already allow. checkedInDate is the primary signal (the
+      // normal order is check in BEFORE ever scanning a Setup QR, so
+      // checkedInEvent is often still null) — validated as either null
+      // or exactly a "YYYY-MM-DD"-length string; checkedInEvent similarly
+      // either null or a short string (an FTCScout event code).
       allow update: if isOwnScouterId(scouterId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedInEvent', 'checkedInAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedInEvent', 'checkedInAt', 'checkedInDate'])
+        // Firestore rules THROW (not just return false/undefined) on
+        // accessing a map key that genuinely doesn't exist — a fresh
+        // scouter doc has none of these three fields until the FIRST
+        // check-in write, and a partial write (checkedInEvent attached
+        // on its own, after an earlier checkedInDate-only check-in) may
+        // still be missing one of the others. 'key' in doc guards each
+        // access the same way sessionCurrentlyActive() above does.
+        && (!('checkedInEvent' in request.resource.data) || request.resource.data.checkedInEvent == null || (request.resource.data.checkedInEvent is string && request.resource.data.checkedInEvent.size() <= 40))
+        && (!('checkedInDate' in request.resource.data) || request.resource.data.checkedInDate == null || (request.resource.data.checkedInDate is string && request.resource.data.checkedInDate.size() == 10))
+        && (!('checkedInAt' in request.resource.data) || request.resource.data.checkedInAt == null || request.resource.data.checkedInAt is string);
 
       // Self-service: END your own session (sign-out, or Reset this
       // device). The app sends sessionId UNCHANGED (not just
@@ -402,7 +416,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.status in ['pending', 'active', 'deactivated', 'denied']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'sessionId', 'sessionActive', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt', 'checkedInEvent', 'checkedInAt'])
+             .hasOnly(['status', 'sessionId', 'sessionActive', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt', 'checkedInEvent', 'checkedInAt', 'checkedInDate'])
         && (
           resource.data.role == 'scouter'
           || (amActiveOwner() && !(resource.data.isOwner == true && request.resource.data.status != 'active'))
