@@ -861,8 +861,13 @@
     // own check-in toggle (via the generic leadUpdateScouter() below)
     // needs to write the exact same shape without a module-scoped
     // sentinel it doesn't have access to outside this block.
-    async setCheckedIn(scouterId, eventCode) {
-      await updateDoc(doc(db, 'scouters', scouterId), { checkedInEvent: eventCode, checkedInAt: eventCode ? new Date().toISOString() : null });
+    // checkedInDate (this device's local YYYY-MM-DD) is the primary
+    // signal now — a scouter checking in BEFORE ever scanning a Setup QR
+    // (the normal order) has no event yet, so checkedInEvent alone used
+    // to go to null and the lead never saw them. checkedInAt reflects
+    // "checked in at all" (by date), not specifically "has an event".
+    async setCheckedIn(scouterId, eventCode, dateStr) {
+      await updateDoc(doc(db, 'scouters', scouterId), { checkedInEvent: eventCode, checkedInDate: dateStr, checkedInAt: dateStr ? new Date().toISOString() : null });
     },
     watchScouters(cb) {
       return onSnapshot(collection(db, 'scouters'), snap => {
@@ -6788,17 +6793,46 @@ document.getElementById('changeAssignmentBtn').addEventListener('click', () => {
   showToast('Pick your field + station below');
 });
 
-// ══════════ "I'm scouting today" check-in (Phase 2 item 2) ══════════
+// ══════════ "I'm scouting today" check-in (Phase 2 item 2, fixed) ══════════
+// The intended, normal order is sign in -> check in -> THEN scan the
+// lead's Setup QR — a scouter checking in has usually NOT scanned
+// anything yet, so eventData.eventCode is empty at that point. Keying
+// check-in on the event alone (the original design) meant that normal
+// order wrote checkedInEvent: null and the lead never saw them. Fixed
+// by recording the DATE (checkedInDate, this device's local YYYY-MM-DD)
+// as the primary signal — "checked in today" — with checkedInEvent
+// attached whenever it's known, filled in LATER by
+// attachEventToCheckInIfNeeded() the moment a Setup QR actually arrives.
 // The local value IS the source of truth for THIS device's own UI —
 // scouter devices never maintain the full roster cache a lead's live
 // listener does (rosterCache is lead-only), so "am I checked in" has to
 // be answered locally, optimistically, the instant the button is
 // tapped — the Firestore write underneath is just syncing that out,
 // queued on failure exactly like endSessionWithQueue() above.
+function todayLocal() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 const LS_CHECKED_IN_EVENT = 'biobuzz2026_checkedInEvent';
+const LS_CHECKED_IN_DATE = 'biobuzz2026_checkedInDate';
 let checkedInEventLocal = (() => { try { return localStorage.getItem(LS_CHECKED_IN_EVENT) || null; } catch(e) { return null; } })();
-function saveCheckedInLocal() { try { if (checkedInEventLocal) localStorage.setItem(LS_CHECKED_IN_EVENT, checkedInEventLocal); else localStorage.removeItem(LS_CHECKED_IN_EVENT); } catch(e) {} }
-function isCheckedInToday() { return !!(checkedInEventLocal && checkedInEventLocal === eventData.eventCode); }
+let checkedInDateLocal = (() => { try { return localStorage.getItem(LS_CHECKED_IN_DATE) || null; } catch(e) { return null; } })();
+function saveCheckedInLocal() {
+  try { if (checkedInEventLocal) localStorage.setItem(LS_CHECKED_IN_EVENT, checkedInEventLocal); else localStorage.removeItem(LS_CHECKED_IN_EVENT); } catch(e) {}
+  try { if (checkedInDateLocal) localStorage.setItem(LS_CHECKED_IN_DATE, checkedInDateLocal); else localStorage.removeItem(LS_CHECKED_IN_DATE); } catch(e) {}
+}
+// This device's own "am I checked in" — by DATE, deliberately not
+// requiring an event (the whole point of this fix).
+function isCheckedInToday() { return !!(checkedInDateLocal && checkedInDateLocal === todayLocal()); }
+// What the LEAD's "Scouting today" list counts, for ANY scouter doc: by
+// date (the normal case — checked in before ever getting an event) OR
+// by a match on the lead's own current event (covers the doc having an
+// event attached from a previous day, which "and/or" in the task's own
+// wording calls for). Old check-ins from previous days, with no event
+// match either, correctly stop counting the moment the date rolls over.
+function isScoutingToday(a) {
+  return !!(a && a.checkedInDate && a.checkedInDate === todayLocal()) || !!(a && a.checkedInEvent && eventData.eventCode && a.checkedInEvent === eventData.eventCode);
+}
 const LS_PENDING_CHECKIN = 'biobuzz2026_pendingCheckIn';
 let pendingCheckIn = (() => { try { return JSON.parse(sessionStorageBackend().getItem(LS_PENDING_CHECKIN)) || null; } catch(e) { return null; } })();
 function savePendingCheckIn() { try { const s = sessionStorageBackend(); if (pendingCheckIn) s.setItem(LS_PENDING_CHECKIN, JSON.stringify(pendingCheckIn)); else s.removeItem(LS_PENDING_CHECKIN); } catch(e) {} }
@@ -6814,34 +6848,60 @@ function renderCheckInUI() {
 async function toggleCheckedIn() {
   if (!accountSession) { showToast('Sign in first', true); return; }
   const checkingIn = !isCheckedInToday();
+  // checkedInDate is always set to TODAY on check-in, unconditionally —
+  // this is what makes the "you're checked in" toast below always true:
+  // a date-today write is exactly what isScoutingToday() counts, with or
+  // without an event attached yet.
+  checkedInDateLocal = checkingIn ? todayLocal() : null;
   checkedInEventLocal = checkingIn ? (eventData.eventCode || null) : null;
   saveCheckedInLocal();
   renderCheckInUI();
-  const target = { scouterId: accountSession.scouterId, eventCode: checkedInEventLocal };
+  const target = { scouterId: accountSession.scouterId, eventCode: checkedInEventLocal, dateStr: checkedInDateLocal };
   try {
-    await window.FB.setCheckedIn(target.scouterId, target.eventCode);
+    await window.FB.setCheckedIn(target.scouterId, target.eventCode, target.dateStr);
     pendingCheckIn = null;
     savePendingCheckIn();
     showToast(checkingIn ? "You're checked in!" : 'Checked out.');
   } catch (err) {
     pendingCheckIn = target;
     savePendingCheckIn();
-    showToast("Saved on this device — will sync when you're back online.");
+    // Still queued for the SAME eventual write — will land (and count)
+    // the moment this device is back online, exactly like a live write.
+    showToast(checkingIn ? "You're checked in! (will sync when you're back online)" : 'Checked out. (will sync when back online)');
   }
 }
 async function retryPendingCheckIn() {
   if (!pendingCheckIn) return;
   try {
-    await window.FB.setCheckedIn(pendingCheckIn.scouterId, pendingCheckIn.eventCode);
+    await window.FB.setCheckedIn(pendingCheckIn.scouterId, pendingCheckIn.eventCode, pendingCheckIn.dateStr);
     pendingCheckIn = null;
     savePendingCheckIn();
   } catch (err) { /* still offline — leave queued, same as pendingSessionEnd */ }
 }
 window.addEventListener('online', retryPendingCheckIn);
 document.querySelectorAll('[data-checkin-btn]').forEach(b => b.addEventListener('click', toggleCheckedIn));
-// Deliberately NOT called here at top level — isCheckedInToday() reads
-// eventData, not declared yet at this point in the script. init() calls
-// this once eventData is ready.
+// A Setup QR arriving after check-in attaches the now-known event to
+// it — called from applySetupPayload(), the one place eventData.eventCode
+// actually becomes known on a scouter device.
+async function attachEventToCheckInIfNeeded() {
+  if (!accountSession || !isCheckedInToday() || checkedInEventLocal || !eventData.eventCode) return;
+  checkedInEventLocal = eventData.eventCode;
+  saveCheckedInLocal();
+  const target = { scouterId: accountSession.scouterId, eventCode: checkedInEventLocal, dateStr: checkedInDateLocal };
+  try {
+    await window.FB.setCheckedIn(target.scouterId, target.eventCode, target.dateStr);
+    pendingCheckIn = null;
+    savePendingCheckIn();
+  } catch (err) {
+    pendingCheckIn = target;
+    savePendingCheckIn();
+  }
+}
+// Deliberately NOT called here at top level — renderCheckInUI() runs
+// fine on its own, but staying consistent with the other render*UI()
+// calls right below it (which DO still need eventData, not declared yet
+// at this point in the script) keeps "init() calls these once everything
+// is ready" one simple rule to remember, not a per-function exception.
 
 /* ══════════ SHA-256 (team-wide Lead PIN) ══════════
    crypto.subtle only exists in a secure context — the hosted https site
@@ -8291,7 +8351,7 @@ function checkAssignmentBalance(assignments, fieldCount) {
   return { lopsidedFields, counts };
 }
 function scouterCheckInRowHtml(a) {
-  const checkedIn = a.checkedInEvent && a.checkedInEvent === eventData.eventCode;
+  const checkedIn = isScoutingToday(a);
   const assignment = currentAssignments[a.id];
   return `
     <div class="review-row" data-checkin-row="${esc(a.id)}">
@@ -8310,7 +8370,7 @@ function renderScoutersScreen() {
   document.getElementById('scoutersUpdatedNote').textContent = rosterCache.fetchedAt ? `Roster last synced ${new Date(rosterCache.fetchedAt).toLocaleString()}` : 'Not synced yet — connect to load the roster.';
   document.getElementById('scoutersPendingList').innerHTML = pending.length ? pending.map(scouterRowHtml).join('') : '<div class="empty-state">No pending requests.</div>';
   document.getElementById('scoutersActiveList').innerHTML = active.length ? active.map(scouterRowHtml).join('') : '<div class="empty-state">No active scouters yet.</div>';
-  const checkedInCount = active.filter(a => a.checkedInEvent && a.checkedInEvent === eventData.eventCode).length;
+  const checkedInCount = active.filter(isScoutingToday).length;
   document.getElementById('scoutersCheckedInCount').textContent = checkedInCount;
   document.getElementById('scoutersCheckedInList').innerHTML = active.length ? active.map(scouterCheckInRowHtml).join('') : '<div class="empty-state">No active scouters yet.</div>';
   document.getElementById('scoutersDeactivatedList').innerHTML = deactivated.length ? deactivated.map(scouterRowHtml).join('') : '<div class="empty-state">None.</div>';
@@ -8370,8 +8430,12 @@ function renderScoutersScreen() {
   root.querySelectorAll('[data-checkin-toggle]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.checkinToggle;
     const a = _latestScouters.find(x => x.id === id);
-    const isIn = !!(a && a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
-    await window.FB.leadUpdateScouter(id, { checkedInEvent: isIn ? null : (eventData.eventCode || null), checkedInAt: isIn ? null : new Date().toISOString() });
+    const isIn = isScoutingToday(a);
+    await window.FB.leadUpdateScouter(id, {
+      checkedInEvent: isIn ? null : (eventData.eventCode || null),
+      checkedInDate: isIn ? null : todayLocal(),
+      checkedInAt: isIn ? null : new Date().toISOString(),
+    });
   }));
   root.querySelectorAll('[data-resetreq-allow]').forEach(b => b.addEventListener('click', async () => {
     const uname = b.dataset.resetreqAllow;
@@ -8401,7 +8465,7 @@ document.getElementById('scoutersCloseBtn').addEventListener('click', () => {
 
 function renderAssignStationsOverlay() {
   const active = _latestScouters.filter(a => a.status === 'active');
-  const checkedIn = active.filter(a => a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
+  const checkedIn = active.filter(isScoutingToday);
   const fieldCount = eventData.fieldCount || 1;
   const { lopsidedFields } = checkAssignmentBalance(currentAssignments, fieldCount);
   document.getElementById('assignStationsRebalanceBtn').style.display = lopsidedFields.length ? '' : 'none';
@@ -8453,7 +8517,7 @@ document.getElementById('assignStationsCloseBtn').addEventListener('click', () =
   document.getElementById('assignStationsOverlay').style.display = 'none';
 });
 document.getElementById('assignStationsAutoBtn').addEventListener('click', () => {
-  const checkedIn = _latestScouters.filter(a => a.status === 'active' && a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
+  const checkedIn = _latestScouters.filter(a => a.status === 'active' && isScoutingToday(a));
   currentAssignments = computeStationAssignments(checkedIn.map(a => a.id), eventData.fieldCount || 1);
   saveAssignments();
   renderAssignStationsOverlay();
@@ -8662,6 +8726,10 @@ function applySetupPayload(payload) {
   pendingSetupAssignments = (payload.as && Object.keys(payload.as).length) ? payload.as : null;
   savePendingSetupAssignments();
   applyMyAssignmentIfAny(); // a no-op if not signed in yet — beginAccountSession() retries this the moment sign-in completes
+  // Checked in earlier today with no event yet (the normal order) —
+  // attach the event this QR just revealed. Fire-and-forget: a failed
+  // write just queues the same as any other check-in write.
+  attachEventToCheckInIfNeeded();
   // A setup import means the device is "at" this event now — move any
   // in-progress (not yet saved) draft over too, same as a fresh draft would get.
   stampCurrentEvent(draft);
