@@ -467,6 +467,12 @@
   .pit-pick-team.done { border-color: var(--green); }
   .pit-pick-team.done .pit-pick-num { color: var(--green); }
   .pit-pick-team.done .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--green); font-weight: 700; }
+  /* "Done by team" (Phase 3 item 3) — the LEAD has received pit data for
+     this team, from any device, not necessarily this one — kept visually
+     distinct (blue, not green) from "done on THIS device" above. */
+  .pit-pick-team.done-by-lead { border-color: var(--blue); }
+  .pit-pick-team.done-by-lead .pit-pick-num { color: var(--blue); }
+  .pit-pick-team.done-by-lead .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--blue); font-weight: 700; }
 
   /* ── EVENT PICKER (Export > Settings > Event Data) ── */
   .event-pick-section-title { font-size: 12px; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 6px; }
@@ -997,11 +1003,19 @@
       </div>
       <div class="card" id="scoutNotSetUpCard" style="display:none;text-align:center;">
         <div class="team-banner-slot"></div>
-        <div class="card-title">Not set up yet</div>
-        <div class="hint" style="margin:8px 0;">Scan the lead's Setup QR to get your event, team list, and match schedule.</div>
+        <div class="card-title" id="scoutNotSetUpTitle">Not set up yet</div>
+        <div class="hint" id="scoutNotSetUpHint" style="margin:8px 0;">Scan the lead's Setup QR to get your event, team list, and match schedule.</div>
         <button class="btn btn-primary" id="scoutScanSetupBtn" style="font-size:18px;padding:16px;">📷 Scan Setup QR</button>
         <div style="margin-top:12px;">
           <a href="#" id="scoutManualEntryLink" class="manual-entry-link">Enter match info manually instead</a>
+        </div>
+      </div>
+      <div class="card" id="scoutCheckpointLockCard" style="display:none;text-align:center;">
+        <div class="card-title">Checkpoint</div>
+        <div class="hint" id="checkpointLockText" style="margin:8px 0;">Checkpoint — bring your device to your lead to send your data</div>
+        <button class="btn btn-primary" id="checkpointSendDataBtn" style="font-size:18px;padding:16px;">Send my data</button>
+        <div style="margin-top:12px;">
+          <a href="#" id="checkpointUnlockBtn" class="manual-entry-link">Unlock with lead PIN (emergency)</a>
         </div>
       </div>
       <div class="card" id="matchInfoCard" style="display:none;">
@@ -1465,10 +1479,27 @@
           <button data-fieldcount="4">4</button>
         </div>
       </div>
+      <div class="field">
+        <label>Checkpoints <span class="hint">(optional, any number — locks scouter devices until they bring you their data)</span></label>
+        <div id="checkpointList"><div class="empty-state">None set.</div></div>
+        <div class="btn-row" style="margin-top:8px;">
+          <input type="number" inputmode="numeric" id="checkpointMatchInput" placeholder="Lunch break after match #" style="flex:1;min-width:0;" />
+          <button class="btn btn-secondary btn-sm" id="checkpointAddBtn">Add</button>
+        </div>
+        <div class="btn-row" style="margin-top:4px;">
+          <button class="btn btn-secondary btn-sm" id="checkpointNowBtn">Checkpoint now</button>
+          <button class="btn btn-secondary btn-sm" id="checkpointEndOfQualsBtn">End of qualifications</button>
+        </div>
+      </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="showSetupQrBtn">Show Setup QR</button>
         <button class="btn btn-secondary" id="openScoutersBtn" style="position:relative;">Scouters<span id="scoutersPendingBadge" style="display:none;position:absolute;top:-7px;right:-7px;background:var(--red);color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;padding:0 4px;font-weight:700;">0</span></button>
       </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Checkpoint status</div>
+      <div class="hint">Who's sent everything up to each checkpoint, and who hasn't yet.</div>
+      <div id="checkpointStatusList"><div class="empty-state">No checkpoints set.</div></div>
     </div>
     <div class="card">
       <div class="card-title">Lead Account</div>
@@ -3417,6 +3448,13 @@ function startEditMatch(id) {
   if (matchSurface) { matchSurface.pUndo = []; matchSurface.strokeUndo = []; }
   document.getElementById('editingBarLabel').textContent = `Editing ${matchLabelOf(draft)} / #${draft.teamNumber}`;
   document.getElementById('editingBar').style.display = 'flex';
+  // Phase 3 item 1: re-check the form's own visibility NOW, with
+  // editingBar already flipped on — renderScoutSetupState() reads that
+  // bar (not editingId directly, see its own comment) to let editing an
+  // already-saved entry bypass the checkpoint lock. Without this call,
+  // a device that was mid-lock when Edit was tapped would stay hidden
+  // behind the lock card despite editingId now being set.
+  renderScoutSetupState();
   document.querySelector('nav button[data-page="scout"]').click();
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
   autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
@@ -3579,10 +3617,14 @@ async function performActualSave() {
     closeReviewScreen();
     exitEditMode();
     resetScoutForm();
-    renderData();
+    renderData(); // re-checks the checkpoint lock against the entry just saved
     lastSavedMatchId = savedEntry.id;
-    document.getElementById('postSaveQrBanner').style.display = 'flex';
-    updateUnsentCount();
+    // Phase 3 item 1: saving the checkpoint match itself is what triggers
+    // the lock — renderData() -> renderScoutSetupState() already swapped
+    // in the dedicated "Checkpoint — bring your device..." card for that,
+    // so the small "Match saved. Show QR" nudge would be redundant (and
+    // sit oddly above a card that already took over the whole page).
+    document.getElementById('postSaveQrBanner').style.display = isCheckpointLocked() ? 'none' : 'flex';
   } catch (err) {
     console.error('Save match failed', err);
     showSaveError();
@@ -3827,13 +3869,28 @@ document.querySelectorAll('#driverPracticeRow button').forEach(btn => {
 // scratch instead of editing or deliberately adding a second pass.
 function checkPitDuplicate() {
   const banner = document.getElementById('pitDupWarning');
+  const editBtn = document.getElementById('pitDupEditBtn');
   if (editingPitId || !pitDraft.teamNumber) { banner.style.display = 'none'; return; }
   const norm = normTeam(pitDraft.teamNumber);
   const existing = pits.filter(p => normTeam(p.teamNumber) === norm).sort((a,b) => (Date.parse(b.updatedAt||b.ts)||0) - (Date.parse(a.updatedAt||a.ts)||0))[0];
-  if (!existing) { banner.style.display = 'none'; return; }
-  document.getElementById('pitDupWarningLabel').textContent = `Already pit-scouted by ${existing.scouter || 'someone'} — Edit existing or add another?`;
-  banner.style.display = 'flex';
-  banner.dataset.existingId = existing.id;
+  if (existing) {
+    document.getElementById('pitDupWarningLabel').textContent = `Already pit-scouted by ${existing.scouter || 'someone'} — Edit existing or add another?`;
+    banner.style.display = 'flex';
+    banner.dataset.existingId = existing.id;
+    editBtn.style.display = '';
+    return;
+  }
+  // Phase 3 item 3: not on THIS device, but the lead already has it from
+  // someone else — no Edit offered, since there's nothing here to edit.
+  const doneByLead = (eventData.pitDoneByTeam || []).map(normTeam).includes(norm);
+  if (doneByLead) {
+    document.getElementById('pitDupWarningLabel').textContent = 'Already pit-scouted (per lead) — add another anyway?';
+    banner.style.display = 'flex';
+    banner.dataset.existingId = '';
+    editBtn.style.display = 'none';
+    return;
+  }
+  banner.style.display = 'none';
 }
 document.getElementById('pitDupEditBtn').addEventListener('click', () => {
   const id = document.getElementById('pitDupWarning').dataset.existingId;
@@ -4120,10 +4177,13 @@ function renderPitTeamSuggestions() {
 
   // "Done" = at least one pit entry on THIS device for that team, not
   // whether it's been sent/synced — matches the duplicate-warning's own
-  // definition of "already pit-scouted" (checkPitDuplicate()).
+  // definition of "already pit-scouted" (checkPitDuplicate()). "Done by
+  // team" (Phase 3 item 3) is the SEPARATE set the Setup QR carries —
+  // teams the LEAD has already received pit data for, from any device.
   const doneTeams = new Set(pits.map(p => normTeam(p.teamNumber)));
+  const doneByLeadTeams = new Set((eventData.pitDoneByTeam || []).map(normTeam));
   const sorted = [...list].sort((a, b) => Number(a.n) - Number(b.n));
-  const doneCount = sorted.filter(t => doneTeams.has(t.n)).length;
+  const doneCount = sorted.filter(t => doneTeams.has(t.n) || doneByLeadTeams.has(t.n)).length;
   document.getElementById('pitPickerCounter').textContent = `${doneCount} of ${sorted.length} done (this device)`;
 
   const typed = (pitDraft.teamNumber || '').trim();
@@ -4131,7 +4191,7 @@ function renderPitTeamSuggestions() {
   let filtered = typed
     ? sorted.filter(t => t.n.startsWith(typed) || (t.nm && t.nm.toLowerCase().includes(typedLower)))
     : sorted;
-  if (pitHideDone) filtered = filtered.filter(t => !doneTeams.has(t.n));
+  if (pitHideDone) filtered = filtered.filter(t => !doneTeams.has(t.n) && !doneByLeadTeams.has(t.n));
 
   grid.classList.toggle('collapsed', !pitPickerExpanded);
   const showAllBtn = document.getElementById('pitPickerShowAllBtn');
@@ -4144,10 +4204,12 @@ function renderPitTeamSuggestions() {
   }
   grid.innerHTML = filtered.map(t => {
     const isDone = doneTeams.has(t.n);
-    return `<button type="button" class="pit-pick-team${isDone ? ' done' : ''}" data-pick-team="${esc(t.n)}">
+    const isDoneByLead = !isDone && doneByLeadTeams.has(t.n);
+    const cls = isDone ? ' done' : (isDoneByLead ? ' done-by-lead' : '');
+    return `<button type="button" class="pit-pick-team${cls}" data-pick-team="${esc(t.n)}">
       <span class="pit-pick-num">#${esc(t.n)}</span>
       ${t.nm ? `<span class="pit-pick-name">${esc(t.nm)}</span>` : ''}
-      ${isDone ? '<span class="pit-pick-check">✓</span>' : ''}
+      ${(isDone || isDoneByLead) ? '<span class="pit-pick-check">✓</span>' : ''}
     </button>`;
   }).join('');
   grid.querySelectorAll('[data-pick-team]').forEach(btn => {
@@ -4304,6 +4366,8 @@ function renderData() {
   renderPicker();
   renderBackupStatus();
   updateUnsentCount();
+  renderScoutSetupState(); // re-checks the checkpoint lock whenever matches/sent-state change
+  renderCheckpointStatus(); // lead-only list; a no-op (element absent) on a scouter-only render path's unlikely double call
 }
 
 // Ids are compared as strings throughout — entries may carry old numeric
@@ -7000,7 +7064,15 @@ function applyRoleUI() {
   const accountIsLead = !!(accountSession && accountSession.role === 'lead');
   if (isLead || accountIsLead) startScoutersLiveSync(); else stopScoutersLiveSync();
 }
+// pinPurpose distinguishes the ORIGINAL role-gate use (toggle deviceRole)
+// from a Phase 3 item 1 "verify the lead PIN, then run this one action"
+// use (Mark as Sent fallback, emergency checkpoint unlock) — both reuse
+// the SAME overlay/hash-check, just branching on what a correct PIN
+// actually does afterward.
+let pinPurpose = 'role';
+let pendingPinAction = null;
 function openRoleGate() {
+  pinPurpose = 'role';
   vib();
   const overlay = document.getElementById('pinOverlay');
   const input = document.getElementById('pinInput');
@@ -7021,12 +7093,30 @@ function openRoleGate() {
   overlay.style.display = 'block';
   if (input.style.display !== 'none') setTimeout(() => input.focus(), 50);
 }
+function openPinForAction(title, action) {
+  pinPurpose = 'action';
+  pendingPinAction = action;
+  vib();
+  const overlay = document.getElementById('pinOverlay');
+  const input = document.getElementById('pinInput');
+  const titleEl = document.getElementById('pinTitle');
+  const hint = document.getElementById('pinHint');
+  const submitBtn = document.getElementById('pinSubmitBtn');
+  input.value = '';
+  hint.textContent = '';
+  titleEl.textContent = title;
+  input.style.display = '';
+  submitBtn.textContent = 'Unlock';
+  overlay.style.display = 'block';
+  setTimeout(() => input.focus(), 50);
+}
 document.getElementById('pinCancelBtn').addEventListener('click', () => {
   document.getElementById('pinOverlay').style.display = 'none';
+  pendingPinAction = null;
 });
 document.getElementById('pinSubmitBtn').addEventListener('click', async () => {
   const hint = document.getElementById('pinHint');
-  if (deviceRole === 'lead') {
+  if (pinPurpose === 'role' && deviceRole === 'lead') {
     deviceRole = 'scouter';
     try { localStorage.setItem(LS_ROLE, deviceRole); } catch(e) {}
     applyRoleUI();
@@ -7042,10 +7132,16 @@ document.getElementById('pinSubmitBtn').addEventListener('click', async () => {
     document.getElementById('pinInput').value = '';
     return;
   }
+  document.getElementById('pinOverlay').style.display = 'none';
+  if (pinPurpose === 'action') {
+    const action = pendingPinAction;
+    pendingPinAction = null;
+    if (action) action();
+    return;
+  }
   deviceRole = 'lead';
   try { localStorage.setItem(LS_ROLE, deviceRole); } catch(e) {}
   applyRoleUI();
-  document.getElementById('pinOverlay').style.display = 'none';
   showToast('Lead mode on');
   // A #review= deep link that arrived before this device was EVER
   // PIN-unlocked (a brand-new device, not the usual case of a lead
@@ -7279,7 +7375,7 @@ function restripeScheduleFields() {
 // (not a separate localStorage key) so it rides along in saveEventData(),
 // buildFullBackup()/restore, and QR-adjacent event sync for free — every
 // one of those already spreads the whole eventData object wholesale.
-function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1 }; }
+function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [] }; }
 let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
 function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
 // Stamps a fresh draft/pitDraft with whichever event this device currently
@@ -7755,6 +7851,12 @@ function mapFtcscoutMatches(rawMatches) {
 async function fetchEventData(silent) {
   if (!eventData.eventCode || !eventData.season) return;
   let coreOk = false;
+  // Phase 3 item 2: catch the TRANSITION from no qual schedule to having
+  // one — happens when FTCScout hadn't published match pairings yet the
+  // last time this ran (including the silent 5-min background refresh),
+  // so the lead needs telling to re-show the Setup QR once it finally
+  // appears, not just a generic "refreshed" toast.
+  const hadQualSchedule = schedule.some(r => r.type === 'Qualification');
   try {
     const data = await ftcscoutQuery(EVENT_DETAIL_QUERY, { season: eventData.season, code: eventData.eventCode });
     const ev = data && data.eventByCode;
@@ -7768,6 +7870,7 @@ async function fetchEventData(silent) {
   } catch (err) {
     eventData.lastError = err.message || 'Fetch failed';
   }
+  const scheduleJustAppeared = coreOk && !hadQualSchedule && schedule.some(r => r.type === 'Qualification');
   // Rank/RP/OPR are fetched separately and can fail independently of the
   // core event data above — a schema mismatch here must not block the
   // schedule/team list from updating. A season with no stats computed yet
@@ -7815,7 +7918,8 @@ async function fetchEventData(silent) {
   renderPitTeamSuggestions();
   renderEventDataUI();
   renderData();
-  if (!silent) showToast(coreOk ? 'Event data refreshed' : 'FTCScout unavailable — showing saved data', !coreOk);
+  if (scheduleJustAppeared) showToast('Schedule is now available — show the Setup QR again');
+  else if (!silent) showToast(coreOk ? 'Event data refreshed' : 'FTCScout unavailable — showing saved data', !coreOk);
 }
 function renderEventDataUI() {
   const el = document.getElementById('eventDataStatus');
@@ -7836,18 +7940,190 @@ function renderEventDataUI() {
 document.getElementById('eventRefreshBtn').addEventListener('click', () => fetchEventData());
 renderEventDataUI();
 
+/* ══════════ CHECKPOINTS (Phase 3 item 1) ══════════
+   A checkpoint is {id, match: N} ("after qual match N") or {id,
+   endOfQuals: true} ("after the last qual match in the schedule"),
+   persisted in eventData.checkpoints and carried on the Setup QR (cp).
+   "Locked" means: a checkpoint's threshold has already been REACHED by a
+   saved entry on this device, AND this device's own qual entries up to
+   that threshold aren't all verified-sent yet. The smallest such
+   threshold is what actually blocks new matches — once it clears
+   (receipt or lead-PIN unlock marks everything up to it sent), the next
+   configured one (if any) becomes the new barrier the next time it's
+   reached. */
+function checkpointMatchNumbers() {
+  const maxQual = schedule.filter(r => r.type === 'Qualification').reduce((mx, r) => Math.max(mx, Number(r.match) || 0), 0);
+  return (eventData.checkpoints || [])
+    .map(cp => ({ id: cp.id, match: cp.endOfQuals ? maxQual : Number(cp.match), endOfQuals: !!cp.endOfQuals }))
+    .filter(cp => cp.match > 0)
+    .sort((a, b) => a.match - b.match);
+}
+function activeCheckpointThreshold() {
+  for (const cp of checkpointMatchNumbers()) {
+    const reached = matches.some(m => m.matchType === 'Qualification' && Number(m.matchNumber) >= cp.match);
+    if (!reached) continue;
+    const allSent = matches.filter(m => m.matchType === 'Qualification' && Number(m.matchNumber) <= cp.match).every(m => m.sent);
+    if (!allSent) return cp.match;
+  }
+  return null;
+}
+function isCheckpointLocked() { return activeCheckpointThreshold() != null; }
+function renderCheckpointLockCard() {
+  const el = document.getElementById('checkpointLockText');
+  if (el) el.textContent = 'Checkpoint — bring your device to your lead to send your data';
+}
+// Lead PIN unlock from the SCOUTER'S OWN screen (emergency escape hatch —
+// e.g. the receipt QR round trip isn't working) — marks everything up to
+// the current active checkpoint sent, the same end state a receipt would
+// leave it in.
+document.getElementById('checkpointUnlockBtn').addEventListener('click', (e) => {
+  e.preventDefault();
+  openPinForAction('Lead PIN required to unlock', () => {
+    const threshold = activeCheckpointThreshold();
+    if (threshold == null) { showToast('Nothing to unlock'); return; }
+    matches = matches.map(m => (m.matchType === 'Qualification' && Number(m.matchNumber) <= threshold) ? { ...m, sent: true } : m);
+    save(LS_MATCHES, matches);
+    renderData();
+    showToast('Checkpoint unlocked');
+  });
+});
+document.getElementById('checkpointSendDataBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
+
+// ══════════ Checkpoint editor + status (lead, Export page) ══════════
+function checkpointRowHtml(cp) {
+  const label = cp.endOfQuals ? 'End of qualifications' : `Lunch break after match ${esc(cp.match)}`;
+  return `<div class="review-row" data-checkpoint-row="${esc(cp.id)}"><span>${label}</span><button class="btn btn-secondary btn-sm" data-checkpoint-remove="${esc(cp.id)}">Remove</button></div>`;
+}
+function renderCheckpointList() {
+  const el = document.getElementById('checkpointList');
+  if (!el) return;
+  const list = eventData.checkpoints || [];
+  el.innerHTML = list.length ? list.map(checkpointRowHtml).join('') : '<div class="empty-state">None set.</div>';
+  el.querySelectorAll('[data-checkpoint-remove]').forEach(b => b.addEventListener('click', () => {
+    eventData.checkpoints = (eventData.checkpoints || []).filter(cp => String(cp.id) !== b.dataset.checkpointRemove);
+    saveEventData();
+    renderCheckpointList();
+    renderCheckpointStatus();
+  }));
+}
+function newCheckpointId() { return 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6); }
+document.getElementById('checkpointAddBtn').addEventListener('click', () => {
+  const input = document.getElementById('checkpointMatchInput');
+  const n = Number(input.value.trim());
+  if (!input.value.trim() || !Number.isFinite(n) || n <= 0) { showToast('Enter a match number', true); return; }
+  eventData.checkpoints = [...(eventData.checkpoints || []), { id: newCheckpointId(), match: n }];
+  saveEventData();
+  input.value = '';
+  renderCheckpointList();
+  renderCheckpointStatus();
+  showToast(`Checkpoint set after match ${n}`);
+});
+document.getElementById('checkpointNowBtn').addEventListener('click', () => {
+  // "Right now" = the highest qual match number the lead has actually
+  // RECEIVED data for so far — the natural "where we are" cutoff,
+  // without needing a separate live "current match" tracker.
+  const maxMatch = matches.filter(m => m.matchType === 'Qualification').reduce((mx, m) => Math.max(mx, Number(m.matchNumber) || 0), 0);
+  if (!maxMatch) { showToast('No qualification matches received yet', true); return; }
+  eventData.checkpoints = [...(eventData.checkpoints || []), { id: newCheckpointId(), match: maxMatch }];
+  saveEventData();
+  renderCheckpointList();
+  renderCheckpointStatus();
+  showToast(`Checkpoint set after match ${maxMatch}`);
+});
+document.getElementById('checkpointEndOfQualsBtn').addEventListener('click', () => {
+  eventData.checkpoints = [...(eventData.checkpoints || []), { id: newCheckpointId(), endOfQuals: true }];
+  saveEventData();
+  renderCheckpointList();
+  renderCheckpointStatus();
+  showToast('Checkpoint set: end of qualifications');
+});
+renderCheckpointList();
+// For each configured checkpoint, which assigned scouters have sent
+// everything THEY'd be expected to have scouted (by their field/station)
+// up to that checkpoint's match, derived purely from this lead device's
+// own schedule + currentAssignments + received matches (none of which
+// ever leaves this device, so there's nowhere else this could come from).
+function computeCheckpointStatusRows() {
+  return checkpointMatchNumbers().map(cp => {
+    const scouterRows = Object.keys(currentAssignments).map(scouterId => {
+      const assignment = currentAssignments[scouterId];
+      const slot = stationToSlot(assignment.station);
+      if (!slot) return null;
+      const expected = schedule.filter(r => r.type === 'Qualification' && Number(r.match) <= cp.match && (r.field == null || r.field === assignment.field) && r[slot.col]);
+      const missing = expected.filter(r => !matches.some(m => m.matchType === 'Qualification' && String(m.matchNumber) === String(r.match) && m.scouterId === scouterId));
+      const info = _latestScouters.find(a => a.id === scouterId);
+      return { scouterId, name: (info && info.name) || scouterId, expectedCount: expected.length, missingCount: missing.length, done: missing.length === 0 };
+    }).filter(Boolean);
+    return { ...cp, scouterRows };
+  });
+}
+function renderCheckpointStatus() {
+  const el = document.getElementById('checkpointStatusList');
+  if (!el) return;
+  const groups = computeCheckpointStatusRows();
+  if (!groups.length) { el.innerHTML = '<div class="empty-state">No checkpoints set.</div>'; return; }
+  el.innerHTML = groups.map(g => {
+    const label = g.endOfQuals ? 'End of qualifications' : `After match ${esc(g.match)}`;
+    const rows = g.scouterRows.length
+      ? g.scouterRows.map(r => `<div class="review-row"><span>${esc(r.name)}</span><span style="color:${r.done ? 'var(--green)' : 'var(--yellow)'}">${r.done ? '✓ Sent' : `${r.missingCount} missing`}</span></div>`).join('')
+      : '<div class="empty-state">No scouters assigned yet.</div>';
+    return `<div class="card-title" style="margin-top:12px;">${esc(label)}</div>${rows}`;
+  }).join('');
+}
+// Deliberately NOT called here at top level — computeCheckpointStatusRows()
+// reads currentAssignments/_latestScouters, both declared further down
+// the script. renderData() (called from init() once everything is ready,
+// and after every later data change) covers the normal case; a reload
+// with checkpoints already saved from a previous session is exactly the
+// case that would otherwise hit this before those exist.
+
 // "Enter match info manually instead" on the not-set-up card is a
 // session-only override (not persisted) — once chosen it stays revealed
 // for the rest of this page load even if the schedule later empties out
 // again (e.g. Clear Schedule), rather than re-nagging mid-session.
 let manualEntryRevealed = false;
+// Phase 3 item 2: the SAME "schedule missing" condition gets a different,
+// more specific message once an event has actually been picked — "ask
+// your lead to show the Setup QR again" is a much more useful next step
+// than the generic first-time "scan to get set up" message, since the
+// device already has an event; it's specifically the match schedule
+// that's missing (e.g. FTCScout hadn't published it yet when the lead
+// last generated the Setup QR).
+function renderNotSetUpCardText() {
+  const titleEl = document.getElementById('scoutNotSetUpTitle');
+  const hintEl = document.getElementById('scoutNotSetUpHint');
+  if (!titleEl || !hintEl) return;
+  if (eventData.eventCode) {
+    titleEl.textContent = 'Schedule not loaded yet';
+    hintEl.textContent = 'Ask your lead to show the Setup QR again.';
+  } else {
+    titleEl.textContent = 'Not set up yet';
+    hintEl.textContent = 'Scan the lead’s Setup QR to get your event, team list, and match schedule.';
+  }
+}
 function renderScoutSetupState() {
-  const showForm = schedule.length > 0 || manualEntryRevealed;
+  // Phase 3 item 1: a checkpoint already crossed on this device blocks
+  // starting any NEW match (manual or auto-filled) — editing an existing
+  // saved entry always bypasses it, same as it bypasses "not set up".
+  // #editingBar's own visibility (not the editingId identifier) is the
+  // safe way to ask "is an edit in progress" here: renderSchedulePreview()
+  // (which calls this) runs once at top level, before editingId's own
+  // `let` declaration later in the script — even typeof on it there would
+  // throw (TDZ applies to the whole scope, not just direct reads).
+  // startEditMatch()/exitEditMode() keep this bar's display in lockstep
+  // with editingId, and it's already 'none' in the HTML's own markup, so
+  // reading it this early correctly says "not editing" either way.
+  const isEditing = document.getElementById('editingBar').style.display !== 'none';
+  const locked = !isEditing && isCheckpointLocked();
+  const showForm = !locked && (schedule.length > 0 || manualEntryRevealed);
   const notSetUpCard = document.getElementById('scoutNotSetUpCard');
+  const checkpointCard = document.getElementById('scoutCheckpointLockCard');
   const matchInfoCard = document.getElementById('matchInfoCard');
   const noShowCard = document.getElementById('noShowCard');
   const stepNav = document.querySelector('#page-scout .step-nav');
-  if (notSetUpCard) notSetUpCard.style.display = (schedule.length === 0 && !manualEntryRevealed) ? '' : 'none';
+  if (checkpointCard) { checkpointCard.style.display = locked ? '' : 'none'; if (locked) renderCheckpointLockCard(); }
+  const showNotSetUp = !locked && schedule.length === 0 && !manualEntryRevealed;
+  if (notSetUpCard) { notSetUpCard.style.display = showNotSetUp ? '' : 'none'; if (showNotSetUp) renderNotSetUpCardText(); }
   if (matchInfoCard) matchInfoCard.style.display = showForm ? '' : 'none';
   if (noShowCard) noShowCard.style.display = showForm ? '' : 'none';
   if (stepNav) stepNav.style.display = showForm ? '' : 'none';
@@ -8099,6 +8375,13 @@ async function encodeSetupForQr() {
     // assignment (Phase 2 item 2) — local-only until now, distributed to
     // every scouter device the same way the schedule/team list already is.
     as: currentAssignments,
+    // Phase 3 item 3: team numbers the lead has received pit data for, at
+    // THIS event — compact (team numbers only, no scouter/drivetrain/etc.)
+    // since this only needs to answer "is this one already covered?".
+    pd: [...new Set(pits.filter(p => p.eventCode === eventData.eventCode).map(p => normTeam(p.teamNumber)))],
+    // Phase 3 item 1: checkpoints (lunch breaks / end of quals) ride the
+    // Setup QR the same way everything else here does.
+    cp: eventData.checkpoints || [],
   };
   const json = JSON.stringify(payload);
   let bytes = new TextEncoder().encode(json);
@@ -8323,16 +8606,42 @@ function applyMyAssignmentIfAny() {
 // least one person (even spread while there are still empty slots, "no
 // backups" once people run out), and once doubling starts it always
 // picks the emptiest slot first (stays balanced across fields/stations).
+// Phase 3 item 4: fewer scouters than total spots (fields x 4) fills
+// Field 1's four stations completely first, then Field 2, and so on, in
+// order — one person per slot, in slot order, until scouters run out.
+// At/over capacity, everyone gets one spot first, then the EXTRAS are
+// shared as equally as possible across fields (differ by at most 1) and,
+// within each field, as equally as possible across its 4 stations (differ
+// by at most 1) — e.g. 13 on 2 fields -> 7/6, 40 on 4 -> 10/10/10/10, 10 on
+// 2 -> 5/5. Rebalance re-runs this same function from scratch.
 function computeStationAssignments(scouterIds, fieldCount) {
   const slots = [];
-  for (let f = 1; f <= fieldCount; f++) for (const st of STATIONS) slots.push({ field: f, station: st, n: 0 });
+  for (let f = 1; f <= fieldCount; f++) for (const st of STATIONS) slots.push({ field: f, station: st });
+  const totalSpots = slots.length;
+  const n = scouterIds.length;
   const assignments = {};
-  scouterIds.forEach(id => {
-    let best = slots[0];
-    for (const s of slots) if (s.n < best.n) best = s;
-    best.n++;
-    assignments[id] = { field: best.field, station: best.station };
-  });
+  if (n <= totalSpots) {
+    scouterIds.forEach((id, i) => { assignments[id] = { field: slots[i].field, station: slots[i].station }; });
+    return assignments;
+  }
+  const extra = n - totalSpots;
+  const baseExtraPerField = Math.floor(extra / fieldCount);
+  const fieldsWithBonus = extra % fieldCount; // the first this-many fields (in order) get one more than the rest
+  const finalCount = {}; // finalCount[field][station] -> how many people go there
+  for (let f = 1; f <= fieldCount; f++) {
+    const fieldExtra = baseExtraPerField + (f <= fieldsWithBonus ? 1 : 0);
+    const baseExtraPerStation = Math.floor(fieldExtra / STATIONS.length);
+    const stationsWithBonus = fieldExtra % STATIONS.length;
+    finalCount[f] = {};
+    STATIONS.forEach((st, si) => { finalCount[f][st] = 1 + baseExtraPerStation + (si < stationsWithBonus ? 1 : 0); });
+  }
+  // Flatten into a slot list with repeats, field-major/station order, then
+  // zip scouterIds (in the order given) against it 1:1 — who specifically
+  // lands on a slot's 2nd+ repeat is an implementation detail; only the
+  // per-field/per-station COUNTS are what the spec's examples pin down.
+  const flatSlots = [];
+  for (let f = 1; f <= fieldCount; f++) for (const st of STATIONS) for (let k = 0; k < finalCount[f][st]; k++) flatSlots.push({ field: f, station: st });
+  scouterIds.forEach((id, i) => { assignments[id] = flatSlots[i]; });
   return assignments;
 }
 // A field is "lopsided" only when one of its 4 stations has 3+ people
@@ -8585,17 +8894,22 @@ document.getElementById('qrCloseBtn').addEventListener('click', () => {
   setQrAutoAdvance(false);
   document.getElementById('qrOverlay').style.display = 'none';
 });
-document.getElementById('qrMarkSentBtn').addEventListener('click', async () => {
-  const ids = new Set(qrState.entryIds);
-  const pitIds = new Set(qrState.pitIds);
-  matches = matches.map(m => ids.has(String(m.id)) ? { ...m, sent: true } : m);
-  pits = pits.map(p => pitIds.has(String(p.id)) ? { ...p, sent: true } : p);
-  await save(LS_MATCHES, matches);
-  await save(LS_PIT, pits);
-  showToast('Marked as sent');
-  document.getElementById('qrOverlay').style.display = 'none';
-  renderData();
-  updateUnsentCount();
+// Phase 3 item 1: Mark as Sent is now a trust-based FALLBACK for when the
+// receipt-QR round trip isn't practical — it still works, but only with
+// the lead physically entering their PIN on THIS device, same bar as the
+// emergency checkpoint unlock above.
+document.getElementById('qrMarkSentBtn').addEventListener('click', () => {
+  openPinForAction('Lead PIN required to Mark as Sent', async () => {
+    const ids = new Set(qrState.entryIds);
+    const pitIds = new Set(qrState.pitIds);
+    matches = matches.map(m => ids.has(String(m.id)) ? { ...m, sent: true } : m);
+    pits = pits.map(p => pitIds.has(String(p.id)) ? { ...p, sent: true } : p);
+    await save(LS_MATCHES, matches);
+    await save(LS_PIT, pits);
+    showToast('Marked as sent');
+    document.getElementById('qrOverlay').style.display = 'none';
+    renderData();
+  });
 });
 
 function updateUnsentCount() {
@@ -8678,6 +8992,10 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
     return { complete: true, ...handleResetPayload(payload) };
   }
 
+  if (payload.k === 'receipt') {
+    return { complete: true, ...handleReceiptPayload(payload) };
+  }
+
   const fullEntries = (payload.m || []).map(expandEntry);
   for (const e of fullEntries) await migrateEntryFull(e);
   const rm = mergeEntriesByUpdatedAt(matches, checkReceivedEntries(fullEntries));
@@ -8691,20 +9009,106 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   const okP = await save(LS_PIT, pits);
 
   renderData();
-  updateUnsentCount();
   // Never report this QR receive as a success if the save didn't
   // actually land — the merge already happened in memory (harmless to
   // leave as-is; re-scanning the same QR just re-merges, which this
   // merge-by-updatedAt is already idempotent against), but the lead's
   // own screen must show an error, not a false "N new, M updated", so
   // the scouter watching it knows NOT to mark their data sent yet.
+  // Phase 3 item 1: and, just as importantly, NEVER build a receipt from
+  // a save that didn't land — a receipt is a promise "I actually have
+  // this now".
   if (!okM || !okP) {
     return { complete: true, error: 'Not saved — try scanning again', saveFailed: true };
   }
+  // Receipt QR (Phase 3 item 1): built from what this device ACTUALLY has
+  // for these ids after the merge — not from the incoming payload itself
+  // — so a flagged/rejected entry (checkReceivedEntries) correctly never
+  // gets receipted (it was never saved), and an entry the merge SKIPPED
+  // because this device already had something newer gets receipted with
+  // THIS device's own (newer) id+updatedAt, which simply won't match the
+  // sender's current local copy if the two have diverged — exactly right,
+  // since the sender's job is to re-send whatever it actually still has.
+  const transferredMatchIds = new Set(fullEntries.map(e => String(e.id)));
+  const transferredPitIds = new Set(fullPits.map(p => String(p.id)));
+  const receiptMatches = matches.filter(m => transferredMatchIds.has(String(m.id)));
+  const receiptPits = pits.filter(p => transferredPitIds.has(String(p.id)));
+  const scouterIds = [...new Set([...receiptMatches, ...receiptPits].map(e => e.scouterId).filter(Boolean))];
+  const receipts = scouterIds.map(scouterId => ({
+    scouterId,
+    m: receiptMatches.filter(m => m.scouterId === scouterId).map(m => ({ i: m.id, u: m.updatedAt })),
+    p: receiptPits.filter(p => p.scouterId === scouterId).map(p => ({ i: p.id, u: p.updatedAt })),
+  }));
   return {
     complete: true,
     added: rm.added + rp.added, updated: rm.updated + rp.updated, skipped: rm.skipped + rp.skipped,
+    receipts,
   };
+}
+
+// Phase 3 item 1: the lead's "Received ✓" QR, one per distinct scouterId
+// in the transfer just merged (almost always exactly one — a scouter only
+// ever sends their OWN data). Queued, not shown all at once — the lead
+// closes/advances past one before the next (if any) opens, same tap
+// rhythm as any other QR overlay.
+let pendingReceiptQueue = [];
+async function encodeReceiptForQr(receipt) {
+  const payload = { k: 'receipt', sid: receipt.scouterId, m: receipt.m, p: receipt.p };
+  const json = JSON.stringify(payload);
+  let bytes = new TextEncoder().encode(json);
+  let compressed = false;
+  if (typeof CompressionStream !== 'undefined') {
+    try { bytes = await gzipBytes(bytes); compressed = true; } catch (err) { compressed = false; }
+  }
+  return { b64url: bytesToBase64Url(bytes), compressed };
+}
+async function openReceiptQr(receipt) {
+  const { b64url, compressed } = await encodeReceiptForQr(receipt);
+  const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
+  qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: [], pitIds: [], kind: 'receipt' };
+  document.querySelector('#qrOverlay .section-title').textContent = 'Received ✓ — have the scouter scan this';
+  document.getElementById('qrMarkSentBtn').style.display = 'none';
+  setQrAutoAdvance(false);
+  renderQrPart();
+  document.getElementById('qrOverlay').style.display = 'block';
+}
+function queueReceipts(receipts) {
+  if (!receipts || !receipts.length) return;
+  pendingReceiptQueue.push(...receipts);
+  if (pendingReceiptQueue.length === receipts.length) openReceiptQr(pendingReceiptQueue[0]);
+}
+document.getElementById('qrCloseBtn').addEventListener('click', () => {
+  if (qrState.kind === 'receipt' && pendingReceiptQueue.length) {
+    pendingReceiptQueue.shift();
+    if (pendingReceiptQueue.length) { openReceiptQr(pendingReceiptQueue[0]); return; }
+  }
+});
+
+// A scouter's own device receiving a receipt back. Matched by id AND
+// updatedAt together — a receipt for an older version of an entry
+// that's since been edited (and so is no longer what this device holds
+// for that id) must never mark the NEWER local copy sent on its behalf.
+function handleReceiptPayload(payload) {
+  if (!accountSession || payload.sid !== accountSession.scouterId) {
+    return { error: 'This receipt is for a different scouter', rejected: true };
+  }
+  const matchKeys = new Set((payload.m || []).map(e => String(e.i) + '|' + e.u));
+  const pitKeys = new Set((payload.p || []).map(e => String(e.i) + '|' + e.u));
+  const wasLocked = isCheckpointLocked(); // BEFORE applying this receipt's updates below
+  let count = 0;
+  matches = matches.map(m => {
+    if (!m.sent && matchKeys.has(String(m.id) + '|' + m.updatedAt)) { count++; return { ...m, sent: true }; }
+    return m;
+  });
+  pits = pits.map(p => {
+    if (!p.sent && pitKeys.has(String(p.id) + '|' + p.updatedAt)) { count++; return { ...p, sent: true }; }
+    return p;
+  });
+  save(LS_MATCHES, matches);
+  save(LS_PIT, pits);
+  renderData();
+  const unlocked = wasLocked && !isCheckpointLocked();
+  return { receiptApplied: true, count, unlocked };
 }
 
 // Applying a Setup QR replaces event info/teams/schedule — it never
@@ -8719,6 +9123,11 @@ function applySetupPayload(payload) {
   // Old Setup QRs (pre-fields) have no `fc` at all — default to 1, same
   // as a device that's never touched the field-count setting.
   eventData.fieldCount = payload.fc || 1;
+  // Old Setup QRs (pre-item-3) have no `pd` at all — nothing pre-marked,
+  // same as a device that's never scanned one with it.
+  eventData.pitDoneByTeam = Array.isArray(payload.pd) ? payload.pd : [];
+  // Old Setup QRs (pre-item-1) have no `cp` at all — no checkpoints.
+  eventData.checkpoints = Array.isArray(payload.cp) ? payload.cp : [];
   saveEventData();
   schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2, field: r.f != null ? r.f : null })) : schedule;
   try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
@@ -9064,10 +9473,19 @@ async function checkImportHash() {
   if (!sessionId || !partNum || !total) return;
   const result = await handleImportPart(sessionId, partNum, total, data);
   if (result.complete) {
-    showToast(result.error || resetResultMessage(result) || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error || isResetRejection(result));
+    showToast(result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error || isResetRejection(result) || result.rejected);
+    queueReceipts(result.receipts);
   } else {
     showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
   }
+}
+// Shared by both receive paths (in-app scanner + #import= link) for the
+// receipt-specific outcomes, same pattern as resetResultMessage() above.
+function receiptResultMessage(result) {
+  if (result.rejected) return null; // result.error already carries this one
+  if (!result.receiptApplied) return null;
+  if (!result.count) return 'Receipt scanned — nothing new to mark sent';
+  return result.unlocked ? `✓ ${result.count} ${result.count === 1 ? 'entry' : 'entries'} verified sent — checkpoint unlocked!` : `✓ ${result.count} ${result.count === 1 ? 'entry' : 'entries'} verified sent`;
 }
 // Shared by both receive paths (in-app scanner + #import= link) for the
 // 3 reset-specific outcomes (expired/already-used/blocked/confirm-shown)
@@ -9275,12 +9693,16 @@ async function handleScannedUrl(text) {
   if (isNewPart) scannerPartFeedback();
   renderScannerProgress(sessionId, total);
   document.getElementById('scannerStatus').textContent = result.complete
-    ? (result.error || resetResultMessage(result) || (result.setup ? 'Event setup loaded' : `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`))
+    ? (result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`))
     : `${result.received} of ${result.total} received — keep scanning`;
   // A save failure stays on screen (no auto-close) so the lead can
   // immediately retry by re-scanning, instead of the scanner closing as
   // if it had actually finished.
-  if (result.complete && !result.saveFailed) { setTimeout(stopQrScanner, 1500); if (result.join) renderScoutersScreenIfOpen(); }
+  if (result.complete && !result.saveFailed) {
+    setTimeout(stopQrScanner, 1500);
+    if (result.join) renderScoutersScreenIfOpen();
+    if (result.receipts && result.receipts.length) { stopQrScanner(); queueReceipts(result.receipts); }
+  }
 }
 document.getElementById('scanQrBtn').addEventListener('click', startQrScanner);
 document.getElementById('scannerCloseBtn').addEventListener('click', stopQrScanner);
@@ -11823,6 +12245,221 @@ async function runSelfTests() {
       schedule = savedSchedule;
       eventData = savedEventData;
     } catch (err) { record('FTCScout: real event fixture (USUTCMP) parses — station/alliance, level mapping, rank/RP/OPR; cache survives a failed refresh', false, err.message); }
+
+    // Phase 3 item 2: the lead-side "Schedule is now available" notice —
+    // fires exactly on the no-quals -> has-quals transition (the silent
+    // 5-min refresh's whole reason for existing), never again once the
+    // schedule already has quals, using the SAME window.fetch monkey-patch
+    // the USUTCMP fixture test above uses, so this never depends on a
+    // real network round trip either.
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData)), origFetch = window.fetch;
+      const toastEl = document.getElementById('toast');
+      const noQualsDetail = { data: { eventByCode: { name: 'Build Day Event', code: 'BUILDDAY1', teams: [], matches: [] } } };
+      const statsEmpty = { data: { eventByCode: { teams: [] } } };
+      const withQualsDetail = { data: { eventByCode: { name: 'Build Day Event', code: 'BUILDDAY1', teams: [], matches: [
+        { matchNum: 1, tournamentLevel: 'Quals', teams: [
+          { station: 'One', alliance: 'Red', team: { number: 1 } }, { station: 'Two', alliance: 'Red', team: { number: 2 } },
+          { station: 'One', alliance: 'Blue', team: { number: 3 } }, { station: 'Two', alliance: 'Blue', team: { number: 4 } },
+        ] },
+      ] } } };
+      let noticeOnTransition, noticeNotRepeatedAfterward;
+      try {
+        eventData.eventCode = 'BUILDDAY1'; eventData.season = 2024; schedule = [];
+        let callNum = 0;
+        window.fetch = async () => { callNum++; return { ok: true, json: async () => (callNum % 2 === 1 ? noQualsDetail : statsEmpty) }; };
+        await fetchEventData(true); // establishes "no qual schedule yet" — still empty after this
+        toastEl.textContent = '';
+        callNum = 0;
+        window.fetch = async () => { callNum++; return { ok: true, json: async () => (callNum % 2 === 1 ? withQualsDetail : statsEmpty) }; };
+        await fetchEventData(true); // THIS call is the transition
+        noticeOnTransition = toastEl.textContent === 'Schedule is now available — show the Setup QR again';
+        toastEl.textContent = '';
+        await fetchEventData(true); // already has quals now — no transition left to notice
+        noticeNotRepeatedAfterward = toastEl.textContent !== 'Schedule is now available — show the Setup QR again';
+      } finally {
+        window.fetch = origFetch;
+        schedule = savedSchedule;
+        eventData = savedEventData;
+      }
+      const pass = noticeOnTransition && noticeNotRepeatedAfterward;
+      record('Phase 3 item 2: "Schedule is now available" fires exactly on the no-quals -> has-quals transition, not on every refresh after', pass,
+        JSON.stringify({ noticeOnTransition, noticeNotRepeatedAfterward }));
+    } catch (err) { record('Phase 3 item 2: "Schedule is now available" fires exactly on the no-quals -> has-quals transition, not on every refresh after', false, err.message); }
+
+    // Phase 3 item 4: station assignment split, every scouter count 1-60
+    // against 1-4 fields. Under capacity: nobody doubled up, no uncovered
+    // slot skipped over (Field 1 fills before Field 2 starts). At/over
+    // capacity: every field's TOTAL differs from every other field's by
+    // at most 1, and within each field, every station's count differs
+    // from every other station's (on that same field) by at most 1 — the
+    // exact rule the task's own 13-on-2/40-on-4/10-on-2 examples pin down.
+    try {
+      const failures = [];
+      for (let fieldCount = 1; fieldCount <= 4; fieldCount++) {
+        for (let n = 1; n <= 60; n++) {
+          const ids = Array.from({ length: n }, (_, i) => 's' + i);
+          const assignments = computeStationAssignments(ids, fieldCount);
+          const totalSpots = fieldCount * STATIONS.length;
+          if (n <= totalSpots) {
+            // Under capacity: every assigned scouter is on a DISTINCT slot
+            // (nobody doubled up while others wait), filled in Field 1
+            // (all 4 stations) before Field 2 ever gets anyone.
+            const slotsUsed = new Set(ids.map(id => assignments[id].field + '|' + assignments[id].station));
+            if (slotsUsed.size !== n) { failures.push(`n=${n} f=${fieldCount}: doubled up under capacity`); continue; }
+            const fieldsUsed = new Set(ids.map(id => assignments[id].field));
+            const maxFieldUsed = Math.max(...fieldsUsed);
+            const fullyFilledFields = maxFieldUsed - 1; // every field BEFORE the highest-used one must be completely full
+            for (let f = 1; f <= fullyFilledFields; f++) {
+              const countOnF = ids.filter(id => assignments[id].field === f).length;
+              if (countOnF !== STATIONS.length) failures.push(`n=${n} f=${fieldCount}: Field ${f} not filled before Field ${f+1} got anyone`);
+            }
+            continue;
+          }
+          const perField = {};
+          for (let f = 1; f <= fieldCount; f++) perField[f] = 0;
+          const perFieldStation = {};
+          for (let f = 1; f <= fieldCount; f++) { perFieldStation[f] = {}; STATIONS.forEach(st => perFieldStation[f][st] = 0); }
+          ids.forEach(id => { const a = assignments[id]; perField[a.field]++; perFieldStation[a.field][a.station]++; });
+          const fieldTotals = Object.values(perField);
+          if (Math.max(...fieldTotals) - Math.min(...fieldTotals) > 1) failures.push(`n=${n} f=${fieldCount}: field totals differ by more than 1 (${fieldTotals.join(',')})`);
+          if (fieldTotals.reduce((a,b)=>a+b,0) !== n) failures.push(`n=${n} f=${fieldCount}: field totals don't sum to n`);
+          for (let f = 1; f <= fieldCount; f++) {
+            const stationVals = Object.values(perFieldStation[f]);
+            if (Math.max(...stationVals) - Math.min(...stationVals) > 1) failures.push(`n=${n} f=${fieldCount}: Field ${f} station counts differ by more than 1 (${stationVals.join(',')})`);
+          }
+        }
+      }
+      record('Phase 3 item 4: station assignment split holds for every scouter count 1-60 x 1-4 fields', failures.length === 0, failures.slice(0, 5).join('; '));
+    } catch (err) { record('Phase 3 item 4: station assignment split holds for every scouter count 1-60 x 1-4 fields', false, err.message); }
+
+    // Phase 3 item 4: the three examples from the task's own spec, exact.
+    try {
+      const a13 = computeStationAssignments(Array.from({length:13},(_,i)=>'s'+i), 2);
+      const counts13 = {1:0,2:0}; Object.values(a13).forEach(x=>counts13[x.field]++);
+      const a40 = computeStationAssignments(Array.from({length:40},(_,i)=>'s'+i), 4);
+      const counts40 = {1:0,2:0,3:0,4:0}; Object.values(a40).forEach(x=>counts40[x.field]++);
+      const a10 = computeStationAssignments(Array.from({length:10},(_,i)=>'s'+i), 2);
+      const counts10 = {1:0,2:0}; Object.values(a10).forEach(x=>counts10[x.field]++);
+      const pass = (counts13[1]===7 && counts13[2]===6) && (counts40[1]===10&&counts40[2]===10&&counts40[3]===10&&counts40[4]===10) && (counts10[1]===5&&counts10[2]===5);
+      record('Phase 3 item 4: 13 on 2 fields -> 7/6, 40 on 4 -> 10/10/10/10, 10 on 2 -> 5/5 (exact spec examples)', pass, JSON.stringify({counts13, counts40, counts10}));
+    } catch (err) { record('Phase 3 item 4: 13 on 2 fields -> 7/6, 40 on 4 -> 10/10/10/10, 10 on 2 -> 5/5 (exact spec examples)', false, err.message); }
+
+    // Phase 3 item 1: checkpoint threshold detection — locks once a
+    // qualification match AT OR PAST the threshold has been saved on this
+    // device, unlocks once everything up to it is marked sent, and the
+    // NEXT configured checkpoint (end of quals, resolved against the
+    // schedule's own highest qual match number) locks in turn once ITS
+    // match is reached.
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData)), savedMatches = JSON.parse(JSON.stringify(matches));
+      let notLockedBeforeThreshold, lockedOnceReached, unlockedOnceSent, secondCheckpointLocksAfterFirstClears;
+      try {
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '101', red2: '102', blue1: '103', blue2: '104', field: null },
+          { type: 'Qualification', match: '2', red1: '101', red2: '102', blue1: '103', blue2: '104', field: null },
+          { type: 'Qualification', match: '3', red1: '101', red2: '102', blue1: '103', blue2: '104', field: null },
+        ];
+        eventData.checkpoints = [{ id: 'cp1', match: 2 }, { id: 'cp2', endOfQuals: true }];
+        matches = [];
+        notLockedBeforeThreshold = !isCheckpointLocked();
+
+        matches = [{ id: 'cpm1', matchType: 'Qualification', matchNumber: '2', teamNumber: '101', sent: false }];
+        lockedOnceReached = isCheckpointLocked() && activeCheckpointThreshold() === 2;
+
+        matches = matches.map(m => ({ ...m, sent: true }));
+        unlockedOnceSent = !isCheckpointLocked();
+
+        matches = [...matches, { id: 'cpm2', matchType: 'Qualification', matchNumber: '3', teamNumber: '101', sent: false }];
+        secondCheckpointLocksAfterFirstClears = isCheckpointLocked() && activeCheckpointThreshold() === 3; // end of quals resolves to match 3, the schedule's own max
+      } finally {
+        schedule = savedSchedule; eventData = savedEventData; matches = savedMatches;
+      }
+      const pass = notLockedBeforeThreshold && lockedOnceReached && unlockedOnceSent && secondCheckpointLocksAfterFirstClears;
+      record('Phase 3 item 1: checkpoint locks once its match is saved, unlocks once sent, and the NEXT checkpoint locks in turn', pass,
+        JSON.stringify({ notLockedBeforeThreshold, lockedOnceReached, unlockedOnceSent, secondCheckpointLocksAfterFirstClears }));
+    } catch (err) { record('Phase 3 item 1: checkpoint locks once its match is saved, unlocks once sent, and the NEXT checkpoint locks in turn', false, err.message); }
+
+    // Phase 3 item 1: receipt payload handling — exact id+updatedAt match
+    // marks sent; a stale receipt (for an edited entry's OLD updatedAt)
+    // does NOT mark the current, newer copy sent; a receipt for a
+    // different scouter is rejected outright; a PARTIAL receipt (not
+    // everything up to the checkpoint) doesn't lift the lock, but the
+    // REST of it completing the set does.
+    try {
+      const savedMatches = JSON.parse(JSON.stringify(matches)), savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData)), savedSession = accountSession;
+      let wrongScouterRejected, exactMatchMarkedSent, staleReceiptIgnored, partialReceiptNoUnlock, fullReceiptUnlocks;
+      try {
+        accountSession = { scouterId: 'sc_self', name: 'Self', username: 'self', role: 'scouter' };
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '101', red2: '102', blue1: '103', blue2: '104', field: null },
+          { type: 'Qualification', match: '2', red1: '101', red2: '102', blue1: '103', blue2: '104', field: null },
+        ];
+        eventData.checkpoints = [{ id: 'cpx', match: 2 }];
+
+        matches = [];
+        const wrongResult = handleReceiptPayload({ k: 'receipt', sid: 'sc_other', m: [{ i: 'x', u: 't1' }], p: [] });
+        wrongScouterRejected = !!wrongResult.rejected;
+
+        matches = [{ id: 'rm1', matchType: 'Qualification', matchNumber: '1', teamNumber: '101', scouterId: 'sc_self', updatedAt: 'T1', sent: false }];
+        handleReceiptPayload({ k: 'receipt', sid: 'sc_self', m: [{ i: 'rm1', u: 'T1' }], p: [] });
+        exactMatchMarkedSent = matches.find(m => m.id === 'rm1').sent === true;
+
+        matches = [{ id: 'rm1', matchType: 'Qualification', matchNumber: '1', teamNumber: '101', scouterId: 'sc_self', updatedAt: 'T2-NEWER', sent: false }];
+        handleReceiptPayload({ k: 'receipt', sid: 'sc_self', m: [{ i: 'rm1', u: 'T1-OLD' }], p: [] });
+        staleReceiptIgnored = matches.find(m => m.id === 'rm1').sent === false;
+
+        matches = [
+          { id: 'rm1', matchType: 'Qualification', matchNumber: '1', teamNumber: '101', scouterId: 'sc_self', updatedAt: 'T1', sent: false },
+          { id: 'rm2', matchType: 'Qualification', matchNumber: '2', teamNumber: '101', scouterId: 'sc_self', updatedAt: 'T2', sent: false },
+        ];
+        const partialResult = handleReceiptPayload({ k: 'receipt', sid: 'sc_self', m: [{ i: 'rm1', u: 'T1' }], p: [] });
+        partialReceiptNoUnlock = isCheckpointLocked() && !partialResult.unlocked;
+
+        const fullResult = handleReceiptPayload({ k: 'receipt', sid: 'sc_self', m: [{ i: 'rm2', u: 'T2' }], p: [] });
+        fullReceiptUnlocks = !isCheckpointLocked() && !!fullResult.unlocked;
+      } finally {
+        matches = savedMatches; schedule = savedSchedule; eventData = savedEventData; accountSession = savedSession;
+      }
+      const pass = wrongScouterRejected && exactMatchMarkedSent && staleReceiptIgnored && partialReceiptNoUnlock && fullReceiptUnlocks;
+      record('Phase 3 item 1: receipt matching — wrong scouter rejected, exact id+updatedAt marks sent, stale receipt ignored, partial receipt doesn\'t unlock, completing it does', pass,
+        JSON.stringify({ wrongScouterRejected, exactMatchMarkedSent, staleReceiptIgnored, partialReceiptNoUnlock, fullReceiptUnlocks }));
+    } catch (err) { record('Phase 3 item 1: receipt matching — wrong scouter rejected, exact id+updatedAt marks sent, stale receipt ignored, partial receipt doesn\'t unlock, completing it does', false, err.message); }
+
+    // Phase 3 item 3: pit "done by team" — the picker counts/hides teams
+    // the LEAD has received (via the Setup QR's pd list) the same way it
+    // already does for teams done on THIS device, and the duplicate
+    // warning uses the lead-specific wording with no Edit offered (there's
+    // nothing on this device to edit).
+    try {
+      const savedPits = JSON.parse(JSON.stringify(pits)), savedEventData = JSON.parse(JSON.stringify(eventData)), savedPitDraft = JSON.parse(JSON.stringify(pitDraft)), savedEditingPitId = editingPitId, savedHideDone = pitHideDone;
+      let doneByLeadCounted, doneByLeadHiddenWhenHideDoneOn, dupWarningNoEdit;
+      try {
+        pits = [];
+        eventData.teams = [{ number: '201', name: '' }, { number: '202', name: '' }];
+        eventData.pitDoneByTeam = ['202'];
+        pitHideDone = false;
+        renderPitTeamSuggestions();
+        doneByLeadCounted = document.getElementById('pitPickerCounter').textContent.startsWith('1 of 2');
+        pitHideDone = true;
+        renderPitTeamSuggestions();
+        doneByLeadHiddenWhenHideDoneOn = !document.querySelector('[data-pick-team="202"]');
+
+        editingPitId = null;
+        pitDraft.teamNumber = '202';
+        checkPitDuplicate();
+        const label = document.getElementById('pitDupWarningLabel').textContent;
+        const editBtnHidden = document.getElementById('pitDupEditBtn').style.display === 'none';
+        dupWarningNoEdit = label.includes('per lead') && editBtnHidden;
+      } finally {
+        pits = savedPits; eventData = savedEventData; pitDraft = savedPitDraft; editingPitId = savedEditingPitId; pitHideDone = savedHideDone;
+        renderPitTeamSuggestions();
+        document.getElementById('pitDupWarning').style.display = 'none';
+      }
+      const pass = doneByLeadCounted && doneByLeadHiddenWhenHideDoneOn && dupWarningNoEdit;
+      record('Phase 3 item 3: pit "done by team" counts/hides via the Setup QR\'s pd list, duplicate warning has no Edit', pass,
+        JSON.stringify({ doneByLeadCounted, doneByLeadHiddenWhenHideDoneOn, dupWarningNoEdit }));
+    } catch (err) { record('Phase 3 item 3: pit "done by team" counts/hides via the Setup QR\'s pd list, duplicate warning has no Edit', false, err.message); }
 
     // FTCScout: an event with no teams/matches yet (a build day, or one
     // that hasn't started), and one with a published roster but no

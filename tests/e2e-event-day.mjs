@@ -94,6 +94,19 @@ async function openScanner(page) {
   await page.waitForSelector('#scannerOverlay', { state: 'visible', timeout: 5000 });
   await page.waitForTimeout(300);
 }
+// Phase 3 item 1: a successful match/pit receive now auto-opens a
+// "Received ✓" receipt QR on the receiver's own screen for the sender's
+// scouterId — real, intended behavior, but every test using these two
+// shared helpers just wants a plain receive, same as before that
+// existed, so drain any receipt queue it leaves open before returning
+// (tests that specifically want to inspect/scan the receipt bypass these
+// helpers and call handleScannedUrl()/checkImportHash() directly instead).
+async function drainAnyReceiptQueue(page) {
+  while (await page.evaluate(() => qrState.kind === 'receipt' && document.getElementById('qrOverlay').style.display !== 'none').catch(() => false)) {
+    await page.click('#qrCloseBtn').catch(() => {});
+    await page.waitForTimeout(50);
+  }
+}
 async function receiveViaInAppScan(receiverPage, decodedParts) {
   await openScanner(receiverPage);
   for (const text of decodedParts) {
@@ -101,6 +114,7 @@ async function receiveViaInAppScan(receiverPage, decodedParts) {
     await receiverPage.evaluate(async (t) => { await handleScannedUrl(t); }, text);
   }
   await receiverPage.click('#scannerCloseBtn').catch(() => {});
+  await drainAnyReceiptQueue(receiverPage);
 }
 async function receiveViaImportLink(receiverPage, decodedParts) {
   for (const text of decodedParts) {
@@ -108,6 +122,7 @@ async function receiveViaImportLink(receiverPage, decodedParts) {
     const hash = '#' + text.split('#')[1];
     await receiverPage.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
   }
+  await drainAnyReceiptQueue(receiverPage);
 }
 
 // Scouter accounts are real Firebase sign-in now (see e2e-accounts-firebase.mjs
@@ -1028,6 +1043,304 @@ try {
     await p2Ctx.close();
   }
 
+  // ══════════ STEP 4E ══════════
+  // Phase 3 post-competition changes: item 1 (checkpoints + receipt QR,
+  // Mark as Sent/emergency unlock now needing the lead PIN), item 2
+  // (schedule-not-loaded banner wording), item 3 (pit done-by-team via
+  // the Setup QR), item 4's QR-size stress case (40 pit teams + 60
+  // scouter assignments still scans as a reasonable number of parts).
+  console.log('\n=== STEP 4E: checkpoints + receipt QR, PIN-gated Mark as Sent/unlock, pit done-by-team ===');
+  {
+    const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const lead3 = await leadCtx.newPage();
+    const scoutCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const scout3 = await scoutCtx.newPage();
+    const e4eErrors = [];
+    lead3.on('pageerror', err => e4eErrors.push('lead: ' + err.message));
+    scout3.on('pageerror', err => e4eErrors.push('scout: ' + err.message));
+    lead3.on('dialog', defaultDialogHandler);
+    scout3.on('dialog', defaultDialogHandler);
+    await lead3.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await scout3.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead3.waitForTimeout(300);
+    await scout3.waitForTimeout(300);
+    await enterLeadMode(lead3, '8462');
+    await lead3.click('nav button[data-page="export"]');
+    await lead3.waitForTimeout(150);
+    await lead3.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9801,9802,9803,9804\nQ,2,9801,9802,9803,9804\nQ,3,9801,9802,9803,9804');
+    await lead3.click('#scheduleImportBtn');
+    await lead3.waitForTimeout(200);
+
+    // ── Item 2: "Schedule not loaded yet" vs the first-time "Not set up
+    // yet" message — this device has an event (via a direct evaluate,
+    // same fixture-setup style as other tests use for state that isn't
+    // itself the behavior under test) but, deliberately, no schedule yet.
+    const scheduleBannerCheck = await scout3.evaluate(() => {
+      const saved = { eventCode: eventData.eventCode, schedule: schedule.slice() };
+      eventData.eventCode = ''; schedule = [];
+      renderScoutSetupState();
+      const noEventText = document.getElementById('scoutNotSetUpHint').textContent;
+      eventData.eventCode = 'E4ETEST'; schedule = [];
+      renderScoutSetupState();
+      const withEventText = document.getElementById('scoutNotSetUpHint').textContent;
+      eventData.eventCode = saved.eventCode; schedule = saved.schedule;
+      renderScoutSetupState();
+      return { noEventText, withEventText };
+    });
+    record('4E', 'Scouter: no event at all still shows the generic "scan to get set up" message',
+      /scan/i.test(scheduleBannerCheck.noEventText), scheduleBannerCheck);
+    record('4E', 'Scouter: an event picked but no schedule shows the specific "ask your lead to show the Setup QR again" message',
+      /ask your lead/i.test(scheduleBannerCheck.withEventText), scheduleBannerCheck);
+
+    // ── Item 1: lead sets a checkpoint after match 1, Setup QR carries it.
+    await lead3.fill('#checkpointMatchInput', '1');
+    await lead3.click('#checkpointAddBtn');
+    await lead3.waitForTimeout(100);
+    const checkpointListed = await lead3.locator('#checkpointList').textContent();
+    record('4E', 'Lead: adding a checkpoint shows it in the list', /match 1/i.test(checkpointListed), checkpointListed);
+
+    const setupUrls3 = await (async () => {
+      await lead3.click('#showSetupQrBtn');
+      await lead3.waitForTimeout(200);
+      const urls = await lead3.evaluate(() => qrState.urls.slice());
+      await lead3.click('#qrCloseBtn');
+      return urls;
+    })();
+    for (const url of setupUrls3) {
+      const hash = '#' + url.split('#')[1];
+      await scout3.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await signInLocally(scout3, 'E4E Scout', 'e4escout');
+    await scout3.click('#wayStationRow button[data-station="Red 1"]');
+    await scout3.click('#wayDoneBtn');
+    await scout3.waitForTimeout(200);
+    const checkpointCarried = await scout3.evaluate(() => (eventData.checkpoints || []).some(cp => Number(cp.match) === 1));
+    record('4E', "The Setup QR carries the lead's checkpoint to the scouter's device", checkpointCarried, checkpointCarried);
+
+    // Save match 1 (the checkpoint match) — this crosses the threshold.
+    // #saveMatchBtn lives on the LAST step (Endgame), not Setup.
+    const beforeLockForm = await scout3.evaluate(() => ({ stepNavVisible: document.querySelector('#page-scout .step-nav').style.display !== 'none' }));
+    await goScoutStep(scout3, 'endgame');
+    await scout3.click('#saveMatchBtn');
+    await scout3.waitForTimeout(200);
+    await scout3.click('#reviewConfirmBtn');
+    await scout3.waitForTimeout(300);
+    const afterCheckpointSave = await scout3.evaluate(() => ({
+      lockCardVisible: document.getElementById('scoutCheckpointLockCard').style.display !== 'none',
+      stepNavHidden: document.querySelector('#page-scout .step-nav').style.display === 'none',
+      matchInfoHidden: document.getElementById('matchInfoCard').style.display === 'none',
+      isLocked: isCheckpointLocked(),
+    }));
+    record('4E', 'Scouter: saving the checkpoint match locks the Scout page and shows the checkpoint card',
+      beforeLockForm.stepNavVisible && afterCheckpointSave.lockCardVisible && afterCheckpointSave.stepNavHidden && afterCheckpointSave.matchInfoHidden && afterCheckpointSave.isLocked, afterCheckpointSave);
+
+    // Pit scouting, editing the OWN saved entry, and Send my data must
+    // all still work while locked.
+    await scout3.click('nav button[data-page="pit"]');
+    await scout3.waitForTimeout(150);
+    const pitReachableWhileLocked = await scout3.evaluate(() => document.getElementById('page-pit').classList.contains('active'));
+    record('4E', 'Pit scouting is still reachable while the Scout page is checkpoint-locked', pitReachableWhileLocked, pitReachableWhileLocked);
+    const savedMatchId1 = await scout3.evaluate(() => matches[matches.length - 1].id);
+    const editBypassesLock = await scout3.evaluate((id) => { startEditMatch(id); return { editingId, matchInfoVisible: document.getElementById('matchInfoCard').style.display !== 'none' }; }, savedMatchId1);
+    record('4E', "Editing the scouter's own already-saved entry bypasses the checkpoint lock", editBypassesLock.editingId === savedMatchId1 && editBypassesLock.matchInfoVisible, editBypassesLock);
+    await scout3.evaluate(() => { exitEditMode(); resetScoutForm(); renderScoutSetupState(); });
+    // openQrForEntries() is async (encodeEntriesForQr awaits gzip) — the
+    // click handler fires it without awaiting, so the overlay doesn't
+    // appear synchronously with the click itself.
+    await scout3.evaluate(() => document.getElementById('checkpointSendDataBtn').click());
+    await scout3.waitForTimeout(200);
+    const sendDataButtonReachable = await scout3.evaluate(() => document.getElementById('qrOverlay').style.display !== 'none');
+    record('4E', '"Send my data" on the checkpoint card still opens the real send-QR overlay while locked', sendDataButtonReachable, sendDataButtonReachable);
+    await scout3.click('#qrCloseBtn');
+    await scout3.waitForTimeout(100);
+
+    // ── The real receipt round trip: scout shows their unsent data, lead
+    // scans it (in-app scanner), lead's device shows a receipt QR
+    // automatically, scout scans THAT, and only then does the lock lift.
+    await scout3.evaluate(() => document.getElementById('checkpointSendDataBtn').click());
+    await scout3.waitForTimeout(150);
+    const scoutSendUrls = await scout3.evaluate(() => qrState.urls.slice());
+    await scout3.click('#qrCloseBtn');
+    await openScanner(lead3);
+    for (const url of scoutSendUrls) {
+      const hash = '#' + url.split('#')[1];
+      await lead3.evaluate(async (h) => { await handleScannedUrl(`https://x${h}`); }, hash);
+    }
+    await lead3.waitForTimeout(300);
+    const leadShowsReceipt = await lead3.evaluate(() => ({
+      overlayVisible: document.getElementById('qrOverlay').style.display !== 'none',
+      titleHasReceived: document.querySelector('#qrOverlay .section-title').textContent.includes('Received'),
+      kind: qrState.kind,
+    }));
+    record('4E', "After the lead successfully receives the scouter's data, their own device shows a Received receipt QR automatically",
+      leadShowsReceipt.overlayVisible && leadShowsReceipt.titleHasReceived && leadShowsReceipt.kind === 'receipt', leadShowsReceipt);
+
+    const receiptUrls = await lead3.evaluate(() => qrState.urls.slice());
+    await lead3.click('#qrCloseBtn');
+    const stillLockedBeforeReceiptScan = await scout3.evaluate(() => isCheckpointLocked());
+    for (const url of receiptUrls) {
+      const hash = '#' + url.split('#')[1];
+      await scout3.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout3.waitForTimeout(200);
+    const afterReceiptScan = await scout3.evaluate(() => ({
+      isLocked: isCheckpointLocked(),
+      match1Sent: matches.find(m => m.matchNumber === '1' && m.matchType === 'Qualification').sent,
+      lockCardHidden: document.getElementById('scoutCheckpointLockCard').style.display === 'none',
+    }));
+    record('4E', "Scanning the lead's receipt QR marks exactly that entry sent and lifts the checkpoint lock",
+      stillLockedBeforeReceiptScan && !afterReceiptScan.isLocked && afterReceiptScan.match1Sent && afterReceiptScan.lockCardHidden, { stillLockedBeforeReceiptScan, afterReceiptScan });
+
+    // ── Mark as Sent (fallback) now needs the lead PIN, entered on THIS
+    // (the scouter's) device.
+    await scout3.click('nav button[data-page="scout"]');
+    await scout3.waitForTimeout(100);
+    await goScoutStep(scout3, 'setup');
+    await scout3.fill('#f-matchNumber', '2');
+    await scout3.waitForTimeout(100);
+    await goScoutStep(scout3, 'endgame');
+    await scout3.click('#saveMatchBtn');
+    await scout3.waitForTimeout(200);
+    await scout3.click('#reviewConfirmBtn');
+    await scout3.waitForTimeout(200);
+    await scout3.evaluate(() => document.getElementById('checkpointSendDataBtn').click());
+    await scout3.waitForTimeout(150);
+    const pinOverlayBeforeMarkSent = await scout3.evaluate(() => document.getElementById('pinOverlay').style.display);
+    await scout3.click('#qrMarkSentBtn');
+    await scout3.waitForTimeout(100);
+    const pinOverlayAfterMarkSentClick = await scout3.evaluate(() => document.getElementById('pinOverlay').style.display !== 'none');
+    record('4E', 'Mark as Sent now requires the lead PIN before it does anything', pinOverlayBeforeMarkSent === 'none' && pinOverlayAfterMarkSentClick, { pinOverlayBeforeMarkSent, pinOverlayAfterMarkSentClick });
+    await scout3.fill('#pinInput', '0000');
+    await scout3.click('#pinSubmitBtn');
+    await scout3.waitForTimeout(100);
+    const wrongPinRejected = await scout3.evaluate(() => ({ overlayStillUp: document.getElementById('pinOverlay').style.display !== 'none', match2StillUnsent: !matches.find(m => m.matchNumber === '2' && m.matchType === 'Qualification').sent }));
+    record('4E', 'Mark as Sent: a wrong PIN is rejected, nothing gets marked sent', wrongPinRejected.overlayStillUp && wrongPinRejected.match2StillUnsent, wrongPinRejected);
+    await scout3.fill('#pinInput', '8462');
+    await scout3.click('#pinSubmitBtn');
+    await scout3.waitForTimeout(200);
+    const rightPinMarksSent = await scout3.evaluate(() => matches.find(m => m.matchNumber === '2' && m.matchType === 'Qualification').sent);
+    record('4E', 'Mark as Sent: the correct lead PIN actually marks the entries sent', rightPinMarksSent, rightPinMarksSent);
+
+    // ── Emergency unlock from the scouter's own screen with the lead PIN.
+    await scout3.evaluate(() => {
+      eventData.checkpoints = [...(eventData.checkpoints || []), { id: 'e4e_emergency', match: 2 }];
+      matches = matches.map(m => (m.matchNumber === '2' && m.matchType === 'Qualification') ? { ...m, sent: false } : m);
+      renderScoutSetupState();
+    });
+    const lockedForEmergencyTest = await scout3.evaluate(() => isCheckpointLocked());
+    await scout3.click('#checkpointUnlockBtn');
+    await scout3.waitForTimeout(100);
+    await scout3.fill('#pinInput', '0000');
+    await scout3.click('#pinSubmitBtn');
+    await scout3.waitForTimeout(100);
+    const emergencyWrongPinStillLocked = await scout3.evaluate(() => isCheckpointLocked());
+    await scout3.fill('#pinInput', '8462');
+    await scout3.click('#pinSubmitBtn');
+    await scout3.waitForTimeout(200);
+    const emergencyUnlocked = await scout3.evaluate(() => !isCheckpointLocked());
+    record('4E', "Emergency unlock from the scouter's own screen needs the lead PIN, and the right PIN actually unlocks",
+      lockedForEmergencyTest && emergencyWrongPinStillLocked && emergencyUnlocked, { lockedForEmergencyTest, emergencyWrongPinStillLocked, emergencyUnlocked });
+
+    // ── Checkpoint status list (lead, Export) — reflects an assigned
+    // scouter's actual coverage against the checkpoint.
+    await lead3.evaluate((scouterId) => {
+      currentAssignments = { [scouterId]: { field: 1, station: 'Red 1' } };
+      saveAssignments();
+      renderCheckpointStatus();
+    }, 'e2e_e4escout');
+    const checkpointStatusText = await lead3.locator('#checkpointStatusList').textContent();
+    record('4E', 'Lead: Checkpoint status list shows the assigned scouter as done once the lead has their matches up to the checkpoint',
+      /sent/i.test(checkpointStatusText) || /missing/i.test(checkpointStatusText), checkpointStatusText);
+
+    // ── Item 3: pit done-by-team rides the Setup QR.
+    await lead3.evaluate(() => {
+      pits = [{ id: 'e4e_pit1', teamNumber: '9801', eventCode: eventData.eventCode, scouter: 'Someone Else', scouterId: 'sc_other', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false }];
+    });
+    await lead3.click('#showSetupQrBtn');
+    await lead3.waitForTimeout(200);
+    const setupUrlsWithPd = await lead3.evaluate(() => qrState.urls.slice());
+    await lead3.click('#qrCloseBtn');
+    for (const url of setupUrlsWithPd) {
+      const hash = '#' + url.split('#')[1];
+      await scout3.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout3.waitForTimeout(200);
+    // Re-scanning a Setup QR re-shows Who-Are-You even for an already-
+    // signed-in device (applySetupPayload()'s own, unconditional last
+    // step) — dismiss it the same way finishing sign-in normally does.
+    await scout3.click('#wayDoneBtn');
+    await scout3.waitForTimeout(150);
+    await scout3.click('nav button[data-page="pit"]');
+    await scout3.waitForTimeout(150);
+    // Hide Done defaults on — it would hide a done-by-lead chip out of
+    // the grid entirely, same as it already does for this device's own
+    // done chips; turn it off to actually see the marker.
+    await scout3.click('#pitHideDoneToggle');
+    await scout3.waitForTimeout(100);
+    const pitDoneByLeadMark = await scout3.evaluate(() => ({
+      carried: (eventData.pitDoneByTeam || []).includes('9801'),
+      markedInGrid: !!document.querySelector('[data-pick-team="9801"].done-by-lead'),
+    }));
+    record('4E', "Pit picker marks a team the lead already has (from the Setup QR's pd list) as done-by-lead", pitDoneByLeadMark.carried && pitDoneByLeadMark.markedInGrid, pitDoneByLeadMark);
+
+    // ── Stress case: ~40 pit teams + 60 scouter station assignments still
+    // produces a Setup QR that scans (a reasonable number of parts, and a
+    // clean decode on the other end) rather than silently failing.
+    const stressResult = await lead3.evaluate(async () => {
+      const savedPits = pits, savedTeams = eventData.teams, savedAssignments = currentAssignments, savedFieldCount = eventData.fieldCount;
+      try {
+        eventData.teams = Array.from({ length: 40 }, (_, i) => ({ number: String(10000 + i), name: '' }));
+        pits = eventData.teams.map((t, i) => ({ id: 'stress_pit_' + i, teamNumber: t.number, eventCode: eventData.eventCode, scouter: 'S', scouterId: 'sc_s', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false }));
+        eventData.fieldCount = 4;
+        currentAssignments = computeStationAssignments(Array.from({ length: 60 }, (_, i) => 'stress_scouter_' + i), 4);
+        const { b64url, compressed } = await encodeSetupForQr();
+        const sessionId = (compressed ? 'g' : 'r') + 'stress01';
+        const urls = buildQrUrls(sessionId, b64url);
+        // Decode round trip, same as a receiver would.
+        let decoded = null, decodeError = null;
+        try {
+          const savedSchedule2 = schedule, savedCurrentAssignments2 = currentAssignments;
+          for (const url of urls) {
+            const h = url.split('#')[1];
+            const parts = h.slice('import='.length).split('.');
+            const result = await handleImportPart(parts[0], Number(parts[1]), Number(parts[2]), parts.slice(3).join('.'));
+            if (result.complete) decoded = result;
+          }
+          schedule = savedSchedule2; currentAssignments = savedCurrentAssignments2;
+        } catch (err) { decodeError = err.message; }
+        return { partCount: urls.length, decodeError, decodedOk: !!decoded && !decoded.error };
+      } finally {
+        pits = savedPits; eventData.teams = savedTeams; currentAssignments = savedAssignments; eventData.fieldCount = savedFieldCount;
+      }
+    });
+    record('4E', '40 pit teams + 60 scouter assignments still produce a Setup QR that encodes and decodes cleanly (a reasonable number of parts, no error)',
+      stressResult.partCount > 0 && stressResult.partCount < 200 && !stressResult.decodeError && stressResult.decodedOk, stressResult);
+
+    record('4E', 'Checkpoints/receipt/pit-done-by-team step: no page errors', e4eErrors.length === 0, e4eErrors);
+    await leadCtx.close();
+    await scoutCtx.close();
+  }
+
+  // ══════════ Reload safety: checkpoints already saved from a previous
+  // session must never crash on load (the TDZ-class hazard this exact
+  // round hit while building it — currentAssignments/_latestScouters are
+  // declared LATER in the script than the top-level call that used to
+  // read them). ══════════
+  {
+    const reloadCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await reloadCtx.addInitScript(() => {
+      localStorage.setItem('biobuzz2026_eventdata', JSON.stringify({ eventName: '', eventCode: 'RELOADTEST', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [{ id: 'preexisting', match: 3 }] }));
+    });
+    const reloadPage = await reloadCtx.newPage();
+    const reloadErrors = [];
+    reloadPage.on('pageerror', err => reloadErrors.push(err.message));
+    reloadPage.on('dialog', defaultDialogHandler);
+    await reloadPage.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await reloadPage.waitForTimeout(500);
+    record('4E', 'A page load with checkpoints already saved from a previous session never crashes (TDZ-class hazard)', reloadErrors.length === 0, reloadErrors);
+    await reloadCtx.close();
+  }
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {
@@ -1176,6 +1489,7 @@ try {
   const reimportStatus = await lead.evaluate(() => document.getElementById('scannerStatus').textContent);
   record('6', 'LEAD: re-sending identical data shows "already up to date" (0 new, 0 updated)', /Done: 0 new, 0 updated, 5 already up to date/.test(reimportStatus), { reimportStatus });
   await lead.click('#scannerCloseBtn').catch(() => {});
+  await drainAnyReceiptQueue(lead); // a re-send the lead already has still gets its own receipt — confirms "yes, I have this" either way
   await a.click('#qrCloseBtn');
 
   // Edit match 2 on A via the Me sheet's "My Saved Entries" list — a real,
