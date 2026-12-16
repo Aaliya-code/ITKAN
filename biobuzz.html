@@ -851,6 +851,19 @@
     async endSessionSelf(scouterId, sessionId) {
       await updateDoc(doc(db, 'scouters', scouterId), { sessionActive: false, sessionId });
     },
+    // Self check-in ("I'm scouting today") — checkedInEvent/checkedInAt
+    // ONLY, matching firestore.rules' own self-update rule for these two
+    // fields. checkedInEvent: null checks OUT (also writable by this —
+    // the rule doesn't care about the VALUE, only which keys changed).
+    // A plain ISO string (like approvedAt/deactivatedAt/renamedAt
+    // elsewhere in this file), not serverTimestamp() — the rules don't
+    // require a real Firestore Timestamp for this field, and a lead's
+    // own check-in toggle (via the generic leadUpdateScouter() below)
+    // needs to write the exact same shape without a module-scoped
+    // sentinel it doesn't have access to outside this block.
+    async setCheckedIn(scouterId, eventCode) {
+      await updateDoc(doc(db, 'scouters', scouterId), { checkedInEvent: eventCode, checkedInAt: eventCode ? new Date().toISOString() : null });
+    },
     watchScouters(cb) {
       return onSnapshot(collection(db, 'scouters'), snap => {
         cb(snap.docs.map(d => ({ id: d.id, ...d.data() })), snap.metadata.fromCache);
@@ -968,6 +981,14 @@
       <div class="editing-bar" id="addToHomeScreenBanner" style="display:none;">
         <span>Add to Home Screen so you stay signed in.</span>
         <button class="btn btn-secondary btn-sm" id="addToHomeScreenDismissBtn">Got it</button>
+      </div>
+      <div class="card" id="scoutCheckInCard" style="display:none;text-align:center;">
+        <button class="btn btn-secondary" data-checkin-btn style="width:100%;">I'm scouting today</button>
+      </div>
+      <div class="card" id="myAssignmentCard" style="display:none;text-align:center;">
+        <div class="hint">Your assignment</div>
+        <div id="myAssignmentText" style="font-size:22px;font-weight:700;margin:4px 0;"></div>
+        <button class="btn btn-secondary btn-sm" id="changeAssignmentBtn">Change</button>
       </div>
       <div class="card" id="scoutNotSetUpCard" style="display:none;text-align:center;">
         <div class="team-banner-slot"></div>
@@ -1430,6 +1451,15 @@
     <div class="card">
       <div class="card-title">Scouter Setup</div>
       <div class="hint">One QR code gets a scouter device fully set up offline: event info, team list, and the match schedule below. Re-show it any time the schedule changes — re-importing replaces it but never touches a scouter's saved entries. Scouter accounts are separate (online, before the event) — see Scouters below.</div>
+      <div class="field">
+        <label>Fields at this event</label>
+        <div class="seg-row" id="fieldCountRow">
+          <button data-fieldcount="1">1</button>
+          <button data-fieldcount="2">2</button>
+          <button data-fieldcount="3">3</button>
+          <button data-fieldcount="4">4</button>
+        </div>
+      </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="showSetupQrBtn">Show Setup QR</button>
         <button class="btn btn-secondary" id="openScoutersBtn" style="position:relative;">Scouters<span id="scoutersPendingBadge" style="display:none;position:absolute;top:-7px;right:-7px;background:var(--red);color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;padding:0 4px;font-weight:700;">0</span></button>
@@ -1582,10 +1612,23 @@
   <div class="card" style="text-align:center;">
     <button class="btn btn-primary" id="meScanSetupBtn" style="font-size:18px;padding:16px;">📷 Scan Setup QR</button>
   </div>
+  <div class="card" style="text-align:center;">
+    <button class="btn btn-secondary" data-checkin-btn style="width:100%;">I'm scouting today</button>
+  </div>
   <div class="card">
     <div class="field">
       <label>Your Name</label>
       <input type="text" id="me-scouterName" placeholder="Your name" autocomplete="name" enterkeyhint="done" />
+    </div>
+    <div class="field" id="meFieldField" style="display:none;">
+      <label>Field</label>
+      <div class="seg-row" id="meFieldRow">
+        <button data-field="1">1</button>
+        <button data-field="2">2</button>
+        <button data-field="3">3</button>
+        <button data-field="4">4</button>
+        <button data-field="">None</button>
+      </div>
     </div>
     <div class="field">
       <label>Station</label>
@@ -1746,6 +1789,12 @@
     <div id="scoutersResetList"><div class="empty-state">None.</div></div>
   </div>
   <div class="card">
+    <div class="card-title">Scouting today (<span id="scoutersCheckedInCount">0</span>)</div>
+    <div class="hint">A scouter checks themself in from the Me sheet or the Scout page. Tick/untick anyone here too — for an offline scouter, or to fix a mistake.</div>
+    <div id="scoutersCheckedInList"><div class="empty-state">No one checked in yet.</div></div>
+    <button class="btn btn-primary" id="assignStationsBtn" style="width:100%;margin-top:8px;">Assign stations…</button>
+  </div>
+  <div class="card">
     <div class="card-title">Pending (<span id="scoutersPendingCount">0</span>)</div>
     <div id="scoutersPendingList"><div class="empty-state">No pending requests.</div></div>
   </div>
@@ -1759,6 +1808,23 @@
   </div>
   <div class="review-actions">
     <button class="btn btn-secondary" id="scoutersCloseBtn">Close</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="assignStationsOverlay" style="display:none;">
+  <h2 class="section-title">Assign Stations</h2>
+  <div class="hint" id="assignStationsBalanceWarning" style="display:none;color:var(--yellow);font-weight:700;margin-bottom:8px;"></div>
+  <div class="card">
+    <div class="hint">Everyone checked in gets a field + station — no backups. More people than spots means some double up (the emptiest station fills first); fewer means some stations are uncovered.</div>
+    <div class="btn-row">
+      <button class="btn btn-secondary" id="assignStationsAutoBtn">Auto-assign everyone</button>
+      <button class="btn btn-secondary" id="assignStationsRebalanceBtn" style="display:none;">Rebalance</button>
+    </div>
+  </div>
+  <div id="assignStationsFields"></div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="assignStationsCloseBtn">Close</button>
+    <button class="btn btn-primary" id="assignStationsDoneBtn">Done — include in Setup QR</button>
   </div>
 </div>
 
@@ -1843,6 +1909,7 @@ const LS_ALLIANCE_SIZE = 'biobuzz2026_alliancesize';
 const LS_OUR_TEAM = 'biobuzz2026_ourteam';
 const LS_SCOUTER = 'biobuzz2026_scouter';
 const LS_STATION = 'biobuzz2026_station';
+const LS_FIELD = 'biobuzz2026_field'; // multiple-fields support (Phase 2 item 2) — which field (1-4) this device's scouter is assigned to; null/'' means "not field-scoped" (a single-field event, or never assigned)
 const LS_ROLE = 'biobuzz2026_role';
 const LS_SCHEDULE = 'biobuzz2026_schedule';
 const LS_EVENTDATA = 'biobuzz2026_eventdata';
@@ -2896,8 +2963,53 @@ function mostCommonValue(arr) {
 // entriesRaw: this team's entries, ALREADY filtered for practice-exclusion
 // by the caller (teamAverages()/renderTeamDetail()) — computeEstimate still
 // uses the full `matches` array for alliance-share math regardless.
+// Combines entries for the SAME robot in the SAME match (same event/
+// type/number/team) from DIFFERENT scouters into ONE row — Averages/
+// Picker/every per-team stat treats a multiply-scouted match as the one
+// real match it is, not N separate ones (which would double-count it in
+// both the match count and the average). Each scouter's OWN entry stays
+// untouched everywhere else (Matches, By Team's own list) — this runs
+// only right here, as computeTeamStats()'s own first step.
+function combineDuplicateMatches(entriesRaw) {
+  const groups = new Map();
+  entriesRaw.forEach(e => {
+    const key = matchKeyOf(e) + '|' + normTeam(e.teamNumber);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  });
+  return [...groups.values()].map(group => {
+    if (group.length === 1) return group[0];
+    const avg = (f) => group.reduce((s, e) => s + (Number(f(e)) || 0), 0) / group.length;
+    // Ties -> yes, per the task's explicit rule for leave/park — applied
+    // the same way to defense/brokeDown, the only other "did it happen"
+    // booleans a duplicate match could disagree on.
+    const majorityYes = (f) => group.filter(e => !!f(e)).length * 2 >= group.length;
+    const ratingAvg = (key) => {
+      const vals = group.map(e => e[key]).filter(v => hasRatingValue(v)).map(Number);
+      return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : '';
+    };
+    // "A card if any scouter recorded one" — when scouters disagree on
+    // WHICH card, the worse one wins (Red over Yellow over none): a card
+    // is evidence something happened, and the more severe report is the
+    // safer one to trust over a scouter who simply missed it.
+    const CARD_RANK = { Red: 2, Yellow: 1, '': 0 };
+    const worstCard = group.reduce((w, e) => (CARD_RANK[e.card || ''] > CARD_RANK[w] ? (e.card || '') : w), '');
+    const first = [...group].sort((a, b) => (a.ts || '').localeCompare(b.ts || ''))[0];
+    return {
+      ...first,
+      autoHiveMade: avg(e => e.autoHiveMade), teleopHiveMade: avg(e => e.teleopHiveMade),
+      teleopFlowerMade: avg(e => e.teleopFlowerMade), ownGarden: avg(e => e.ownGarden),
+      autoTips: avg(e => e.autoTips), teleopTips: avg(e => e.teleopTips),
+      leave: majorityYes(e => e.leave), autoPark: majorityYes(e => e.autoPark), teleopPark: majorityYes(e => e.teleopPark),
+      defense: majorityYes(e => e.defense), brokeDown: majorityYes(e => e.brokeDown),
+      card: worstCard,
+      ratingDriver: ratingAvg('ratingDriver'), ratingDefense: ratingAvg('ratingDefense'),
+      _scouterCount: group.length,
+    };
+  });
+}
 function computeTeamStats(entriesRaw) {
-  const entries = sortByMatchOrder(entriesRaw);
+  const entries = sortByMatchOrder(combineDuplicateMatches(entriesRaw));
   const n = entries.length;
   const estimates = entries.map(m => computeEstimate(matches, m));
   const sum = (f) => entries.reduce((a, m) => a + (Number(f(m)) || 0), 0);
@@ -3193,6 +3305,15 @@ function resetScoutForm() {
   clearAutoPath();
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
   maybeAutoFillSetup();
+  if (pendingMatchIdentityChange) {
+    const target = pendingMatchIdentityChange;
+    pendingMatchIdentityChange = null;
+    draft.matchType = target.matchType;
+    draft.matchNumber = target.matchNumber;
+    document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.toggle('active', b.dataset.matchtype === target.matchType));
+    document.getElementById('f-matchNumber').value = target.matchNumber;
+    handleSetupMatchIdentityChange();
+  }
 }
 
 /* Composite the bg field layer + the scout's ink layer into one image for
@@ -3324,6 +3445,7 @@ function guardScoutLeave(proceedFn) {
 }
 document.getElementById('confirmSaveFirstCancelBtn').addEventListener('click', () => {
   pendingScoutLeaveAction = null;
+  pendingMatchIdentityChange = null; // an explicitly cancelled match-number change must never resurface once the old match eventually gets saved
   document.getElementById('confirmSaveFirstOverlay').style.display = 'none';
 });
 document.getElementById('confirmSaveFirstDiscardBtn').addEventListener('click', () => {
@@ -3341,7 +3463,32 @@ document.getElementById('confirmSaveFirstGoBtn').addEventListener('click', () =>
   document.getElementById('saveMatchBtn').click();
 });
 
+// Phase 2 item 3: a single scouter saving the SAME match+robot twice on
+// their own device is (almost certainly) a mistake, unlike two DIFFERENT
+// scouters covering the same robot (expected and fine — see
+// combineDuplicateMatches()). Keyed on accountSession.scouterId when
+// signed in (the reliable identity); falls back to matching the typed
+// scouter NAME when no account is in use. Never flags editingId's own
+// entry as a duplicate of itself.
+function findOwnDuplicateMatch() {
+  if (editingId || !draft.matchType || !draft.matchNumber || !draft.teamNumber) return null;
+  const key = matchKeyOf(draft) + '|' + normTeam(draft.teamNumber);
+  const myScouterId = accountSession ? accountSession.scouterId : null;
+  const myName = draft.scouter || persistedScouter || '';
+  return matches.find(m => {
+    if (matchKeyOf(m) + '|' + normTeam(m.teamNumber) !== key) return false;
+    return myScouterId ? m.scouterId === myScouterId : (!!myName && (m.scouter || '') === myName);
+  }) || null;
+}
 function trySaveMatch() {
+  const dup = findOwnDuplicateMatch();
+  if (dup) {
+    if (confirm(`You already scouted ${matchLabelOf(dup)} / #${dup.teamNumber}. Edit your existing entry instead? (This discards the new one you were starting.)`)) {
+      resetScoutForm(); // discard the rejected duplicate directly — startEditMatch()'s own "unsaved changes" guard is for keeping a draft worth saving, not this
+      startEditMatch(dup.id);
+    }
+    return;
+  }
   if (!draft.matchType || !draft.matchNumber || !draft.teamNumber || !draft.alliance) {
     showToast('Match Type, Match #, Team #, and Alliance are required', true);
     document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
@@ -4207,12 +4354,18 @@ function renderMatchList() {
   const dupKeys = duplicateKeySet();
   const sorted = [...matches].sort((a,b) => Number(b.matchNumber) - Number(a.matchNumber));
   el.innerHTML = sorted.map(m => {
-    const isDup = dupKeys.has(matchKeyOf(m) + '|' + normTeam(m.teamNumber));
+    const key = matchKeyOf(m) + '|' + normTeam(m.teamNumber);
+    // Multiple scouters covering the same robot in the same match is
+    // expected and fine (Phase 2 item 3) — shown as a plain info badge,
+    // not a warning glyph; Averages/Picker/every per-team stat already
+    // combines these into one match behind the scenes
+    // (combineDuplicateMatches()). This count is informational only.
+    const scouterCount = dupKeys.has(key) ? matches.filter(e => matchKeyOf(e) + '|' + normTeam(e.teamNumber) === key).length : 1;
     const est = computeEstimate(matches, m);
     return `
     <div class="entry">
       <div class="entry-top">
-        <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${isDup ? ' <span class="dup-flag" title="Another entry exists for this match + team">⚠</span>' : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
+        <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}${scouterCount > 1 ? ` <span class="hint">(${scouterCount} scouters)</span>` : ''}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree between scouters">⚠</span>' : ''}</span>
         <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.legacy ? ' · legacy' : ''}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}${matchStatusLabel(m.status) ? ' · <span style="color:var(--yellow)">' + matchStatusLabel(m.status) + '</span>' : ''}</span>
       </div>
       <div class="entry-meta">${m.scouter ? 'Scouted by ' + esc(m.scouter) : ''} ${m.legacyRating ? '· legacy rating ' + '★'.repeat(safeRating(m.legacyRating)) : ''}</div>
@@ -4672,6 +4825,7 @@ function renderTeamDetail() {
     <h2 class="section-title">Match History</h2>
     ${sortByMatchOrder(allEntries).map(m => {
       const est = computeEstimate(matches, m);
+      const scouterCount = allEntries.filter(e => matchKeyOf(e) === matchKeyOf(m) && normTeam(e.teamNumber) === normTeam(m.teamNumber)).length;
       const ratingsText = [
         hasRatingValue(m.ratingDriver) ? `Driver ${m.ratingDriver}★` : null,
         hasRatingValue(m.ratingDefense) ? `Defense Quality ${m.ratingDefense}★` : null,
@@ -4679,7 +4833,7 @@ function renderTeamDetail() {
       ].filter(Boolean).join(' · ');
       return `
       <div class="entry">
-        <div class="entry-top"><span class="team ${esc(m.alliance)}">${esc(matchLabelOf(m))}${m.legacy ? ' · legacy' : ''}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree">⚠</span>' : ''}</span></div>
+        <div class="entry-top"><span class="team ${esc(m.alliance)}">${esc(matchLabelOf(m))}${m.legacy ? ' · legacy' : ''}${scouterCount > 1 ? ` <span class="hint">(${scouterCount} scouters)</span>` : ''}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}${est.disagree ? ' <span class="disagree-flag" title="Alliance-level values disagree">⚠</span>' : ''}</span></div>
         <div class="entry-stats">
           <span>Leave: <b>${m.leave?'Y':'N'}</b></span>
           <span>Park: <b>${(m.autoPark?1:0)+(m.teleopPark?1:0)}/2</b></span>
@@ -5985,6 +6139,18 @@ renderAllianceSizeUI();
    there updates the default too — "keep it in sync" without extra state. */
 let persistedScouter = (() => { try { return localStorage.getItem(LS_SCOUTER) || ''; } catch(e) { return ''; } })();
 let station = (() => { try { return localStorage.getItem(LS_STATION) || ''; } catch(e) { return ''; } })();
+// null = not field-scoped (single-field event, or never assigned a
+// field). Set automatically from a Setup QR's assignment for this
+// scouter (see applySetupPayload()), or manually via setActiveField().
+let activeField = (() => { try { const v = localStorage.getItem(LS_FIELD); return v ? Number(v) : null; } catch(e) { return null; } })();
+function setActiveField(f) {
+  activeField = f || null;
+  try { if (activeField) localStorage.setItem(LS_FIELD, String(activeField)); else localStorage.removeItem(LS_FIELD); } catch(e) {}
+  renderMeFieldUI();
+  renderMyAssignmentUI();
+  maybeAutoFillSetup();
+  reapplyAutoFillIfTagged();
+}
 /* ══════════ FIREBASE-BACKED SCOUTER ACCOUNTS ══════════
    Students make their own username+password; sign-up/approval happens
    online before the event. Scouting itself stays fully offline — only
@@ -6198,6 +6364,10 @@ function beginAccountSession({ scouterId, uid, sessionId, name, username, role, 
   // A #review= deep link that arrived before this device was signed in
   // as a lead picks back up the instant it is — see handleReviewDeepLink().
   if (role === 'lead' && pendingReviewScouterId) handleReviewDeepLink();
+  // A Setup QR with an assignment for this scouter may have been scanned
+  // BEFORE this sign-in ever completed — pick it up now.
+  applyMyAssignmentIfAny();
+  renderCheckInUI();
 }
 const LS_PENDING_SESSION_END = 'biobuzz2026_pendingSessionEnd';
 function loadPendingSessionEnd() {
@@ -6225,6 +6395,7 @@ async function endAccountSession() {
   saveAccountSession();
   applyScouterNameLockUI();
   renderLeadAccountCard();
+  renderCheckInUI();
   if (toEnd) await endSessionWithQueue(toEnd);
 }
 async function endSessionWithQueue(target) {
@@ -6567,6 +6738,7 @@ function setStation(st) {
   try { localStorage.setItem(LS_STATION, station); } catch(e) {}
   renderStationUI();
   renderAllianceTipsVisibility();
+  renderMyAssignmentUI();
   maybeAutoFillSetup();
   reapplyAutoFillIfTagged();
 }
@@ -6577,6 +6749,99 @@ function renderStationUI() {
   document.querySelectorAll('#stationRow button, #meStationRow button, #wayStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
 }
 renderStationUI();
+document.querySelectorAll('#meFieldRow button').forEach(btn => {
+  btn.addEventListener('click', () => setActiveField(btn.dataset.field ? Number(btn.dataset.field) : null));
+});
+function renderMeFieldUI() {
+  const fieldEl = document.getElementById('meFieldField');
+  if (fieldEl) fieldEl.style.display = (eventData.fieldCount || 1) > 1 ? '' : 'none';
+  document.querySelectorAll('#meFieldRow button').forEach(b => b.classList.toggle('active', Number(b.dataset.field) === activeField || (!b.dataset.field && !activeField)));
+}
+// Deliberately NOT called here at top level — eventData isn't declared
+// yet at this point in the script (same ordering hazard as elsewhere in
+// this file: a `let` read before its own declaration line has executed
+// throws, unlike a function call, which is safely hoisted). init() calls
+// this once eventData is ready.
+// "Your assignment" (Phase 2 item 2) — shown big on the Scout page
+// whenever this device has a field, so a scouter who scanned an
+// assignment-carrying Setup QR sees it without having to go hunting.
+// Single-field events (or a device never assigned one) never show it —
+// nothing to confirm there.
+function renderMyAssignmentUI() {
+  const card = document.getElementById('myAssignmentCard');
+  if (!card) return;
+  if (activeField && station) {
+    document.getElementById('myAssignmentText').textContent = `You: Field ${activeField} · ${station}`;
+    card.style.display = '';
+  } else {
+    card.style.display = 'none';
+  }
+}
+document.getElementById('changeAssignmentBtn').addEventListener('click', () => {
+  if (!confirm('Change your field/station assignment? Your lead assigned this one.')) return;
+  setActiveField(null);
+  setStation('');
+  renderMyAssignmentUI();
+  renderMeFieldUI();
+  renderStationUI();
+  document.getElementById('meBtn').click();
+  showToast('Pick your field + station below');
+});
+
+// ══════════ "I'm scouting today" check-in (Phase 2 item 2) ══════════
+// The local value IS the source of truth for THIS device's own UI —
+// scouter devices never maintain the full roster cache a lead's live
+// listener does (rosterCache is lead-only), so "am I checked in" has to
+// be answered locally, optimistically, the instant the button is
+// tapped — the Firestore write underneath is just syncing that out,
+// queued on failure exactly like endSessionWithQueue() above.
+const LS_CHECKED_IN_EVENT = 'biobuzz2026_checkedInEvent';
+let checkedInEventLocal = (() => { try { return localStorage.getItem(LS_CHECKED_IN_EVENT) || null; } catch(e) { return null; } })();
+function saveCheckedInLocal() { try { if (checkedInEventLocal) localStorage.setItem(LS_CHECKED_IN_EVENT, checkedInEventLocal); else localStorage.removeItem(LS_CHECKED_IN_EVENT); } catch(e) {} }
+function isCheckedInToday() { return !!(checkedInEventLocal && checkedInEventLocal === eventData.eventCode); }
+const LS_PENDING_CHECKIN = 'biobuzz2026_pendingCheckIn';
+let pendingCheckIn = (() => { try { return JSON.parse(sessionStorageBackend().getItem(LS_PENDING_CHECKIN)) || null; } catch(e) { return null; } })();
+function savePendingCheckIn() { try { const s = sessionStorageBackend(); if (pendingCheckIn) s.setItem(LS_PENDING_CHECKIN, JSON.stringify(pendingCheckIn)); else s.removeItem(LS_PENDING_CHECKIN); } catch(e) {} }
+function renderCheckInUI() {
+  const checkedIn = isCheckedInToday();
+  document.querySelectorAll('[data-checkin-btn]').forEach(b => {
+    b.textContent = checkedIn ? "✓ I'm scouting today" : "I'm scouting today";
+    b.classList.toggle('active', checkedIn);
+  });
+  const card = document.getElementById('scoutCheckInCard');
+  if (card) card.style.display = accountSession ? '' : 'none';
+}
+async function toggleCheckedIn() {
+  if (!accountSession) { showToast('Sign in first', true); return; }
+  const checkingIn = !isCheckedInToday();
+  checkedInEventLocal = checkingIn ? (eventData.eventCode || null) : null;
+  saveCheckedInLocal();
+  renderCheckInUI();
+  const target = { scouterId: accountSession.scouterId, eventCode: checkedInEventLocal };
+  try {
+    await window.FB.setCheckedIn(target.scouterId, target.eventCode);
+    pendingCheckIn = null;
+    savePendingCheckIn();
+    showToast(checkingIn ? "You're checked in!" : 'Checked out.');
+  } catch (err) {
+    pendingCheckIn = target;
+    savePendingCheckIn();
+    showToast("Saved on this device — will sync when you're back online.");
+  }
+}
+async function retryPendingCheckIn() {
+  if (!pendingCheckIn) return;
+  try {
+    await window.FB.setCheckedIn(pendingCheckIn.scouterId, pendingCheckIn.eventCode);
+    pendingCheckIn = null;
+    savePendingCheckIn();
+  } catch (err) { /* still offline — leave queued, same as pendingSessionEnd */ }
+}
+window.addEventListener('online', retryPendingCheckIn);
+document.querySelectorAll('[data-checkin-btn]').forEach(b => b.addEventListener('click', toggleCheckedIn));
+// Deliberately NOT called here at top level — isCheckedInToday() reads
+// eventData, not declared yet at this point in the script. init() calls
+// this once eventData is ready.
 
 /* ══════════ SHA-256 (team-wide Lead PIN) ══════════
    crypto.subtle only exists in a secure context — the hosted https site
@@ -6922,6 +7187,27 @@ function parseScheduleCsv(text) {
 }
 
 let schedule = (() => { try { return JSON.parse(localStorage.getItem(LS_SCHEDULE)) || []; } catch(e) { return []; } })();
+// Multiple-fields support (Phase 2 item 1). FTCScout's public GraphQL API
+// has no per-match field data to use instead — confirmed via a schema
+// introspection query against api.ftcscout.org/graphql: Match exposes
+// tournamentLevel/matchNum/scheduledStartTime/scores/teams/event, nothing
+// field-related — so Qualification matches alternate across fields in
+// match-number order instead, wrapping. Playoffs (and Practice) stay
+// unrestricted: every field's scouters get every one of those matches.
+function matchFieldFor(matchType, matchNumber, fieldCount) {
+  if (matchType !== 'Qualification' || !fieldCount || fieldCount <= 1) return null;
+  const n = Number(matchNumber) || 1;
+  return ((n - 1) % fieldCount) + 1;
+}
+// Re-stripes every row's `field` from the CURRENT eventData.fieldCount —
+// called after any fresh schedule import (CSV, FTCScout) and whenever
+// the field count itself changes, so `schedule` stays the single source
+// of truth matchFieldFor() output is actually computed from (and the one
+// thing the Setup QR transmits, not the formula — see encodeSetupForQr()).
+function restripeScheduleFields() {
+  schedule = schedule.map(r => ({ ...r, field: matchFieldFor(r.type, r.match, eventData.fieldCount) }));
+  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+}
 
 // Event info (name/code, team list, official rank/RP/OPR) — populated either
 // by a lead's FTCScout fetch (Section B) or by importing a Setup QR on a
@@ -6933,7 +7219,7 @@ let schedule = (() => { try { return JSON.parse(localStorage.getItem(LS_SCHEDULE
 // (not a separate localStorage key) so it rides along in saveEventData(),
 // buildFullBackup()/restore, and QR-adjacent event sync for free — every
 // one of those already spreads the whole eventData object wholesale.
-function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {} }; }
+function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1 }; }
 let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
 function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
 // Stamps a fresh draft/pitDraft with whichever event this device currently
@@ -7416,7 +7702,7 @@ async function fetchEventData(silent) {
     eventData.eventName = ev.name || eventData.eventName;
     eventData.teams = (ev.teams || []).filter(t => t.team).map(t => ({ number: String(t.team.number), name: t.team.name || '' }));
     schedule = mapFtcscoutMatches(ev.matches);
-    try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+    restripeScheduleFields(); // also persists
     eventData.lastError = null;
     coreOk = true;
   } catch (err) {
@@ -7518,9 +7804,10 @@ function renderSchedulePreview() {
   if (!schedule.length) { wrap.style.display = 'none'; table.innerHTML = ''; return; }
   wrap.style.display = '';
   const sorted = [...schedule].sort((a,b) => (MATCH_TYPE_ORDER[a.type]??1) - (MATCH_TYPE_ORDER[b.type]??1) || Number(a.match) - Number(b.match));
+  const showField = eventData.fieldCount > 1;
   table.innerHTML = `
-    <tr><th>Type</th><th>Match</th><th>Red 1</th><th>Red 2</th><th>Blue 1</th><th>Blue 2</th></tr>
-    ${sorted.map(r => `<tr><td>${esc(r.type)}</td><td>${esc(r.match)}</td><td>${esc(r.red1)}</td><td>${esc(r.red2)}</td><td>${esc(r.blue1)}</td><td>${esc(r.blue2)}</td></tr>`).join('')}
+    <tr><th>Type</th><th>Match</th>${showField ? '<th>Field</th>' : ''}<th>Red 1</th><th>Red 2</th><th>Blue 1</th><th>Blue 2</th></tr>
+    ${sorted.map(r => `<tr><td>${esc(r.type)}</td><td>${esc(r.match)}</td>${showField ? `<td>${r.field || 'All'}</td>` : ''}<td>${esc(r.red1)}</td><td>${esc(r.red2)}</td><td>${esc(r.blue1)}</td><td>${esc(r.blue2)}</td></tr>`).join('')}
   `;
 }
 function applyScheduleImport(text) {
@@ -7530,7 +7817,7 @@ function applyScheduleImport(text) {
     return;
   }
   schedule = rows;
-  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+  restripeScheduleFields(); // also persists
   renderSchedulePreview();
   const errHtml = errors.length ? ` — ${errors.length} row(s) skipped: ${esc(errors.slice(0,3).join('; '))}${errors.length>3?'…':''}` : '';
   document.getElementById('scheduleStatus').innerHTML = `Imported ${rows.length} matches${errHtml}`;
@@ -7746,7 +8033,12 @@ async function encodeSetupForQr() {
     k: 'setup',
     ev: { name: eventData.eventName || '', code: eventData.eventCode || '', season: eventData.season || null },
     tm: getEventTeamList(),
-    sc: schedule.map(r => ({ t: r.type, m: r.match, r1: r.red1, r2: r.red2, b1: r.blue1, b2: r.blue2 })),
+    fc: eventData.fieldCount || 1,
+    sc: schedule.map(r => ({ t: r.type, m: r.match, r1: r.red1, r2: r.red2, b1: r.blue1, b2: r.blue2, f: r.field != null ? r.field : null })),
+    // scouterId -> {field, station}, the lead's last computed/edited
+    // assignment (Phase 2 item 2) — local-only until now, distributed to
+    // every scouter device the same way the schedule/team list already is.
+    as: currentAssignments,
   };
   const json = JSON.stringify(payload);
   let bytes = new TextEncoder().encode(json);
@@ -7768,6 +8060,20 @@ async function openSetupQr() {
   document.getElementById('qrOverlay').style.display = 'block';
 }
 document.getElementById('showSetupQrBtn').addEventListener('click', openSetupQr);
+function renderFieldCountUI() {
+  document.querySelectorAll('#fieldCountRow button').forEach(b => b.classList.toggle('active', Number(b.dataset.fieldcount) === eventData.fieldCount));
+}
+renderFieldCountUI();
+document.querySelectorAll('#fieldCountRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    eventData.fieldCount = Number(btn.dataset.fieldcount);
+    saveEventData();
+    renderFieldCountUI();
+    restripeScheduleFields();
+    renderSchedulePreview();
+    showToast(`Fields at this event: ${eventData.fieldCount}`);
+  });
+});
 /* ══════════ SCOUTERS SCREEN (Lead) ══════════
    Firestore-live: a single always-on listener (started/stopped by
    applyRoleUI()) keeps _latestScouters/_latestResetRequests current
@@ -7924,6 +8230,75 @@ function scouterRowHtml(a) {
       <div class="btn-row">${actions.join('')}</div>
     </div>`;
 }
+// ══════════ Check-in + automatic station assignment (Phase 2 item 2) ══════════
+const STATIONS = ['Red 1', 'Red 2', 'Blue 1', 'Blue 2'];
+const LS_ASSIGNMENTS = 'biobuzz2026_assignments';
+// { [scouterId]: { field, station } } — the lead's last computed/edited
+// assignment, LOCAL ONLY (never Firestore — see the Setup QR comment
+// above encodeSetupForQr(): scouting stays fully offline, only accounts/
+// session/roster metadata syncs online). Distributed to scouter devices
+// via the Setup QR, same as the schedule/team list.
+let currentAssignments = (() => { try { return JSON.parse(localStorage.getItem(LS_ASSIGNMENTS)) || {}; } catch(e) { return {}; } })();
+function saveAssignments() { try { localStorage.setItem(LS_ASSIGNMENTS, JSON.stringify(currentAssignments)); } catch(e) {} }
+// A Setup QR's assignment map, applied to THIS device the moment both
+// (a) it's known and (b) accountSession is known — whichever comes
+// second. A scouter may scan the QR before OR after signing in, so this
+// is checked from BOTH applySetupPayload() and beginAccountSession().
+const LS_PENDING_ASSIGNMENTS = 'biobuzz2026_pendingAssignments';
+let pendingSetupAssignments = (() => { try { return JSON.parse(localStorage.getItem(LS_PENDING_ASSIGNMENTS)) || null; } catch(e) { return null; } })();
+function savePendingSetupAssignments() { try { if (pendingSetupAssignments) localStorage.setItem(LS_PENDING_ASSIGNMENTS, JSON.stringify(pendingSetupAssignments)); else localStorage.removeItem(LS_PENDING_ASSIGNMENTS); } catch(e) {} }
+function applyMyAssignmentIfAny() {
+  if (!pendingSetupAssignments || !accountSession) return;
+  const mine = pendingSetupAssignments[accountSession.scouterId];
+  if (!mine) return;
+  pendingSetupAssignments = null;
+  savePendingSetupAssignments();
+  setActiveField(mine.field);
+  setStation(mine.station);
+  showToast(`You: Field ${mine.field} · ${mine.station}`);
+}
+// Greedy — always assigns the next scouter to whichever (field, station)
+// slot currently holds the FEWEST people. One rule produces every
+// behavior asked for: nobody doubles up until every slot already has at
+// least one person (even spread while there are still empty slots, "no
+// backups" once people run out), and once doubling starts it always
+// picks the emptiest slot first (stays balanced across fields/stations).
+function computeStationAssignments(scouterIds, fieldCount) {
+  const slots = [];
+  for (let f = 1; f <= fieldCount; f++) for (const st of STATIONS) slots.push({ field: f, station: st, n: 0 });
+  const assignments = {};
+  scouterIds.forEach(id => {
+    let best = slots[0];
+    for (const s of slots) if (s.n < best.n) best = s;
+    best.n++;
+    assignments[id] = { field: best.field, station: best.station };
+  });
+  return assignments;
+}
+// A field is "lopsided" only when one of its 4 stations has 3+ people
+// while another ON THAT SAME FIELD has 0-1 — computeStationAssignments()
+// itself never produces this on its own (it actively avoids it), but a
+// manual swap/move afterward can, which is what this is really for.
+function checkAssignmentBalance(assignments, fieldCount) {
+  const counts = {};
+  for (let f = 1; f <= fieldCount; f++) { counts[f] = {}; STATIONS.forEach(st => counts[f][st] = 0); }
+  Object.values(assignments).forEach(a => { if (counts[a.field]) counts[a.field][a.station]++; });
+  const lopsidedFields = [];
+  for (let f = 1; f <= fieldCount; f++) {
+    const vals = Object.values(counts[f]);
+    if (Math.max(...vals) >= 3 && Math.min(...vals) <= 1) lopsidedFields.push(f);
+  }
+  return { lopsidedFields, counts };
+}
+function scouterCheckInRowHtml(a) {
+  const checkedIn = a.checkedInEvent && a.checkedInEvent === eventData.eventCode;
+  const assignment = currentAssignments[a.id];
+  return `
+    <div class="review-row" data-checkin-row="${esc(a.id)}">
+      <span>${esc(a.name || '(unnamed)')}${assignment ? ` <span class="hint">(Field ${esc(assignment.field)} · ${esc(assignment.station)})</span>` : ''}</span>
+      <div class="switch${checkedIn ? ' on' : ''}" data-checkin-toggle="${esc(a.id)}"></div>
+    </div>`;
+}
 function renderScoutersScreen() {
   const pending = _latestScouters.filter(a => a.status === 'pending');
   const active = _latestScouters.filter(a => a.status === 'active');
@@ -7935,6 +8310,9 @@ function renderScoutersScreen() {
   document.getElementById('scoutersUpdatedNote').textContent = rosterCache.fetchedAt ? `Roster last synced ${new Date(rosterCache.fetchedAt).toLocaleString()}` : 'Not synced yet — connect to load the roster.';
   document.getElementById('scoutersPendingList').innerHTML = pending.length ? pending.map(scouterRowHtml).join('') : '<div class="empty-state">No pending requests.</div>';
   document.getElementById('scoutersActiveList').innerHTML = active.length ? active.map(scouterRowHtml).join('') : '<div class="empty-state">No active scouters yet.</div>';
+  const checkedInCount = active.filter(a => a.checkedInEvent && a.checkedInEvent === eventData.eventCode).length;
+  document.getElementById('scoutersCheckedInCount').textContent = checkedInCount;
+  document.getElementById('scoutersCheckedInList').innerHTML = active.length ? active.map(scouterCheckInRowHtml).join('') : '<div class="empty-state">No active scouters yet.</div>';
   document.getElementById('scoutersDeactivatedList').innerHTML = deactivated.length ? deactivated.map(scouterRowHtml).join('') : '<div class="empty-state">None.</div>';
   const resetList = document.getElementById('scoutersResetList');
   if (!_latestResetRequests.length) {
@@ -7989,6 +8367,12 @@ function renderScoutersScreen() {
     if (!confirm('Demote this lead back to scouter?')) return;
     await window.FB.leadUpdateScouter(b.dataset.scouterDemote, { role: 'scouter' });
   }));
+  root.querySelectorAll('[data-checkin-toggle]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.checkinToggle;
+    const a = _latestScouters.find(x => x.id === id);
+    const isIn = !!(a && a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
+    await window.FB.leadUpdateScouter(id, { checkedInEvent: isIn ? null : (eventData.eventCode || null), checkedInAt: isIn ? null : new Date().toISOString() });
+  }));
   root.querySelectorAll('[data-resetreq-allow]').forEach(b => b.addEventListener('click', async () => {
     const uname = b.dataset.resetreqAllow;
     const acct = _latestScouters.find(a => a.username === uname);
@@ -8013,6 +8397,74 @@ document.getElementById('openScoutersBtn').addEventListener('click', () => {
 });
 document.getElementById('scoutersCloseBtn').addEventListener('click', () => {
   document.getElementById('scoutersOverlay').style.display = 'none';
+});
+
+function renderAssignStationsOverlay() {
+  const active = _latestScouters.filter(a => a.status === 'active');
+  const checkedIn = active.filter(a => a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
+  const fieldCount = eventData.fieldCount || 1;
+  const { lopsidedFields } = checkAssignmentBalance(currentAssignments, fieldCount);
+  document.getElementById('assignStationsRebalanceBtn').style.display = lopsidedFields.length ? '' : 'none';
+  const warnEl = document.getElementById('assignStationsBalanceWarning');
+  if (lopsidedFields.length) {
+    warnEl.textContent = `Field ${lopsidedFields.join(', ')} ${lopsidedFields.length === 1 ? 'is' : 'are'} lopsided — one station has a lot more scouters than another on the same field.`;
+    warnEl.style.display = 'block';
+  } else {
+    warnEl.style.display = 'none';
+  }
+  const fieldOptions = Array.from({ length: fieldCount }, (_, i) => i + 1);
+  let html = '';
+  for (const f of fieldOptions) {
+    html += `<div class="card"><div class="card-title">Field ${f}</div>`;
+    STATIONS.forEach(st => {
+      const here = checkedIn.filter(a => currentAssignments[a.id] && currentAssignments[a.id].field === f && currentAssignments[a.id].station === st);
+      html += `<div class="hint" style="margin-top:8px;"><b>${esc(st)}</b>${here.length > 1 ? ` (${here.length})` : ''}</div>`;
+      if (!here.length) html += `<div class="hint" style="color:var(--yellow);">Uncovered</div>`;
+      here.forEach(a => {
+        html += `
+          <div class="review-row" data-assign-row="${esc(a.id)}">
+            <span>${esc(a.name || '(unnamed)')}</span>
+            <select data-assign-move="${esc(a.id)}">
+              ${fieldOptions.map(ff => STATIONS.map(ss => `<option value="${ff}|${ss}"${ff === f && ss === st ? ' selected' : ''}>Field ${ff} · ${ss}</option>`).join('')).join('')}
+            </select>
+          </div>`;
+      });
+    });
+    html += `</div>`;
+  }
+  const unassigned = checkedIn.filter(a => !currentAssignments[a.id]);
+  if (unassigned.length) {
+    html += `<div class="card"><div class="card-title">Not yet assigned — tap Auto-assign</div>${unassigned.map(a => `<div class="review-row"><span>${esc(a.name || '(unnamed)')}</span></div>`).join('')}</div>`;
+  }
+  const fieldsEl = document.getElementById('assignStationsFields');
+  fieldsEl.innerHTML = html || '<div class="empty-state">No one checked in yet — tick scouters in the "Scouting today" list first.</div>';
+  fieldsEl.querySelectorAll('[data-assign-move]').forEach(sel => sel.addEventListener('change', () => {
+    const [ff, ss] = sel.value.split('|');
+    currentAssignments[sel.dataset.assignMove] = { field: Number(ff), station: ss };
+    saveAssignments();
+    renderAssignStationsOverlay();
+  }));
+}
+document.getElementById('assignStationsBtn').addEventListener('click', () => {
+  document.getElementById('assignStationsOverlay').style.display = 'block';
+  renderAssignStationsOverlay();
+});
+document.getElementById('assignStationsCloseBtn').addEventListener('click', () => {
+  document.getElementById('assignStationsOverlay').style.display = 'none';
+});
+document.getElementById('assignStationsAutoBtn').addEventListener('click', () => {
+  const checkedIn = _latestScouters.filter(a => a.status === 'active' && a.checkedInEvent && a.checkedInEvent === eventData.eventCode);
+  currentAssignments = computeStationAssignments(checkedIn.map(a => a.id), eventData.fieldCount || 1);
+  saveAssignments();
+  renderAssignStationsOverlay();
+  showToast('Stations assigned');
+});
+document.getElementById('assignStationsRebalanceBtn').addEventListener('click', () => {
+  document.getElementById('assignStationsAutoBtn').click(); // re-runs the balanced auto-assign from scratch, discarding manual tweaks that caused the lopsidedness
+});
+document.getElementById('assignStationsDoneBtn').addEventListener('click', () => {
+  document.getElementById('assignStationsOverlay').style.display = 'none';
+  showToast('Assignments ready — Show Setup QR to send them out');
 });
 
 // ECC level M (vs. the old L) trades a bit of data capacity for real
@@ -8200,13 +8652,21 @@ function applySetupPayload(payload) {
   eventData.eventCode = (payload.ev && payload.ev.code) || '';
   eventData.season = (payload.ev && payload.ev.season) || null;
   eventData.teams = Array.isArray(payload.tm) ? payload.tm.map(t => ({ number: t.n, name: t.nm || '' })) : [];
+  // Old Setup QRs (pre-fields) have no `fc` at all — default to 1, same
+  // as a device that's never touched the field-count setting.
+  eventData.fieldCount = payload.fc || 1;
   saveEventData();
-  schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2 })) : schedule;
+  schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2, field: r.f != null ? r.f : null })) : schedule;
   try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+  // Old Setup QRs (pre-assignments) have no `as` at all — nothing to apply.
+  pendingSetupAssignments = (payload.as && Object.keys(payload.as).length) ? payload.as : null;
+  savePendingSetupAssignments();
+  applyMyAssignmentIfAny(); // a no-op if not signed in yet — beginAccountSession() retries this the moment sign-in completes
   // A setup import means the device is "at" this event now — move any
   // in-progress (not yet saved) draft over too, same as a fresh draft would get.
   stampCurrentEvent(draft);
   stampCurrentEvent(pitDraft);
+  renderFieldCountUI();
   renderSchedulePreview();
   renderPitTeamSuggestions();
   showWhoAreYouScreen();
@@ -8775,7 +9235,13 @@ function clearAutoFillTag(key) {
 function nextScheduledEntry(matchType) {
   const slot = stationToSlot(station);
   if (!slot || !schedule.length) return null;
-  const rows = schedule.filter(r => r.type === matchType).sort((a, b) => Number(a.match) - Number(b.match));
+  // Multiple fields (Phase 2 item 2): a row with a field assignment only
+  // auto-fills for a scouter assigned to THAT field — a row with no
+  // field (null — single-field events, Playoffs/Practice, or a device
+  // never assigned a field) is never restricted, matching "Playoffs: all
+  // fields' scouters get every playoff match."
+  const rows = schedule.filter(r => r.type === matchType && (r.field == null || !activeField || r.field === activeField))
+    .sort((a, b) => Number(a.match) - Number(b.match));
   for (const r of rows) {
     const team = r[slot.col];
     if (!team) continue;
@@ -8842,10 +9308,31 @@ function renderSetupMatchChangeNotice(msg) {
   el.textContent = msg;
   el.style.display = 'block';
 }
+// Phase 2 item 0: a typed match-number/type change that lands while the
+// CURRENT match already has real scoring progress must never silently
+// retarget that progress onto the new match/team. Set by
+// handleSetupMatchIdentityChange() when it reverts the fields and opens
+// the "Confirm & Save first" guard; applied by resetScoutForm() (called
+// by both a successful save AND a discard) once the old match is
+// actually resolved, overriding whatever maybeAutoFillSetup() picked on
+// its own. Cleared on Cancel — an explicitly cancelled change must never
+// resurface later just because the old match eventually gets saved.
+let pendingMatchIdentityChange = null;
 function handleSetupMatchIdentityChange() {
   if (editingId) return; // never "helpfully" correct a saved entry being fixed by hand
   const key = setupMatchKeyOf();
   if (key === lastSetupMatchKey) return;
+  if (draftHasProgressBeyondIdentity()) {
+    const [prevMatchType, prevMatchNumber] = (lastSetupMatchKey || '|').split('|');
+    const [targetMatchType, targetMatchNumber] = key.split('|');
+    pendingMatchIdentityChange = { matchType: targetMatchType, matchNumber: targetMatchNumber };
+    draft.matchType = prevMatchType;
+    draft.matchNumber = prevMatchNumber;
+    document.querySelectorAll('#matchTypeRow button').forEach(b => b.classList.toggle('active', b.dataset.matchtype === prevMatchType));
+    document.getElementById('f-matchNumber').value = prevMatchNumber;
+    guardScoutLeave(() => {}); // the real work happens inside resetScoutForm(), which both Save and Discard already call
+    return;
+  }
   const prevKey = lastSetupMatchKey;
   lastSetupMatchKey = key;
   if (!draft.matchType || !draft.matchNumber) { renderSetupMatchChangeNotice(null); return; }
@@ -12886,6 +13373,9 @@ async function runSelfTests() {
   await sweepOrphanImages();
   await preloadAllImages();
   applyRoleUI();
+  renderMyAssignmentUI();
+  renderMeFieldUI();
+  renderCheckInUI();
   // Stamps the very first draft/pitDraft with the current event. A restore
   // right after (checkDraftRestore / restorePitDraftIfAny) replaces these
   // objects entirely with whatever event THAT draft was already tagged
@@ -12908,6 +13398,7 @@ async function runSelfTests() {
     retryPendingNotifications();
     setInterval(retryPendingNotifications, 5 * 60 * 1000);
     retryPendingSessionEnd();
+    retryPendingCheckIn();
     // Browser-mode liveness ping — installed sessions never expire, so
     // never need this (and the function itself is a no-op for them, via
     // currentSessionMode()). A closed/crashed tab just stops heartbeating,
