@@ -843,6 +843,191 @@ try {
     await icCtx.close();
   }
 
+  // ══════════ STEP 4D ══════════
+  // Phase 2 post-competition changes: item 0 (guard a match-identity
+  // change with real progress), item 1 (fields + old-QR compat), item 2
+  // (station assignment algorithm + Setup QR distribution + field-scoped
+  // auto-fill), item 3 (combined duplicate averages + same-scouter block).
+  console.log('\n=== STEP 4D: match-identity-change guard, multi-field assignment, duplicate combining ===');
+  {
+    const p2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p2 = await p2Ctx.newPage();
+    const p2Errors = [];
+    p2.on('pageerror', err => p2Errors.push(err.message));
+    p2.on('dialog', defaultDialogHandler);
+    await p2.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await p2.waitForTimeout(300);
+    await enterLeadMode(p2, '8462');
+    await p2.click('nav button[data-page="export"]');
+    await p2.waitForTimeout(150);
+    await p2.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9701,9702,9703,9704\nQ,2,9705,9706,9707,9708\nQ,3,9709,9710,9711,9712');
+    await p2.click('#scheduleImportBtn');
+    await p2.waitForTimeout(300);
+    await p2.evaluate(() => setStation('Red 1'));
+    await p2.click('nav button[data-page="scout"]');
+    await goScoutStep(p2, 'setup');
+
+    // ── Item 0: guard a match-identity change that would retarget real progress ──
+    await goScoutStep(p2, 'teleop');
+    await clickStepper(p2, 'teleopHiveMade', 2);
+    await goScoutStep(p2, 'setup');
+    await p2.fill('#f-matchNumber', '2');
+    await p2.waitForTimeout(100);
+    const guardShownForIdentityChange = await p2.locator('#confirmSaveFirstOverlay').isVisible();
+    const draftDuringGuard = await p2.evaluate(() => ({ mn: draft.matchNumber, tn: draft.teamNumber, teleopHiveMade: draft.teleopHiveMade }));
+    record('4D', 'Changing the match number with real scoring progress is blocked (never silently retargets that progress)',
+      guardShownForIdentityChange && draftDuringGuard.mn === '1' && draftDuringGuard.tn === '9701' && draftDuringGuard.teleopHiveMade === 2, { guardShownForIdentityChange, draftDuringGuard });
+    await p2.click('#confirmSaveFirstCancelBtn');
+    await p2.waitForTimeout(100);
+    const afterCancelIdentity = await p2.evaluate(() => ({ mn: draft.matchNumber, teleopHiveMade: draft.teleopHiveMade }));
+    record('4D', 'Cancel puts the old match number back, progress untouched', afterCancelIdentity.mn === '1' && afterCancelIdentity.teleopHiveMade === 2, afterCancelIdentity);
+
+    await p2.fill('#f-matchNumber', '2');
+    await p2.waitForTimeout(100);
+    await p2.click('#confirmSaveFirstGoBtn');
+    await p2.waitForTimeout(250);
+    await p2.click('#reviewConfirmBtn');
+    await p2.waitForTimeout(300);
+    const afterSaveIdentity = await p2.evaluate(() => ({
+      savedQ1: !!matches.find(m => m.matchNumber === '1' && m.teamNumber === '9701' && m.teleopHiveMade === 2),
+      draftNowMn: draft.matchNumber, draftNowTn: draft.teamNumber,
+    }));
+    record('4D', 'Go to Confirm & Save saves the OLD match intact, then applies the typed match number', afterSaveIdentity.savedQ1 && afterSaveIdentity.draftNowMn === '2' && afterSaveIdentity.draftNowTn === '9705', afterSaveIdentity);
+
+    await goScoutStep(p2, 'teleop');
+    await clickStepper(p2, 'teleopHiveMade', 1);
+    await goScoutStep(p2, 'setup');
+    await p2.fill('#f-matchNumber', '3');
+    await p2.waitForTimeout(100);
+    await p2.click('#confirmSaveFirstDiscardBtn');
+    await p2.waitForTimeout(250);
+    const afterDiscardIdentity = await p2.evaluate(() => ({ mn: draft.matchNumber, tn: draft.teamNumber, teleopHiveMade: draft.teleopHiveMade }));
+    record('4D', 'Discard applies the typed match number to a genuinely blank draft', afterDiscardIdentity.mn === '3' && afterDiscardIdentity.tn === '9709' && afterDiscardIdentity.teleopHiveMade === 0, afterDiscardIdentity);
+    await p2.evaluate(() => discardCurrentScoutDraft());
+
+    // ── Item 1: field striping + old-QR-without-fields backward compat ──
+    const fieldStripeCheck = await p2.evaluate(() => ({
+      oneField: matchFieldFor('Qualification', '5', 1),
+      f1: matchFieldFor('Qualification', '1', 2), f2: matchFieldFor('Qualification', '2', 2), f3: matchFieldFor('Qualification', '3', 2),
+      playoffAlwaysNull: matchFieldFor('Playoff', '1', 3),
+    }));
+    record('4D', 'matchFieldFor: single-field events are unrestricted (null), qual matches alternate across fields wrapping, playoffs are always unrestricted',
+      fieldStripeCheck.oneField === null && fieldStripeCheck.f1 === 1 && fieldStripeCheck.f2 === 2 && fieldStripeCheck.f3 === 1 && fieldStripeCheck.playoffAlwaysNull === null, fieldStripeCheck);
+    const oldQrCompat = await p2.evaluate(() => {
+      const savedFc = eventData.fieldCount, savedSchedule = schedule;
+      applySetupPayload({ k: 'setup', ev: { name: 'Old QR Event', code: 'OLDQR', season: 2026 }, tm: [], sc: [{ t: 'Qualification', m: '1', r1: '1', r2: '2', b1: '3', b2: '4' }] }); // no fc, no f, no as — a pre-Phase-2 Setup QR
+      const result = { fieldCount: eventData.fieldCount, rowField: schedule[0] && schedule[0].field, noCrash: true };
+      eventData.fieldCount = savedFc; schedule = savedSchedule;
+      return result;
+    }).catch(err => ({ noCrash: false, error: err.message }));
+    record('4D', 'An old Setup QR with no field data at all still applies cleanly (fieldCount defaults to 1, row field is null)',
+      oldQrCompat.noCrash && oldQrCompat.fieldCount === 1 && oldQrCompat.rowField == null, oldQrCompat);
+
+    // ── Item 2: station assignment algorithm — balanced for every
+    // combination the task calls out, nobody left unassigned ──
+    const assignmentMatrix = await p2.evaluate(() => {
+      const out = {};
+      for (const fieldCount of [1, 2]) {
+        for (const n of [6, 8, 10, 13]) {
+          const ids = Array.from({ length: n }, (_, i) => 'scouter' + i);
+          const assignments = computeStationAssignments(ids, fieldCount);
+          const allAssigned = ids.every(id => !!assignments[id]);
+          const { lopsidedFields } = checkAssignmentBalance(assignments, fieldCount);
+          out[`${n}on${fieldCount}`] = { allAssigned, lopsided: lopsidedFields.length };
+        }
+      }
+      return out;
+    });
+    const allBalancedAndAssigned = Object.values(assignmentMatrix).every(r => r.allAssigned && r.lopsided === 0);
+    record('4D', 'Station assignment: 6/8/10/13 scouters on 1 and 2 fields all get assigned (no backups) and stay balanced', allBalancedAndAssigned, assignmentMatrix);
+
+    const lopsidedTrigger = await p2.evaluate(() => {
+      // Manually construct a lopsided assignment (3 on Red 1, 0 on Blue 2,
+      // same field) — the kind a manual swap could produce — and confirm
+      // the balance check actually catches it.
+      const assignments = {
+        a: { field: 1, station: 'Red 1' }, b: { field: 1, station: 'Red 1' }, c: { field: 1, station: 'Red 1' },
+        d: { field: 1, station: 'Red 2' },
+      };
+      return checkAssignmentBalance(assignments, 1).lopsidedFields;
+    });
+    record('4D', 'Balance check flags a field with one station at 3+ and another at 0-1', lopsidedTrigger.length === 1 && lopsidedTrigger[0] === 1, lopsidedTrigger);
+
+    // Setup QR distribution (applyMyAssignmentIfAny() specifically, the
+    // piece a received Setup QR's `as` map actually drives — not the
+    // whole applySetupPayload(), which has unrelated side effects like
+    // opening Who-Are-You) + field-scoped auto-fill on a real 2-field
+    // schedule: a scouter assigned to Field 2 only sees Field 2's matches.
+    const fieldScopedAutoFill = await p2.evaluate(() => {
+      const savedSchedule = schedule, savedFc = eventData.fieldCount, savedField = activeField, savedStation = station, savedMatches = matches, savedSession = accountSession, savedPending = pendingSetupAssignments;
+      eventData.fieldCount = 2;
+      schedule = [
+        { type: 'Qualification', match: '1', red1: '9701', red2: '9702', blue1: '9703', blue2: '9704', field: 1 },
+        { type: 'Qualification', match: '2', red1: '9705', red2: '9706', blue1: '9707', blue2: '9708', field: 2 },
+      ];
+      matches = [];
+      accountSession = { scouterId: 'sc_p2test', name: 'P2 Test', username: 'p2test', role: 'scouter' };
+      pendingSetupAssignments = { sc_p2test: { field: 2, station: 'Red 1' } }; // what a received Setup QR's `as` map leaves pending
+      applyMyAssignmentIfAny();
+      const assignedCorrectly = activeField === 2 && station === 'Red 1';
+      const fill = nextScheduledEntry('Qualification');
+      const result = { assignedCorrectly, fillTeam: fill && fill.teamNumber, fillMatch: fill && fill.matchNumber };
+      schedule = savedSchedule; eventData.fieldCount = savedFc; activeField = savedField; station = savedStation; matches = savedMatches; accountSession = savedSession; pendingSetupAssignments = savedPending;
+      try { if (activeField) localStorage.setItem('biobuzz2026_field', String(activeField)); else localStorage.removeItem('biobuzz2026_field'); } catch(e) {}
+      try { localStorage.setItem('biobuzz2026_station', station); } catch(e) {}
+      // Directly swapping the global accountSession (bypassing begin/
+      // endAccountSession(), which the real app always goes through) can
+      // leave the universal sign-in gate showing if anything reacted to
+      // the TEMPORARY fake session in between — defensive cleanup, not
+      // something the real app's own code paths ever need.
+      const gate = document.getElementById('whoAreYouOverlay');
+      if (gate && accountSession) gate.style.display = 'none';
+      return result;
+    });
+    record('4D', 'Setup QR assignment auto-sets field+station for the signed-in scouter, and auto-fill then only offers that field\'s matches',
+      fieldScopedAutoFill.assignedCorrectly && fieldScopedAutoFill.fillMatch === '2' && fieldScopedAutoFill.fillTeam === '9705', fieldScopedAutoFill);
+
+    // ── Item 3: combined duplicate averages + same-scouter duplicate block ──
+    const combinedAverages = await p2.evaluate(() => {
+      const savedMatches = matches;
+      const ts = new Date().toISOString();
+      matches = [
+        { id: 'dup_a', matchType: 'Qualification', matchNumber: '900', teamNumber: '9950', alliance: 'red', scouter: 'Scout A', scouterId: 'sc_a', ts, updatedAt: ts, sent: false, leave: true, autoPark: true, teleopPark: false, autoHiveMade: 2, teleopHiveMade: 4, teleopFlowerMade: 0, ownGarden: 0, autoTips: 0, teleopTips: 0, card: '', defense: false, brokeDown: false, ratingDriver: 4, ratingDefense: '', notes: '', eventCode: '' },
+        { id: 'dup_b', matchType: 'Qualification', matchNumber: '900', teamNumber: '9950', alliance: 'red', scouter: 'Scout B', scouterId: 'sc_b', ts, updatedAt: ts, sent: false, leave: false, autoPark: true, teleopPark: false, autoHiveMade: 4, teleopHiveMade: 6, teleopFlowerMade: 0, ownGarden: 0, autoTips: 0, teleopTips: 0, card: 'Yellow', defense: false, brokeDown: false, ratingDriver: 2, ratingDefense: '', notes: '', eventCode: '' },
+      ];
+      const stats = computeTeamStats(matches.filter(m => m.teamNumber === '9950'));
+      const result = {
+        combinedMatchCount: stats.matches, avgAutoHive: stats.entries[0].autoHiveMade, card: stats.entries[0].card,
+        leaveMajority: stats.entries[0].leave, ratingAvg: stats.entries[0].ratingDriver,
+        rawMatchesStillTwo: matches.filter(m => m.matchNumber === '900').length,
+      };
+      matches = savedMatches;
+      return result;
+    });
+    record('4D', 'Averages/per-team stats combine two scouters\' entries for the same robot+match into one (averaged numbers, worst card, majority-ties-yes, raw entries still both visible)',
+      combinedAverages.combinedMatchCount === 1 && combinedAverages.avgAutoHive === 3 && combinedAverages.card === 'Yellow' &&
+      combinedAverages.leaveMajority === true && combinedAverages.ratingAvg === 3 && combinedAverages.rawMatchesStillTwo === 2, combinedAverages); // 1 true, 1 false on leave is a TIE -> yes, per the task's own rule
+
+    await goScoutStep(p2, 'setup');
+    await p2.fill('#f-matchNumber', '1');
+    await p2.waitForTimeout(100);
+    const ownDupBlocked = await p2.evaluate(() => {
+      const savedMatches = matches;
+      const ts = new Date().toISOString();
+      // eventCode must match draft's own (matchKeyOf() includes it) — a
+      // fixture that leaves it undefined while draft's is non-empty
+      // would wrongly look like a DIFFERENT event's match, not a dup.
+      matches = [{ id: 'own_dup_existing', matchType: draft.matchType, matchNumber: draft.matchNumber, teamNumber: draft.teamNumber, alliance: draft.alliance, eventCode: draft.eventCode, scouter: draft.scouter || 'E2E Lead', scouterId: accountSession ? accountSession.scouterId : null, ts, updatedAt: ts, sent: false }];
+      const dup = findOwnDuplicateMatch();
+      matches = savedMatches;
+      return { found: !!dup, id: dup && dup.id };
+    });
+    record('4D', "A scouter can't save the same match+robot twice on their own device — findOwnDuplicateMatch() catches it", ownDupBlocked.found && ownDupBlocked.id === 'own_dup_existing', ownDupBlocked);
+
+    record('4D', 'Match-identity guard / multi-field assignment / duplicate-combining step: no page errors', p2Errors.length === 0, p2Errors);
+    await p2Ctx.close();
+  }
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {

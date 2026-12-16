@@ -360,6 +360,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
         && request.resource.data.lastSeenAt is timestamp;
 
+      // Self-service: check in/out for an event ("I'm scouting today",
+      // Phase 2 item 2). checkedInEvent/checkedInAt ONLY — no status/
+      // role/session field is reachable through this, so it can never be
+      // abused as a backdoor into anything else self-update doesn't
+      // already allow.
+      allow update: if isOwnScouterId(scouterId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedInEvent', 'checkedInAt']);
+
       // Self-service: END your own session (sign-out, or Reset this
       // device). The app sends sessionId UNCHANGED (not just
       // sessionActive) — a queued offline sign-out that arrives late,
@@ -394,7 +402,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.status in ['pending', 'active', 'deactivated', 'denied']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'sessionId', 'sessionActive', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt'])
+             .hasOnly(['status', 'sessionId', 'sessionActive', 'sessionChangedAt', 'deviceId', 'name', 'resetAllowed', 'resetExpiresAt', 'resetCode', 'resetRequested', 'resetRequestedAt', 'approvedAt', 'deactivatedAt', 'renamedAt', 'checkedInEvent', 'checkedInAt'])
         && (
           resource.data.role == 'scouter'
           || (amActiveOwner() && !(resource.data.isOwner == true && request.resource.data.status != 'active'))

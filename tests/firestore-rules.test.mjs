@@ -637,6 +637,57 @@ await seedScouter('tam_uid', 'sc_tam', { username: 'tam' });
   record('ADVERSARIAL: a session-start write cannot smuggle in an unrelated field change (e.g. role) in the same update', failed);
 }
 
+// 28. Phase 2 item 2: a scouter can check themself in/out for an event
+// (checkedInEvent/checkedInAt on their OWN doc only).
+await clearAll();
+await seedScouter('uma_uid', 'sc_uma', { username: 'uma' });
+{
+  const db = testEnv.authenticatedContext('uma_uid').firestore();
+  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }));
+  record('Self check-in: a scouter can set checkedInEvent/checkedInAt on their own doc', true);
+  await assertSucceeds(db.collection('scouters').doc('sc_uma').update({ checkedInEvent: null, checkedInAt: Timestamp.now() }));
+  record('Self check-out: a scouter can clear checkedInEvent on their own doc the same way', true);
+}
+
+// 29. ADVERSARIAL: a scouter cannot check in/out another scouter's doc.
+await clearAll();
+await seedScouter('val_uid', 'sc_val', { username: 'val' });
+await seedScouter('wes_uid', 'sc_wes', { username: 'wes' }); // val_uid's own scouterId is sc_val, not sc_wes
+{
+  const db = testEnv.authenticatedContext('val_uid').firestore();
+  const failed = await (async () => { try { await db.collection('scouters').doc('sc_wes').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }); return false; } catch (e) { return true; } })();
+  record("ADVERSARIAL: a scouter cannot check in/out an account that isn't their own", failed);
+}
+
+// 30. ADVERSARIAL: the check-in write cannot smuggle in an unrelated
+// field change (e.g. role) in the same update.
+await clearAll();
+await seedScouter('xan_uid', 'sc_xan', { username: 'xan' });
+{
+  const db = testEnv.authenticatedContext('xan_uid').firestore();
+  const failed = await (async () => {
+    try {
+      await db.collection('scouters').doc('sc_xan').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now(), role: 'lead' });
+      return false;
+    } catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: a check-in write cannot smuggle in an unrelated field change (e.g. role) in the same update', failed);
+}
+
+// 31. A lead can check in/out ANY scouter (e.g. an offline scouter who
+// can't self-check-in) — this rides the existing generic lead-update
+// rule, just with checkedInEvent/checkedInAt added to its allowed keys.
+await clearAll();
+await seedScouter('yas_uid', 'sc_yas', { username: 'yas' });
+await seedScouter('zed_uid', 'sc_zed', { username: 'zed_lead', role: 'lead', isOwner: true });
+{
+  const lead = testEnv.authenticatedContext('zed_uid').firestore();
+  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: 'USUTCMP', checkedInAt: Timestamp.now() }));
+  record('A lead can check in any scouter on their behalf (e.g. an offline device)', true);
+  await assertSucceeds(lead.collection('scouters').doc('sc_yas').update({ checkedInEvent: null, checkedInAt: Timestamp.now() }));
+  record('A lead can also check a scouter back out', true);
+}
+
 console.log('\n' + '='.repeat(70));
 const passCount = results.filter(r => r.pass).length;
 console.log(`FIRESTORE RULES TESTS: ${passCount}/${results.length} passed`);
