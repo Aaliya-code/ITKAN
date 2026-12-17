@@ -9355,8 +9355,29 @@ function applySetupPayload(payload) {
   stampCurrentEvent(draft);
   stampCurrentEvent(pitDraft);
   renderFieldCountUI();
-  renderSchedulePreview();
+  renderSchedulePreview(); // also calls renderScoutSetupState() — the "not set up"/checkpoint-lock/normal-form visibility toggle, so a schedule that just arrived can show the form at all
   renderPitTeamSuggestions();
+  // Regression fix: finishWhoAreYou() (the #wayDoneBtn handler) used to
+  // be the ONLY place a Setup QR import's new schedule/station actually
+  // got auto-filled into the draft — fine when every import reopened
+  // Who-Are-You, but Phase 4 item 2 above now skips that reopen once the
+  // scouter already has a station, so a re-scan (schedule JUST published,
+  // or a new field/station assignment) left the Scout page blank until
+  // the app was fully closed and reopened. Auto-fill must happen HERE
+  // instead, for every path (first scan, re-scan keeping the station,
+  // re-scan switching station, #import= link) — not just the one
+  // finishWhoAreYou() still covers for a brand-new "no station yet"
+  // device. Same two calls, same order, as finishWhoAreYou() already
+  // used: maybeAutoFillSetup() guards against overwriting a draft with
+  // real scoring progress (and unconditionally clears autoFillTags even
+  // when it bails, which is what makes the very next call a correct
+  // no-op in that case too) before reapplyAutoFillIfTagged() retargets
+  // an untouched, still-tagged draft to a station that just changed.
+  // Harmless no-op right now if there's no station yet (station is still
+  // '' at this point for a first-time device) — finishWhoAreYou() still
+  // runs these again once the user actually picks one.
+  maybeAutoFillSetup();
+  reapplyAutoFillIfTagged();
   // Only the "no station yet" case needs the station-picker screen —
   // a device that's signed in and already has one (whether it keeps its
   // own pick or just got switched to a new assignment via
