@@ -1265,11 +1265,9 @@ try {
       await scout3.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
     }
     await scout3.waitForTimeout(200);
-    // Re-scanning a Setup QR re-shows Who-Are-You even for an already-
-    // signed-in device (applySetupPayload()'s own, unconditional last
-    // step) — dismiss it the same way finishing sign-in normally does.
-    await scout3.click('#wayDoneBtn');
-    await scout3.waitForTimeout(150);
+    // Phase 4 item 2: a re-scan no longer reopens Who-Are-You for a
+    // device that already has a station (this one does, from earlier in
+    // this same flow) — no gate to dismiss here anymore.
     await scout3.click('nav button[data-page="pit"]');
     await scout3.waitForTimeout(150);
     // Hide Done defaults on — it would hide a done-by-lead chip out of
@@ -1341,6 +1339,116 @@ try {
     await reloadCtx.close();
   }
 
+  // ══════════ STEP 4F ══════════
+  // Phase 4 post-competition changes: item 1 (Coverage grid, a real UI
+  // tap-through — the pure cell-coloring/counting/toggle logic is already
+  // covered by biobuzz.html's own ?test=1 self-tests, including the
+  // 2,200-entry performance check), item 2 (a Setup QR re-scan doesn't
+  // reopen Who-Are-You once the scouter already has a station).
+  console.log('\n=== STEP 4F: Coverage grid tap-through, Setup QR re-scan keeps station ===');
+  {
+    const leadCtx4f = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const lead4f = await leadCtx4f.newPage();
+    const scoutCtx4f = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const scout4f = await scoutCtx4f.newPage();
+    const e4fErrors = [];
+    lead4f.on('pageerror', err => e4fErrors.push('lead: ' + err.message));
+    scout4f.on('pageerror', err => e4fErrors.push('scout: ' + err.message));
+    lead4f.on('dialog', defaultDialogHandler);
+    scout4f.on('dialog', defaultDialogHandler);
+    await lead4f.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await scout4f.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead4f.waitForTimeout(300);
+    await scout4f.waitForTimeout(300);
+    await enterLeadMode(lead4f, '8462');
+    await lead4f.click('nav button[data-page="export"]');
+    await lead4f.waitForTimeout(150);
+    await lead4f.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9901,9902,9903,9904\nQ,2,9901,9902,9903,9904');
+    await lead4f.click('#scheduleImportBtn');
+    await lead4f.waitForTimeout(200);
+    await lead4f.evaluate(() => {
+      const ts = new Date().toISOString();
+      matches = [
+        { id: 'f4_m1', matchType: 'Qualification', matchNumber: '1', teamNumber: '9901', scouter: 'Fiona', status: '', ts, updatedAt: ts, sent: false, scouterId: 'e2e_f4escout' },
+      ];
+    });
+
+    // ── Item 1: Coverage, real tap-through ──
+    await goDataTab(lead4f, 'coverage');
+    const coverageAfterNav = await lead4f.evaluate(() => ({
+      headerText: document.getElementById('coverageHeader').textContent,
+      greenCellPresent: !!document.querySelector('.coverage-cell.cov-green'),
+      grayCellPresent: !!document.querySelector('.coverage-cell.cov-gray'),
+    }));
+    record('4F', 'Coverage tab reachable via real nav, shows the header count and color-coded cells', /robots scouted/.test(coverageAfterNav.headerText) && coverageAfterNav.greenCellPresent && coverageAfterNav.grayCellPresent, coverageAfterNav);
+    await lead4f.click('.coverage-cell.cov-green');
+    await lead4f.waitForTimeout(100);
+    const cellOverlayAfterTap = await lead4f.evaluate(() => ({
+      visible: document.getElementById('coverageCellOverlay').style.display !== 'none',
+      hasFiona: document.getElementById('coverageCellBody').textContent.includes('Fiona'),
+    }));
+    record('4F', 'Tapping a scouted (green) cell opens the overlay with the real entry (a genuine click, not a direct function call)', cellOverlayAfterTap.visible && cellOverlayAfterTap.hasFiona, cellOverlayAfterTap);
+    await lead4f.click('#coverageCellCloseBtn');
+    await lead4f.waitForTimeout(100);
+    await lead4f.click('.coverage-cell.cov-gray');
+    await lead4f.waitForTimeout(100);
+    const grayCellOverlayAfterTap = await lead4f.evaluate(() => document.getElementById('coverageCellBody').textContent);
+    record('4F', 'Tapping an unscouted (gray) cell explains there are no entries yet instead of showing a scouted entry', /No entries yet/.test(grayCellOverlayAfterTap), grayCellOverlayAfterTap);
+    await lead4f.click('#coverageCellCloseBtn');
+
+    // ── Item 2: re-scanning a Setup QR keeps an already-picked station,
+    // never reopens Who-Are-You, and switches + toasts on a NEW
+    // assignment instead. ──
+    await lead4f.click('nav button[data-page="export"]');
+    await lead4f.waitForTimeout(150);
+    await lead4f.click('#showSetupQrBtn');
+    await lead4f.waitForTimeout(200);
+    const setupUrls4f1 = await lead4f.evaluate(() => qrState.urls.slice());
+    await lead4f.click('#qrCloseBtn');
+    for (const url of setupUrls4f1) {
+      const hash = '#' + url.split('#')[1];
+      await scout4f.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await signInLocally(scout4f, 'F4 Scout', 'f4escout');
+    const wayVisibleFirstTime = await scout4f.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
+    record('4F', 'A scouter with no station yet still sees the station-picker screen after a Setup QR scan', wayVisibleFirstTime, wayVisibleFirstTime);
+    await scout4f.click('#wayStationRow button[data-station="Red 1"]');
+    await scout4f.click('#wayDoneBtn');
+    await scout4f.waitForTimeout(200);
+
+    // Re-scan the SAME Setup QR (no assignment at all for this scouter) — keeps the station, no gate.
+    for (const url of setupUrls4f1) {
+      const hash = '#' + url.split('#')[1];
+      await scout4f.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout4f.waitForTimeout(200);
+    const afterPlainRescan = await scout4f.evaluate(() => ({ wayVisible: document.getElementById('whoAreYouOverlay').style.display !== 'none', station }));
+    record('4F', 'Re-scanning a Setup QR with no new assignment keeps the station the scouter already picked and never reopens Who-Are-You', !afterPlainRescan.wayVisible && afterPlainRescan.station === 'Red 1', afterPlainRescan);
+
+    // Lead now assigns this scouter to a DIFFERENT station and re-shows the QR.
+    const f4eScouterId = await scout4f.evaluate(() => accountSession.scouterId);
+    await lead4f.evaluate((scouterId) => {
+      currentAssignments = { [scouterId]: { field: 1, station: 'Blue 1' } };
+      saveAssignments();
+    }, f4eScouterId);
+    await lead4f.click('#showSetupQrBtn');
+    await lead4f.waitForTimeout(200);
+    const setupUrls4f2 = await lead4f.evaluate(() => qrState.urls.slice());
+    await lead4f.click('#qrCloseBtn');
+    for (const url of setupUrls4f2) {
+      const hash = '#' + url.split('#')[1];
+      await scout4f.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout4f.waitForTimeout(200);
+    const afterAssignmentRescan = await scout4f.evaluate(() => ({ wayVisible: document.getElementById('whoAreYouOverlay').style.display !== 'none', station, toast: document.getElementById('toast').textContent }));
+    record('4F', 'Re-scanning with a NEW assignment switches the station, toasts "Your station: ...", and still never reopens Who-Are-You',
+      !afterAssignmentRescan.wayVisible && afterAssignmentRescan.station === 'Blue 1' && afterAssignmentRescan.toast === 'Your station: Field 1 · Blue 1', afterAssignmentRescan);
+
+    record('4F', 'Coverage grid / Setup QR re-scan step: no page errors', e4fErrors.length === 0, e4fErrors);
+    await leadCtx4f.close();
+    await scoutCtx4f.close();
+  }
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {
@@ -1386,7 +1494,7 @@ try {
     counter: document.getElementById('pitPickerCounter').textContent,
     team103Done: document.querySelector('[data-pick-team="103"]')?.classList.contains('done'),
   }));
-  record('5', 'Scouter A: pit team picker counter reads "2 of 12 done" before tapping a chip', pickerBefore.counter === '2 of 12 done (this device)' && pickerBefore.team103Done === false, pickerBefore);
+  record('5', 'Scouter A: pit team picker counter reads "2 of 12 done" before tapping a chip', pickerBefore.counter === '2 of 12 done (2 by you, 0 by team)' && pickerBefore.team103Done === false, pickerBefore);
   await a.click('[data-pick-team="103"]');
   await a.waitForTimeout(100);
   const pickedTeamValue = await a.evaluate(() => ({ pitDraft: pitDraft.teamNumber, field: document.getElementById('p-teamNumber').value }));
@@ -1399,7 +1507,7 @@ try {
     counter: document.getElementById('pitPickerCounter').textContent,
     team103Done: document.querySelector('[data-pick-team="103"]')?.classList.contains('done'),
   }));
-  record('5', 'Scouter A: after saving, the picker marks team 103 done and the counter updates to "3 of 12"', after103.counter === '3 of 12 done (this device)' && after103.team103Done === true, after103);
+  record('5', 'Scouter A: after saving, the picker marks team 103 done and the counter updates to "3 of 12"', after103.counter === '3 of 12 done (3 by you, 0 by team)' && after103.team103Done === true, after103);
 
   // Hide Done toggle, via a real tap (pitHideDone is currently false from the setup above).
   const beforeHideDone = await a.evaluate(() => document.querySelectorAll('#pitTeamGrid .pit-pick-team.done').length);
@@ -2068,7 +2176,7 @@ try {
   const updatedSetupParts = await renderAndDecodeQr(lead, a);
   await receiveViaInAppScan(a, updatedSetupParts);
   await a.waitForTimeout(300);
-  await a.click('#wayDoneBtn').catch(() => {}); // Who-Are-You reappears on every setup import
+  await a.click('#wayDoneBtn').catch(() => {}); // Phase 4 item 2: no longer reopens now that A already has a station — harmless no-op either way
   const aAfterReimport = await a.evaluate(() => ({ scheduleLen: schedule.length, hasMatch7: schedule.some(r => r.match === '7'), matchesLen: matches.length }));
   record('10', 'Scouter A: re-imported Setup QR replaces the schedule (now has match 7)', aAfterReimport.scheduleLen === 7 && aAfterReimport.hasMatch7, aAfterReimport);
   record('10', 'Scouter A: saved match entries untouched by the schedule re-import', aAfterReimport.matchesLen === aMatchesBeforeReimport, { aMatchesBeforeReimport, matchesLen: aAfterReimport.matchesLen });

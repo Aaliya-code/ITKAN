@@ -135,6 +135,7 @@
     z-index: 100;
   }
   nav button {
+    position: relative;
     flex: 1;
     background: none;
     border: none;
@@ -151,6 +152,10 @@
   }
   nav button .icon { font-size: 18px; }
   nav button.active { color: var(--yellow); }
+  .nav-dot {
+    position: absolute; top: 4px; right: 22%;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--yellow);
+  }
 
   /* ── PAGES ── */
   .page { display: none; padding: 16px; max-width: 640px; margin: 0 auto; }
@@ -473,6 +478,23 @@
   .pit-pick-team.done-by-lead { border-color: var(--blue); }
   .pit-pick-team.done-by-lead .pit-pick-num { color: var(--blue); }
   .pit-pick-team.done-by-lead .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--blue); font-weight: 700; }
+  /* Coverage grid (Phase 4 item 1) — sticky first column + horizontal
+     scroll keeps an 80+-row table usable on a phone without the match
+     number scrolling out of view. */
+  .coverage-field-title { font-weight: 700; margin: 14px 0 6px; }
+  .coverage-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 8px; }
+  .coverage-table { border-collapse: collapse; width: 100%; }
+  .coverage-table th, .coverage-table td {
+    border: 1px solid var(--border); padding: 6px 8px; text-align: center; font-size: 13px; white-space: nowrap;
+  }
+  .coverage-table th:first-child, .coverage-table td:first-child {
+    position: sticky; left: 0; background: var(--surface); font-weight: 700; z-index: 1;
+  }
+  .coverage-cell { cursor: pointer; touch-action: manipulation; position: relative; color: var(--text); }
+  .coverage-cell.cov-gray { background: var(--surface2); color: var(--text-dim); }
+  .coverage-cell.cov-green { background: rgba(62,207,142,.25); }
+  .coverage-cell.cov-yellow { background: rgba(240,192,64,.3); }
+  .coverage-cell .cov-flag { display: block; font-size: 9px; font-weight: 700; color: var(--red); }
 
   /* ── EVENT PICKER (Export > Settings > Event Data) ── */
   .event-pick-section-title { font-size: 12px; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 6px; }
@@ -1324,6 +1346,7 @@
       <button data-dstep="compat">Compatibility</button>
       <button data-dstep="picker">Picker</button>
       <button data-dstep="pit">Pit</button>
+      <button data-dstep="coverage">Coverage</button>
     </div>
 
     <div id="dstep-rankings" class="step">
@@ -1424,11 +1447,23 @@
       <div class="hint" id="pitStatus" style="display:none;margin-bottom:8px;"></div>
       <div id="pitList"></div>
     </div>
+    <div id="dstep-coverage" class="step">
+      <div class="hint" id="coverageHeader" style="margin-bottom:8px;"></div>
+      <div class="toggle-row" style="margin-bottom:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;">
+        <div><span class="tname">Only matches already played</span></div>
+        <div class="switch" id="coverageOnlyPlayedToggle"></div>
+      </div>
+      <div id="coverageGridWrap"></div>
+    </div>
   </section>
 
   <!-- ══════════ EXPORT PAGE ══════════ -->
   <section id="page-export" class="page">
     <div class="team-banner-slot"></div>
+    <div class="editing-bar" id="scheduleAvailableBanner" style="display:none;background:rgba(240,192,64,.15);border-color:var(--yellow);color:var(--yellow);">
+      <span>Schedule is now available — show the Setup QR again</span>
+      <button class="btn btn-primary btn-sm" id="scheduleAvailableShowQrBtn">Show Setup QR</button>
+    </div>
     <div class="card">
       <div class="card-title">Settings</div>
       <div class="field">
@@ -1579,7 +1614,7 @@
   <button data-page="scout" class="active"><span class="icon">📋</span>Scout</button>
   <button data-page="pit"><span class="icon">🔧</span>Pit</button>
   <button data-page="data"><span class="icon">📊</span>Data</button>
-  <button data-page="export"><span class="icon">⬇️</span>Export</button>
+  <button data-page="export"><span class="icon">⬇️</span>Export<span class="nav-dot" id="exportNavDot" style="display:none;"></span></button>
 </nav>
 
 <div class="toast" id="toast"></div>
@@ -1889,6 +1924,14 @@
     <button class="btn btn-secondary" id="confirmSaveFirstCancelBtn">Cancel</button>
     <button class="btn btn-danger" id="confirmSaveFirstDiscardBtn">Discard this match</button>
     <button class="btn btn-primary" id="confirmSaveFirstGoBtn">Go to Confirm &amp; Save</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="coverageCellOverlay" style="display:none;">
+  <h2 class="section-title" id="coverageCellTitle">Coverage</h2>
+  <div class="card" id="coverageCellBody"></div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="coverageCellCloseBtn">Close</button>
   </div>
 </div>
 
@@ -4183,8 +4226,13 @@ function renderPitTeamSuggestions() {
   const doneTeams = new Set(pits.map(p => normTeam(p.teamNumber)));
   const doneByLeadTeams = new Set((eventData.pitDoneByTeam || []).map(normTeam));
   const sorted = [...list].sort((a, b) => Number(a.n) - Number(b.n));
-  const doneCount = sorted.filter(t => doneTeams.has(t.n) || doneByLeadTeams.has(t.n)).length;
-  document.getElementById('pitPickerCounter').textContent = `${doneCount} of ${sorted.length} done (this device)`;
+  // Phase 4 item 3: a team done on THIS device always counts as "by you",
+  // even if the lead also already has it from someone else — the combined
+  // doneCount below must stay the same either way (one team, counted once).
+  const byYouCount = sorted.filter(t => doneTeams.has(t.n)).length;
+  const byTeamOnlyCount = sorted.filter(t => !doneTeams.has(t.n) && doneByLeadTeams.has(t.n)).length;
+  const doneCount = byYouCount + byTeamOnlyCount;
+  document.getElementById('pitPickerCounter').textContent = `${doneCount} of ${sorted.length} done (${byYouCount} by you, ${byTeamOnlyCount} by team)`;
 
   const typed = (pitDraft.teamNumber || '').trim();
   const typedLower = typed.toLowerCase();
@@ -4364,6 +4412,7 @@ function renderData() {
   renderAllianceMatchSelect();
   renderCompatTeamSelect();
   renderPicker();
+  renderCoverage();
   renderBackupStatus();
   updateUnsentCount();
   renderScoutSetupState(); // re-checks the checkpoint lock whenever matches/sent-state change
@@ -5036,6 +5085,124 @@ function renderPitList() {
   `).join('');
   el.querySelectorAll('[data-editpit]').forEach(b => b.addEventListener('click', () => startEditPit(b.dataset.editpit)));
   el.querySelectorAll('[data-delpit]').forEach(b => b.addEventListener('click', () => deletePit(b.dataset.delpit)));
+}
+
+/* ══════════ COVERAGE GRID (Phase 4 item 1) ══════════
+   Who's been scouted and who hasn't, at a glance — rows are qualification
+   matches (grouped by field when there's more than one), columns are the
+   4 stations. A single pass over `matches` builds a lookup Map ONCE per
+   render (O(entries)), then every one of the up-to-320 cells (80 matches
+   x 4 stations) is an O(1) lookup into it — this is what keeps it fast at
+   2,000+ entries, instead of filtering the whole array per cell. */
+let coverageOnlyPlayed = false; // session-only, like pitHideDone/manualEntryRevealed
+function coverageMaxReceivedMatchNumber() {
+  return matches.filter(m => m.matchType === 'Qualification').reduce((mx, m) => Math.max(mx, Number(m.matchNumber) || 0), 0);
+}
+// "Already played": real FTCScout data when this schedule has it
+// (Match.hasBeenPlayed, confirmed via schema introspection) — a
+// CSV-imported row never has `played` at all (undefined, not false),
+// which is exactly how the fallback ("up to the highest match number
+// this device has actually received") is told apart from "FTCScout says
+// these specific ones haven't happened yet".
+function coverageQualRows() {
+  const qualRows = schedule.filter(r => r.type === 'Qualification');
+  if (!coverageOnlyPlayed) return qualRows;
+  const hasFtcscoutPlayedInfo = qualRows.some(r => r.played !== undefined);
+  if (hasFtcscoutPlayedInfo) return qualRows.filter(r => r.played === true);
+  const maxReceived = coverageMaxReceivedMatchNumber();
+  return qualRows.filter(r => Number(r.match) <= maxReceived);
+}
+function buildCoverageIndex() {
+  const idx = new Map();
+  matches.forEach(m => {
+    if (m.matchType !== 'Qualification') return;
+    const key = m.matchNumber + '|' + m.teamNumber;
+    if (!idx.has(key)) idx.set(key, []);
+    idx.get(key).push(m);
+  });
+  return idx;
+}
+const COVERAGE_COLS = ['red1', 'red2', 'blue1', 'blue2'];
+const COVERAGE_COL_STATION = { red1: 'Red 1', red2: 'Red 2', blue1: 'Blue 1', blue2: 'Blue 2' };
+function computeCoverageSummary(rows, idx) {
+  let total = 0, scouted = 0;
+  rows.forEach(r => COVERAGE_COLS.forEach(col => {
+    const team = r[col];
+    if (!team) return;
+    total++;
+    if ((idx.get(r.match + '|' + team) || []).length > 0) scouted++;
+  }));
+  return { scouted, total };
+}
+function coverageCellHtml(r, col, idx) {
+  const team = r[col];
+  if (!team) return '<td>—</td>';
+  const entries = idx.get(r.match + '|' + team) || [];
+  const cls = entries.length === 0 ? 'cov-gray' : entries.length >= 2 ? 'cov-yellow' : 'cov-green';
+  const flagged = entries.some(e => e.status === 'noShow' || e.status === 'didntMove');
+  return `<td class="coverage-cell ${cls}" data-match="${esc(r.match)}" data-col="${esc(col)}" data-field="${r.field != null ? r.field : ''}" data-team="${esc(team)}">${esc(team)}${flagged ? '<span class="cov-flag">NS</span>' : ''}</td>`;
+}
+function assignedScoutersFor(field, station) {
+  return Object.entries(currentAssignments)
+    .filter(([, a]) => (field === '' ? true : a.field === field) && a.station === station)
+    .map(([id]) => { const info = _latestScouters.find(s => s.id === id); return (info && info.name) || id; });
+}
+function openCoverageCell(match, col, fieldStr, team) {
+  const idx = buildCoverageIndex();
+  const entries = (idx.get(match + '|' + team) || []).slice().sort((a, b) => (a.scouter || '').localeCompare(b.scouter || ''));
+  const station = COVERAGE_COL_STATION[col];
+  const field = fieldStr === '' ? '' : Number(fieldStr);
+  document.getElementById('coverageCellTitle').textContent = `Qual ${match} · #${team}`;
+  const body = document.getElementById('coverageCellBody');
+  if (entries.length) {
+    body.innerHTML = entries.map(e => {
+      const statusLabel = matchStatusLabel(e.status);
+      const line2 = statusLabel ? statusLabel : `Leave ${e.leave ? 'Y' : 'N'} · Auto Hive ${e.autoHiveMade || 0} · Teleop Hive ${e.teleopHiveMade || 0} · Flower ${e.teleopFlowerMade || 0}`;
+      return `<div class="entry"><div class="entry-top"><span class="team">${esc(e.scouter || 'Unknown scouter')}</span></div><div class="entry-meta">${esc(line2)}</div></div>`;
+    }).join('');
+  } else {
+    const names = assignedScoutersFor(field, station);
+    const whereLabel = field === '' ? station : `Field ${field} · ${station}`;
+    body.innerHTML = names.length
+      ? `<div class="hint">No entries yet. Assigned to ${names.map(esc).join(', ')} (${esc(whereLabel)}).</div>`
+      : `<div class="hint">No entries yet, and nobody's assigned to ${esc(whereLabel)}.</div>`;
+  }
+  document.getElementById('coverageCellOverlay').style.display = 'block';
+}
+document.getElementById('coverageCellCloseBtn').addEventListener('click', () => {
+  document.getElementById('coverageCellOverlay').style.display = 'none';
+});
+document.getElementById('coverageOnlyPlayedToggle').addEventListener('click', () => {
+  coverageOnlyPlayed = !coverageOnlyPlayed;
+  renderCoverage();
+});
+function renderCoverage() {
+  const wrap = document.getElementById('coverageGridWrap');
+  const headerEl = document.getElementById('coverageHeader');
+  if (!wrap || !headerEl) return;
+  document.getElementById('coverageOnlyPlayedToggle').classList.toggle('on', coverageOnlyPlayed);
+  const rows = coverageQualRows();
+  if (!rows.length) {
+    headerEl.textContent = eventData.eventCode ? 'No qualification matches to show yet.' : 'No event selected.';
+    wrap.innerHTML = '';
+    return;
+  }
+  const idx = buildCoverageIndex();
+  const { scouted, total } = computeCoverageSummary(rows, idx);
+  headerEl.textContent = `Coverage: ${scouted} of ${total} robots scouted`;
+  const fieldCount = eventData.fieldCount || 1;
+  const groups = {};
+  rows.forEach(r => { const f = r.field != null ? r.field : 1; if (!groups[f]) groups[f] = []; groups[f].push(r); });
+  const fieldKeys = Object.keys(groups).map(Number).sort((a, b) => a - b);
+  wrap.innerHTML = fieldKeys.map(f => {
+    const fieldRows = [...groups[f]].sort((a, b) => Number(a.match) - Number(b.match));
+    const title = fieldCount > 1 ? `<div class="coverage-field-title">Field ${f}</div>` : '';
+    const bodyRows = fieldRows.map(r => `<tr><td>${esc(r.match)}</td>${COVERAGE_COLS.map(col => coverageCellHtml(r, col, idx)).join('')}</tr>`).join('');
+    return `${title}<div class="coverage-scroll"><table class="coverage-table"><tr><th>Match</th><th>Red 1</th><th>Red 2</th><th>Blue 1</th><th>Blue 2</th></tr>${bodyRows}</table></div>`;
+  }).join('');
+  wrap.querySelectorAll('.coverage-cell').forEach(td => td.addEventListener('click', () => {
+    openCoverageCell(td.dataset.match, td.dataset.col, td.dataset.field, td.dataset.team);
+  }));
 }
 
 /* ══════════ EXPORT ══════════ */
@@ -7375,7 +7542,7 @@ function restripeScheduleFields() {
 // (not a separate localStorage key) so it rides along in saveEventData(),
 // buildFullBackup()/restore, and QR-adjacent event sync for free — every
 // one of those already spreads the whole eventData object wholesale.
-function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [] }; }
+function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [], scheduleAvailableNotice: false }; }
 let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
 function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
 // Stamps a fresh draft/pitDraft with whichever event this device currently
@@ -7493,7 +7660,7 @@ const EVENT_DETAIL_QUERY = `query($season: Int!, $code: String!) {
   eventByCode(season: $season, code: $code) {
     name code
     teams { team { number name } }
-    matches { matchNum tournamentLevel teams { station alliance team { number } } }
+    matches { matchNum tournamentLevel hasBeenPlayed teams { station alliance team { number } } }
   }
 }`;
 const EVENT_STATS_QUERY = `query($season: Int!, $code: String!) {
@@ -7839,7 +8006,14 @@ function mapFtcscoutMatches(rawMatches) {
     .map(m => {
       const type = FTCSCOUT_LEVEL_MAP[m.tournamentLevel];
       if (!type) return null; // an unrecognized level (future FTCScout addition) -- skip rather than guess
-      const row = { type, match: String(m.matchNum), red1: '', red2: '', blue1: '', blue2: '' };
+      // Phase 4 item 1 (Coverage grid's "only matches already played"
+      // toggle): real per-match data straight from FTCScout, confirmed via
+      // schema introspection (Match.hasBeenPlayed: Boolean!) and a live
+      // query against a real event. A CSV-imported row never has this
+      // field at all (undefined, not false) — the toggle's own fallback
+      // ("up to the highest match number received") checks for exactly
+      // that distinction, not just a falsy value.
+      const row = { type, match: String(m.matchNum), red1: '', red2: '', blue1: '', blue2: '', played: !!m.hasBeenPlayed };
       (m.teams || []).forEach(ts => {
         const slot = ts.alliance && FTCSCOUT_STATION_TO_SLOT[ts.alliance] && FTCSCOUT_STATION_TO_SLOT[ts.alliance][ts.station];
         if (slot && ts.team) row[slot] = String(ts.team.number);
@@ -7871,6 +8045,11 @@ async function fetchEventData(silent) {
     eventData.lastError = err.message || 'Fetch failed';
   }
   const scheduleJustAppeared = coreOk && !hadQualSchedule && schedule.some(r => r.type === 'Qualification');
+  // Phase 4 item 4: on top of the toast, PERSIST this (a banner + nav dot
+  // the lead could easily miss a one-off toast for) until they actually
+  // show the Setup QR again — saveEventData() below persists it with
+  // everything else this function already writes.
+  if (scheduleJustAppeared) eventData.scheduleAvailableNotice = true;
   // Rank/RP/OPR are fetched separately and can fail independently of the
   // core event data above — a schema mismatch here must not block the
   // schedule/team list from updating. A season with no stats computed yet
@@ -7917,6 +8096,7 @@ async function fetchEventData(silent) {
   renderSchedulePreview();
   renderPitTeamSuggestions();
   renderEventDataUI();
+  renderScheduleAvailableNotice();
   renderData();
   if (scheduleJustAppeared) showToast('Schedule is now available — show the Setup QR again');
   else if (!silent) showToast(coreOk ? 'Event data refreshed' : 'FTCScout unavailable — showing saved data', !coreOk);
@@ -7939,6 +8119,20 @@ function renderEventDataUI() {
 }
 document.getElementById('eventRefreshBtn').addEventListener('click', () => fetchEventData());
 renderEventDataUI();
+// Phase 4 item 4: persistent banner + nav dot for "Schedule is now
+// available" — the toast alone (Phase 3 item 2) is too easy to miss.
+// Stays up until the lead actually shows the Setup QR again
+// (openSetupQr() clears the flag), surviving a reload in between since
+// it's part of eventData.
+function renderScheduleAvailableNotice() {
+  const show = !!eventData.scheduleAvailableNotice;
+  const banner = document.getElementById('scheduleAvailableBanner');
+  const dot = document.getElementById('exportNavDot');
+  if (banner) banner.style.display = show ? 'flex' : 'none';
+  if (dot) dot.style.display = show ? '' : 'none';
+}
+renderScheduleAvailableNotice();
+document.getElementById('scheduleAvailableShowQrBtn').addEventListener('click', openSetupQr);
 
 /* ══════════ CHECKPOINTS (Phase 3 item 1) ══════════
    A checkpoint is {id, match: N} ("after qual match N") or {id,
@@ -8393,6 +8587,13 @@ async function encodeSetupForQr() {
 }
 async function openSetupQr() {
   if (!schedule.length && !getEventTeamList().length) { showToast('Nothing to set up yet — import a schedule first', true); return; }
+  // Phase 4 item 4: showing the Setup QR again is exactly what the
+  // "Schedule is now available" banner/dot was asking the lead to do.
+  if (eventData.scheduleAvailableNotice) {
+    eventData.scheduleAvailableNotice = false;
+    saveEventData();
+    renderScheduleAvailableNotice();
+  }
   const { b64url, compressed } = await encodeSetupForQr();
   const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
   qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: [], pitIds: [], kind: 'setup' };
@@ -8590,15 +8791,19 @@ function saveAssignments() { try { localStorage.setItem(LS_ASSIGNMENTS, JSON.str
 const LS_PENDING_ASSIGNMENTS = 'biobuzz2026_pendingAssignments';
 let pendingSetupAssignments = (() => { try { return JSON.parse(localStorage.getItem(LS_PENDING_ASSIGNMENTS)) || null; } catch(e) { return null; } })();
 function savePendingSetupAssignments() { try { if (pendingSetupAssignments) localStorage.setItem(LS_PENDING_ASSIGNMENTS, JSON.stringify(pendingSetupAssignments)); else localStorage.removeItem(LS_PENDING_ASSIGNMENTS); } catch(e) {} }
+// Returns whether it actually applied an assignment (and so already
+// showed its own "Your station: ..." toast) — callers need this to
+// avoid a second, more generic toast immediately overwriting it.
 function applyMyAssignmentIfAny() {
-  if (!pendingSetupAssignments || !accountSession) return;
+  if (!pendingSetupAssignments || !accountSession) return false;
   const mine = pendingSetupAssignments[accountSession.scouterId];
-  if (!mine) return;
+  if (!mine) return false;
   pendingSetupAssignments = null;
   savePendingSetupAssignments();
   setActiveField(mine.field);
   setStation(mine.station);
-  showToast(`You: Field ${mine.field} · ${mine.station}`);
+  showToast(`Your station: Field ${mine.field} · ${mine.station}`);
+  return true;
 }
 // Greedy — always assigns the next scouter to whichever (field, station)
 // slot currently holds the FEWEST people. One rule produces every
@@ -8984,8 +9189,8 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch (err) { return { complete: true, error: 'Corrupt QR payload' }; }
 
   if (payload.k === 'setup') {
-    applySetupPayload(payload);
-    return { complete: true, setup: true };
+    const stationSwitched = applySetupPayload(payload);
+    return { complete: true, setup: true, stationSwitched };
   }
 
   if (payload.k === 'reset') {
@@ -9116,6 +9321,12 @@ function handleReceiptPayload(payload) {
 // change is always safe to re-scan. Scouter accounts are a separate,
 // online-only concern (Firebase) and never ride this QR.
 function applySetupPayload(payload) {
+  // Phase 4 item 2: a re-scan shouldn't reopen Who-Are-You for a scouter
+  // who's already signed in AND already has a station (from a previous
+  // pick OR an earlier assignment) — captured BEFORE applyMyAssignmentIfAny()
+  // below might change it, so "already had one" means exactly that, not
+  // "has one after this scan".
+  const hadStationAlready = !!station;
   eventData.eventName = (payload.ev && payload.ev.name) || '';
   eventData.eventCode = (payload.ev && payload.ev.code) || '';
   eventData.season = (payload.ev && payload.ev.season) || null;
@@ -9134,7 +9345,7 @@ function applySetupPayload(payload) {
   // Old Setup QRs (pre-assignments) have no `as` at all — nothing to apply.
   pendingSetupAssignments = (payload.as && Object.keys(payload.as).length) ? payload.as : null;
   savePendingSetupAssignments();
-  applyMyAssignmentIfAny(); // a no-op if not signed in yet — beginAccountSession() retries this the moment sign-in completes
+  const stationSwitched = applyMyAssignmentIfAny(); // false if not signed in yet — beginAccountSession() retries this the moment sign-in completes
   // Checked in earlier today with no event yet (the normal order) —
   // attach the event this QR just revealed. Fire-and-forget: a failed
   // write just queues the same as any other check-in write.
@@ -9146,7 +9357,16 @@ function applySetupPayload(payload) {
   renderFieldCountUI();
   renderSchedulePreview();
   renderPitTeamSuggestions();
-  showWhoAreYouScreen();
+  // Only the "no station yet" case needs the station-picker screen —
+  // a device that's signed in and already has one (whether it keeps its
+  // own pick or just got switched to a new assignment via
+  // applyMyAssignmentIfAny() above, which shows its own "Your station:
+  // ..." toast) stays exactly where it already was.
+  if (!accountSession || !hadStationAlready) showWhoAreYouScreen();
+  // The caller's own generic "Event setup loaded" toast would otherwise
+  // immediately overwrite the more specific "Your station: ..." one
+  // applyMyAssignmentIfAny() just showed — tell it to skip that.
+  return stationSwitched;
 }
 // Who-Are-You's mode decides which card(s) show; renderWhoAreYou() is the
 // one place that maps wayMode -> visible cards, so every entry point
@@ -9473,7 +9693,14 @@ async function checkImportHash() {
   if (!sessionId || !partNum || !total) return;
   const result = await handleImportPart(sessionId, partNum, total, data);
   if (result.complete) {
-    showToast(result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error || isResetRejection(result) || result.rejected);
+    // Phase 4 item 2: a setup import that just switched the scouter's
+    // station already showed its own specific "Your station: ..." toast
+    // (applyMyAssignmentIfAny(), inside applySetupPayload()) — the
+    // generic "Event setup loaded" one would otherwise immediately
+    // overwrite it before anyone could read it.
+    if (!(result.setup && result.stationSwitched)) {
+      showToast(result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error || isResetRejection(result) || result.rejected);
+    }
     queueReceipts(result.receipts);
   } else {
     showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
@@ -12287,6 +12514,171 @@ async function runSelfTests() {
         JSON.stringify({ noticeOnTransition, noticeNotRepeatedAfterward }));
     } catch (err) { record('Phase 3 item 2: "Schedule is now available" fires exactly on the no-quals -> has-quals transition, not on every refresh after', false, err.message); }
 
+    // Phase 4 item 4: the SAME transition also lights up a persistent
+    // banner + nav dot (easy to miss a one-off toast for) that survives a
+    // reload (it's just read off eventData, not session state) and only
+    // clears once the lead actually shows the Setup QR again.
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData)), origFetch = window.fetch;
+      const noQualsDetail2 = { data: { eventByCode: { name: 'Build Day Event', code: 'BUILDDAY2', teams: [], matches: [] } } };
+      const statsEmpty2 = { data: { eventByCode: { teams: [] } } };
+      const withQualsDetail2 = { data: { eventByCode: { name: 'Build Day Event', code: 'BUILDDAY2', teams: [], matches: [
+        { matchNum: 1, tournamentLevel: 'Quals', teams: [
+          { station: 'One', alliance: 'Red', team: { number: 1 } }, { station: 'Two', alliance: 'Red', team: { number: 2 } },
+          { station: 'One', alliance: 'Blue', team: { number: 3 } }, { station: 'Two', alliance: 'Blue', team: { number: 4 } },
+        ] },
+      ] } } };
+      let bannerShownOnTransition, dotShownOnTransition, survivesSimulatedReload, clearedAfterShowingSetupQr;
+      try {
+        eventData.eventCode = 'BUILDDAY2'; eventData.season = 2024; schedule = [];
+        let callNum = 0;
+        window.fetch = async () => { callNum++; return { ok: true, json: async () => (callNum % 2 === 1 ? noQualsDetail2 : statsEmpty2) }; };
+        await fetchEventData(true);
+        callNum = 0;
+        window.fetch = async () => { callNum++; return { ok: true, json: async () => (callNum % 2 === 1 ? withQualsDetail2 : statsEmpty2) }; };
+        await fetchEventData(true); // the transition
+        bannerShownOnTransition = document.getElementById('scheduleAvailableBanner').style.display !== 'none';
+        dotShownOnTransition = document.getElementById('exportNavDot').style.display !== 'none';
+
+        // Simulate a reload: re-render purely from eventData, nothing else.
+        document.getElementById('scheduleAvailableBanner').style.display = 'none';
+        document.getElementById('exportNavDot').style.display = 'none';
+        renderScheduleAvailableNotice();
+        survivesSimulatedReload = document.getElementById('scheduleAvailableBanner').style.display !== 'none' && document.getElementById('exportNavDot').style.display !== 'none';
+
+        await openSetupQr();
+        document.getElementById('qrOverlay').style.display = 'none'; // this test only cares about the notice clearing, not the QR itself
+        clearedAfterShowingSetupQr = document.getElementById('scheduleAvailableBanner').style.display === 'none' && document.getElementById('exportNavDot').style.display === 'none' && !eventData.scheduleAvailableNotice;
+      } finally {
+        window.fetch = origFetch;
+        schedule = savedSchedule;
+        eventData = savedEventData;
+        renderScheduleAvailableNotice();
+      }
+      const pass = bannerShownOnTransition && dotShownOnTransition && survivesSimulatedReload && clearedAfterShowingSetupQr;
+      record('Phase 4 item 4: "Schedule is now available" banner + nav dot appear on the transition, survive a reload, and clear once the Setup QR is shown again', pass,
+        JSON.stringify({ bannerShownOnTransition, dotShownOnTransition, survivesSimulatedReload, clearedAfterShowingSetupQr }));
+    } catch (err) { record('Phase 4 item 4: "Schedule is now available" banner + nav dot appear on the transition, survive a reload, and clear once the Setup QR is shown again', false, err.message); }
+
+    // Phase 4 item 1: Coverage grid — cell coloring (gray/green/yellow),
+    // the No Show/Didn't Move marker, the "X of Y robots scouted" header,
+    // field grouping, and tapping a cell (entries list, or who's
+    // assigned when there's nothing yet).
+    try {
+      const savedSchedule = schedule, savedMatches = JSON.parse(JSON.stringify(matches)), savedEventData = JSON.parse(JSON.stringify(eventData)), savedAssignments = currentAssignments, savedLatestScouters = _latestScouters, savedOnlyPlayed = coverageOnlyPlayed;
+      let grayCellForUnscoutedTeam, greenCellForOneEntry, yellowCellForTwoEntries, noShowFlagShown, headerCountCorrect, fieldGroupingShowsTwoTitles, tapGrayShowsAssignedScouter, tapGreenShowsEntry;
+      try {
+        coverageOnlyPlayed = false;
+        eventData.fieldCount = 2;
+        eventData.eventCode = 'COVTEST1';
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '501', red2: '502', blue1: '503', blue2: '504', field: 1 },
+          { type: 'Qualification', match: '2', red1: '505', red2: '506', blue1: '507', blue2: '508', field: 2 },
+        ];
+        const ts = new Date().toISOString();
+        matches = [
+          { id: 'cov_m1', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', scouter: 'Alice', status: '', ts, updatedAt: ts, sent: false },
+          { id: 'cov_m2', matchType: 'Qualification', matchNumber: '1', teamNumber: '502', scouter: 'Bob', status: '', ts, updatedAt: ts, sent: false },
+          { id: 'cov_m3', matchType: 'Qualification', matchNumber: '1', teamNumber: '502', scouter: 'Carl', status: '', ts, updatedAt: ts, sent: false },
+          { id: 'cov_m4', matchType: 'Qualification', matchNumber: '1', teamNumber: '504', scouter: 'Dee', status: 'noShow', ts, updatedAt: ts, sent: false },
+          // 503 (Field 1 Blue 1) and everything on match 2 (Field 2) are left unscouted on purpose.
+        ];
+        currentAssignments = { sc_x: { field: 1, station: 'Blue 1' } };
+        _latestScouters = [{ id: 'sc_x', name: 'Xavier' }];
+        renderCoverage();
+
+        const cell = (match, col) => document.querySelector(`.coverage-cell[data-match="${match}"][data-col="${col}"]`);
+        grayCellForUnscoutedTeam = cell('1', 'blue1').classList.contains('cov-gray'); // 503, nobody's scouted it
+        greenCellForOneEntry = cell('1', 'red1').classList.contains('cov-green'); // 501, one entry (Alice)
+        yellowCellForTwoEntries = cell('1', 'red2').classList.contains('cov-yellow'); // 502, two entries (Bob + Carl)
+        noShowFlagShown = !!cell('1', 'blue2').querySelector('.cov-flag'); // 504, Dee's No Show
+
+        const headerText = document.getElementById('coverageHeader').textContent;
+        // 8 robot-slots total (2 matches x 4 stations), 3 scouted (501/502/504) -- 502 counts once despite 2 entries.
+        headerCountCorrect = headerText === 'Coverage: 3 of 8 robots scouted';
+        fieldGroupingShowsTwoTitles = document.querySelectorAll('.coverage-field-title').length === 2;
+
+        cell('1', 'blue1').click();
+        const grayBody = document.getElementById('coverageCellBody').textContent;
+        tapGrayShowsAssignedScouter = /Xavier/.test(grayBody) && document.getElementById('coverageCellOverlay').style.display !== 'none';
+        document.getElementById('coverageCellCloseBtn').click();
+
+        cell('1', 'red1').click();
+        const greenBody = document.getElementById('coverageCellBody').textContent;
+        tapGreenShowsEntry = /Alice/.test(greenBody);
+        document.getElementById('coverageCellCloseBtn').click();
+      } finally {
+        schedule = savedSchedule; matches = savedMatches; eventData = savedEventData; currentAssignments = savedAssignments; _latestScouters = savedLatestScouters; coverageOnlyPlayed = savedOnlyPlayed;
+        renderCoverage();
+      }
+      const pass = grayCellForUnscoutedTeam && greenCellForOneEntry && yellowCellForTwoEntries && noShowFlagShown && headerCountCorrect && fieldGroupingShowsTwoTitles && tapGrayShowsAssignedScouter && tapGreenShowsEntry;
+      record('Phase 4 item 1: Coverage grid — cell coloring, No Show marker, header count, field grouping, tap-to-see-entries/assigned-scouter', pass,
+        JSON.stringify({ grayCellForUnscoutedTeam, greenCellForOneEntry, yellowCellForTwoEntries, noShowFlagShown, headerCountCorrect, fieldGroupingShowsTwoTitles, tapGrayShowsAssignedScouter, tapGreenShowsEntry }));
+    } catch (err) { record('Phase 4 item 1: Coverage grid — cell coloring, No Show marker, header count, field grouping, tap-to-see-entries/assigned-scouter', false, err.message); }
+
+    // Phase 4 item 1: "Only matches already played" — real FTCScout data
+    // when this schedule has it, else every match up to the highest
+    // match number this device has actually received.
+    try {
+      const savedSchedule = schedule, savedMatches = JSON.parse(JSON.stringify(matches)), savedEventData = JSON.parse(JSON.stringify(eventData)), savedOnlyPlayed = coverageOnlyPlayed;
+      let ftcscoutPlayedFilterWorks, fallbackToHighestReceivedWorks;
+      try {
+        eventData.fieldCount = 1;
+        // FTCScout path: matches 1-2 played, 3 not.
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null, played: true },
+          { type: 'Qualification', match: '2', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null, played: true },
+          { type: 'Qualification', match: '3', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null, played: false },
+        ];
+        matches = [];
+        coverageOnlyPlayed = true;
+        ftcscoutPlayedFilterWorks = coverageQualRows().length === 2 && coverageQualRows().every(r => r.played);
+
+        // No FTCScout played info at all (a CSV-imported schedule) --
+        // falls back to "up to the highest match number RECEIVED".
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null },
+          { type: 'Qualification', match: '2', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null },
+          { type: 'Qualification', match: '3', red1: '1', red2: '2', blue1: '3', blue2: '4', field: null },
+        ];
+        const ts = new Date().toISOString();
+        matches = [{ id: 'cov_fb1', matchType: 'Qualification', matchNumber: '2', teamNumber: '1', scouter: 'E', status: '', ts, updatedAt: ts, sent: false }];
+        fallbackToHighestReceivedWorks = coverageQualRows().length === 2 && coverageQualRows().every(r => Number(r.match) <= 2);
+      } finally {
+        schedule = savedSchedule; matches = savedMatches; eventData = savedEventData; coverageOnlyPlayed = savedOnlyPlayed;
+        renderCoverage();
+      }
+      const pass = ftcscoutPlayedFilterWorks && fallbackToHighestReceivedWorks;
+      record('Phase 4 item 1: "Only matches already played" uses real FTCScout data when available, else up to the highest match number received', pass,
+        JSON.stringify({ ftcscoutPlayedFilterWorks, fallbackToHighestReceivedWorks }));
+    } catch (err) { record('Phase 4 item 1: "Only matches already played" uses real FTCScout data when available, else up to the highest match number received', false, err.message); }
+
+    // Phase 4 item 1: must stay fast at 80+ matches / 2,000+ entries.
+    try {
+      const savedSchedule = schedule, savedMatches = matches, savedEventData = JSON.parse(JSON.stringify(eventData)), savedOnlyPlayed = coverageOnlyPlayed;
+      let renderMs;
+      try {
+        eventData.fieldCount = 1;
+        coverageOnlyPlayed = false;
+        schedule = Array.from({ length: 90 }, (_, i) => ({ type: 'Qualification', match: String(i + 1), red1: String(100 + (i % 20)), red2: String(200 + (i % 20)), blue1: String(300 + (i % 20)), blue2: String(400 + (i % 20)), field: null }));
+        const ts = new Date().toISOString();
+        const fixtureMatches = [];
+        for (let i = 0; i < 2200; i++) {
+          const m = (i % 90) + 1;
+          const teamPool = [100 + (i % 20), 200 + (i % 20), 300 + (i % 20), 400 + (i % 20)];
+          fixtureMatches.push({ id: 'perf_' + i, matchType: 'Qualification', matchNumber: String(m), teamNumber: String(teamPool[i % 4]), scouter: 'S' + i, status: '', ts, updatedAt: ts, sent: false });
+        }
+        matches = fixtureMatches;
+        const t0 = performance.now();
+        renderCoverage();
+        renderMs = performance.now() - t0;
+      } finally {
+        schedule = savedSchedule; matches = savedMatches; eventData = savedEventData; coverageOnlyPlayed = savedOnlyPlayed;
+        renderCoverage();
+      }
+      record('Phase 4 item 1: Coverage grid renders 90 matches / 2,200 entries in well under a second', renderMs < 1000, JSON.stringify({ renderMs }));
+    } catch (err) { record('Phase 4 item 1: Coverage grid renders 90 matches / 2,200 entries in well under a second', false, err.message); }
+
     // Phase 3 item 4: station assignment split, every scouter count 1-60
     // against 1-4 fields. Under capacity: nobody doubled up, no uncovered
     // slot skipped over (Field 1 fills before Field 2 starts). At/over
@@ -12912,6 +13304,12 @@ async function runSelfTests() {
       schedule = [{ type: 'Q', match: '1', red1: '501', red2: '502', blue1: '601', blue2: '602' }];
       eventData.teams = [];
 
+      // Phase 4 item 2: a device that's signed in AND already has a
+      // station (this exact self-test suite can run either standalone,
+      // fresh — no station yet — or called from an already-signed-in,
+      // already-stationed page by e2e-event-day.mjs's STEP 11) must NOT
+      // see Who-Are-You reopen; one that doesn't have one yet still must.
+      const hadStationBeforeImport = !!accountSession && !!station;
       const { b64url, compressed } = await encodeSetupForQr();
       const sessionId = (compressed ? 'g' : 'r') + 'selftestsetup';
       const urls = buildQrUrls(sessionId, b64url);
@@ -12923,6 +13321,7 @@ async function runSelfTests() {
       const importedCorrectly = !!lastResult && lastResult.complete && lastResult.setup === true &&
         schedule.length === 1 && schedule[0].red1 === '501' && getEventTeamList().some(t => t.n === '501');
       const whoAreYouShown = document.getElementById('whoAreYouOverlay').style.display !== 'none';
+      const whoAreYouShownCorrectly = hadStationBeforeImport ? !whoAreYouShown : whoAreYouShown;
 
       matches.push({ id: 'ct_setupqr_entry', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', alliance: 'red', schemaVersion: 6, updatedAt: new Date().toISOString(), ts: new Date().toISOString() });
       const matchCountBeforeReimport = matches.length;
@@ -12938,9 +13337,9 @@ async function runSelfTests() {
       const reimportReplacedSchedule = schedule.length === 1 && schedule[0].match === '9';
       const matchesUntouched = matches.length === matchCountBeforeReimport && matches.some(m => m.id === 'ct_setupqr_entry');
 
-      const pass = importedCorrectly && whoAreYouShown && reimportReplacedSchedule && matchesUntouched;
+      const pass = importedCorrectly && whoAreYouShownCorrectly && reimportReplacedSchedule && matchesUntouched;
       record('Setup QR round trip via #import= parts: schedule/teams import, Who-Are-You shown, re-import replaces schedule without touching saved entries', pass,
-        JSON.stringify({ importedCorrectly, whoAreYouShown, reimportReplacedSchedule, matchesUntouched }));
+        JSON.stringify({ importedCorrectly, whoAreYouShown, hadStationBeforeImport, reimportReplacedSchedule, matchesUntouched }));
 
       matches = matches.filter(m => m.id !== 'ct_setupqr_entry');
       schedule = savedSchedule;
@@ -13301,7 +13700,7 @@ async function runSelfTests() {
       const gridItems = () => [...document.querySelectorAll('#pitTeamGrid .pit-pick-team')];
       const allTeamsListed = gridItems().length === 20; // no 12-cap, all 20 fixture teams render
       const counterText = document.getElementById('pitPickerCounter').textContent;
-      const counterCorrect = counterText === '5 of 20 done (this device)';
+      const counterCorrect = counterText === '5 of 20 done (5 by you, 0 by team)';
       const doneMarked = gridItems().filter(el => el.classList.contains('done')).length === 5;
 
       pitDraft.teamNumber = '900';
