@@ -1449,6 +1449,137 @@ try {
     await scoutCtx4f.close();
   }
 
+  // ══════════ STEP 4G ══════════
+  // Regression fix (commit 930ab6d, Phase 4 item 2): finishWhoAreYou()
+  // (the #wayDoneBtn handler) used to be the ONLY place a Setup QR
+  // import's auto-fill actually ran — fine when every import reopened
+  // Who-Are-You, broken once item 2 skips that reopen for a scouter who
+  // already has a station. Exact repro: pick a station on a Setup QR
+  // with NO schedule yet, the lead publishes one and re-shows the QR,
+  // re-scan — the Scout page used to stay blank until the app was fully
+  // closed and reopened.
+  console.log('\n=== STEP 4G: Setup QR re-scan auto-fills without a reload ===');
+  {
+    const leadCtx4g = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const lead4g = await leadCtx4g.newPage();
+    const scoutCtx4g = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const scout4g = await scoutCtx4g.newPage();
+    const e4gErrors = [];
+    lead4g.on('pageerror', err => e4gErrors.push('lead: ' + err.message));
+    scout4g.on('pageerror', err => e4gErrors.push('scout: ' + err.message));
+    lead4g.on('dialog', defaultDialogHandler);
+    scout4g.on('dialog', defaultDialogHandler);
+    await lead4g.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await scout4g.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead4g.waitForTimeout(300);
+    await scout4g.waitForTimeout(300);
+    await enterLeadMode(lead4g, '8462');
+
+    // A real-world "roster published, matches not yet" event — a team
+    // list but deliberately NO schedule, so the Setup QR this generates
+    // carries teams only (openSetupQr() needs at least one of the two).
+    await lead4g.evaluate(() => {
+      eventData.eventCode = 'G4ETEST'; eventData.eventName = 'Setup Autofill Regression Test'; eventData.season = 2026;
+      eventData.teams = [{ number: '7001', name: '' }, { number: '7002', name: '' }, { number: '7003', name: '' }, { number: '7004', name: '' }];
+      saveEventData();
+    });
+    await lead4g.click('nav button[data-page="export"]');
+    await lead4g.waitForTimeout(150);
+    await lead4g.click('#showSetupQrBtn');
+    await lead4g.waitForTimeout(200);
+    const setupUrls4g1 = await lead4g.evaluate(() => qrState.urls.slice());
+    await lead4g.click('#qrCloseBtn');
+    for (const url of setupUrls4g1) {
+      const hash = '#' + url.split('#')[1];
+      await scout4g.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await signInLocally(scout4g, 'G4 Scout', 'g4escout');
+    await scout4g.click('#wayStationRow button[data-station="Red 1"]');
+    await scout4g.click('#wayDoneBtn');
+    await scout4g.waitForTimeout(200);
+    const beforeScheduleExists = await scout4g.evaluate(() => ({
+      scheduleLen: schedule.length,
+      notSetUpVisible: document.getElementById('scoutNotSetUpCard').style.display !== 'none',
+      notSetUpHint: document.getElementById('scoutNotSetUpHint').textContent,
+    }));
+    record('4G', 'Scouter with an event but no schedule yet shows "Schedule not loaded yet" (not a blank, silently-stuck form)',
+      beforeScheduleExists.scheduleLen === 0 && beforeScheduleExists.notSetUpVisible && /ask your lead/i.test(beforeScheduleExists.notSetUpHint), beforeScheduleExists);
+
+    // The lead publishes the schedule and re-shows the Setup QR — the
+    // EXACT repro from the regression report.
+    await lead4g.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,7001,7002,7003,7004\nQ,2,7002,7003,7004,7001');
+    await lead4g.click('#scheduleImportBtn');
+    await lead4g.waitForTimeout(200);
+    await lead4g.click('#showSetupQrBtn');
+    await lead4g.waitForTimeout(200);
+    const setupUrls4g2 = await lead4g.evaluate(() => qrState.urls.slice());
+    await lead4g.click('#qrCloseBtn');
+    for (const url of setupUrls4g2) {
+      const hash = '#' + url.split('#')[1];
+      await scout4g.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout4g.waitForTimeout(200);
+    const afterScheduleRescan = await scout4g.evaluate(() => ({
+      wayVisible: document.getElementById('whoAreYouOverlay').style.display !== 'none',
+      scheduleLen: schedule.length,
+      draft: { matchType: draft.matchType, matchNumber: draft.matchNumber, teamNumber: draft.teamNumber, alliance: draft.alliance },
+    }));
+    record('4G', 'EXACT REPRO: re-scanning once the schedule is published auto-fills match/team/alliance WITHOUT reloading the app',
+      !afterScheduleRescan.wayVisible && afterScheduleRescan.scheduleLen === 2 &&
+      afterScheduleRescan.draft.matchType === 'Qualification' && afterScheduleRescan.draft.matchNumber === '1' && afterScheduleRescan.draft.teamNumber === '7001' && afterScheduleRescan.draft.alliance === 'red',
+      afterScheduleRescan);
+
+    // Give the draft real scoring progress, then re-scan again (a
+    // changed schedule) — the draft, including its progress, must
+    // survive untouched.
+    await scout4g.evaluate(() => { draft.teleopHiveMade = 3; saveDraftAutosave(); });
+    await lead4g.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,7001,7002,7003,7004\nQ,2,7002,7003,7004,7001\nQ,3,7003,7004,7001,7002');
+    await lead4g.click('#scheduleImportBtn');
+    await lead4g.waitForTimeout(200);
+    await lead4g.click('#showSetupQrBtn');
+    await lead4g.waitForTimeout(200);
+    const setupUrls4g3 = await lead4g.evaluate(() => qrState.urls.slice());
+    await lead4g.click('#qrCloseBtn');
+    for (const url of setupUrls4g3) {
+      const hash = '#' + url.split('#')[1];
+      await scout4g.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout4g.waitForTimeout(200);
+    const afterProgressRescan = await scout4g.evaluate(() => ({
+      scheduleLen: schedule.length,
+      draft: { matchNumber: draft.matchNumber, teamNumber: draft.teamNumber, teleopHiveMade: draft.teleopHiveMade },
+    }));
+    record('4G', 'Re-scanning with an in-progress draft keeps the draft (never silently retargets real scoring progress)',
+      afterProgressRescan.scheduleLen === 3 && afterProgressRescan.draft.matchNumber === '1' && afterProgressRescan.draft.teamNumber === '7001' && afterProgressRescan.draft.teleopHiveMade === 3,
+      afterProgressRescan);
+
+    // Discard the in-progress draft, then a NEW station assignment on
+    // re-scan must fill the new station's team.
+    await scout4g.evaluate(() => discardCurrentScoutDraft());
+    const g4eScouterId = await scout4g.evaluate(() => accountSession.scouterId);
+    await lead4g.evaluate((scouterId) => {
+      currentAssignments = { [scouterId]: { field: 1, station: 'Blue 1' } };
+      saveAssignments();
+    }, g4eScouterId);
+    await lead4g.click('#showSetupQrBtn');
+    await lead4g.waitForTimeout(200);
+    const setupUrls4g4 = await lead4g.evaluate(() => qrState.urls.slice());
+    await lead4g.click('#qrCloseBtn');
+    for (const url of setupUrls4g4) {
+      const hash = '#' + url.split('#')[1];
+      await scout4g.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
+    }
+    await scout4g.waitForTimeout(200);
+    const afterStationSwitchRescan = await scout4g.evaluate(() => ({ station, draft: { matchNumber: draft.matchNumber, teamNumber: draft.teamNumber, alliance: draft.alliance } }));
+    record('4G', "A station-switch re-scan fills the NEW station's team (match 1, Blue 1 -> team 7003)",
+      afterStationSwitchRescan.station === 'Blue 1' && afterStationSwitchRescan.draft.matchNumber === '1' && afterStationSwitchRescan.draft.teamNumber === '7003' && afterStationSwitchRescan.draft.alliance === 'blue',
+      afterStationSwitchRescan);
+
+    record('4G', 'Setup QR auto-fill regression step: no page errors', e4gErrors.length === 0, e4gErrors);
+    await leadCtx4g.close();
+    await scoutCtx4g.close();
+  }
+
   // ══════════ STEP 5 ══════════
   console.log('\n=== STEP 5: pit scouting + duplicate warning ===');
   async function pitScout(page, team, { routine, photo } = {}) {
