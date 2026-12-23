@@ -7,7 +7,7 @@
 // (or against an already-running emulator on 127.0.0.1:8089, which is how
 // this was developed/run — see the project memory for the exact session).
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { Timestamp } from 'firebase/firestore';
+import { Timestamp, serverTimestamp } from 'firebase/firestore';
 import fs from 'fs';
 
 const results = [];
@@ -30,6 +30,20 @@ const testEnv = await initializeTestEnvironment({
 // owner) directly via admin access (bypassing rules — this is just test
 // setup, not something a real client could do), so each test starts from
 // a known-good state instead of re-deriving it through rule-gated writes.
+// scouterId -> the session secret a legitimate holder currently knows,
+// mirroring what the real client keeps in memory after a successful
+// startSession()/completeReset(). Populated by seedScouter() (when
+// seeding an already-active session) and by attemptStartSession();
+// cleared by attemptEndSessionSelf(). attemptHeartbeat()/
+// attemptEndSessionSelf() read it to present the SAME proof a real,
+// legitimate client would — tests that want to exercise a WRONG/missing
+// proof do so explicitly, not through these helpers.
+const knownSecrets = new Map();
+function randomSecret() {
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
 async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null, resetCode = null, sessionActive = false, sessionMode = null, lastSeenAt = null, sessionId = 's1' }) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -42,9 +56,17 @@ async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'sc
     if (lastSeenAt !== null) doc.lastSeenAt = lastSeenAt;
     await db.collection('scouters').doc(scouterId).set(doc);
     await db.collection('usernames').doc(username.toLowerCase()).set({ scouterId, uid, authEmail: `${username}.1@biobuzz.internal`, createdAt: new Date().toISOString() });
+    if (sessionActive) {
+      const secret = randomSecret();
+      await db.collection('sessions').doc(scouterId).set({ secret, proofAt: new Date() });
+      knownSecrets.set(scouterId, secret);
+    } else {
+      await db.collection('sessions').doc(scouterId).delete();
+      knownSecrets.delete(scouterId);
+    }
   });
 }
-async function clearAll() { await testEnv.clearFirestore(); }
+async function clearAll() { await testEnv.clearFirestore(); knownSecrets.clear(); }
 function minutesFromNow(mins) { return Timestamp.fromMillis(Date.now() + mins * 60 * 1000); }
 // For session-liveness tests — a fake clock via an explicit past/future
 // Timestamp, never a real wait. sessionCurrentlyActive() compares
@@ -54,20 +76,51 @@ function minutesFromNow(mins) { return Timestamp.fromMillis(Date.now() + mins * 
 function secondsAgo(secs) { return Timestamp.fromMillis(Date.now() - secs * 1000); }
 // Mirrors the real app's startSession() — the self-service write that
 // claims a session. code param omitted; this is NOT a reset.
+// Mirrors the real app's batched startSession() — scouters/{scouterId}
+// AND sessions/{scouterId} (a fresh secret) in one atomic commit, since
+// the rules now require sessionSecretProvenThisBatch() for this write
+// (the session-hijack fix: see firestore.rules' own header). On success,
+// the fresh secret is recorded in knownSecrets so a following
+// attemptHeartbeat()/attemptEndSessionSelf() can present it correctly.
 async function attemptStartSession(asUid, scouterId, { sessionId, sessionMode, deviceId = 'd2' }) {
   const db = testEnv.authenticatedContext(asUid).firestore();
-  return db.collection('scouters').doc(scouterId).update({
+  const secret = randomSecret();
+  const batch = db.batch();
+  batch.update(db.collection('scouters').doc(scouterId), {
     sessionActive: true, sessionId, sessionMode, deviceId, lastSeenAt: Timestamp.now(),
     sessionChangedAt: new Date().toISOString(), lastSignInAt: new Date().toISOString(),
   });
+  batch.set(db.collection('sessions').doc(scouterId), { secret, proofAt: serverTimestamp() });
+  const result = await batch.commit();
+  knownSecrets.set(scouterId, secret);
+  return result;
 }
+// Mirrors the real app's batched heartbeatSession() — presents the
+// secret knownSecrets has on file for scouterId as proof (a garbage
+// fallback when none is known, e.g. an adversarial call for a scouterId
+// whose session was never legitimately started here, so the write still
+// fails cleanly rather than throwing a client-side "undefined field"
+// error before it even reaches the rules).
 async function attemptHeartbeat(asUid, scouterId) {
   const db = testEnv.authenticatedContext(asUid).firestore();
-  return db.collection('scouters').doc(scouterId).update({ lastSeenAt: Timestamp.now() });
+  const secret = knownSecrets.get(scouterId) ?? 'no_known_secret_for_this_scouterId_at_all_xx';
+  const batch = db.batch();
+  batch.update(db.collection('scouters').doc(scouterId), { lastSeenAt: Timestamp.now() });
+  batch.update(db.collection('sessions').doc(scouterId), { secret, proof: secret, proofAt: serverTimestamp() });
+  return batch.commit();
 }
+// Mirrors the real app's batched endSessionSelf() — presents the known
+// secret as proof and clears it. On success, knownSecrets is cleared too
+// (mirroring the real client dropping it once signed out).
 async function attemptEndSessionSelf(asUid, scouterId, sessionId) {
   const db = testEnv.authenticatedContext(asUid).firestore();
-  return db.collection('scouters').doc(scouterId).update({ sessionActive: false, sessionId });
+  const secret = knownSecrets.get(scouterId) ?? 'no_known_secret_for_this_scouterId_at_all_xx';
+  const batch = db.batch();
+  batch.update(db.collection('scouters').doc(scouterId), { sessionActive: false, sessionId });
+  batch.update(db.collection('sessions').doc(scouterId), { secret: null, proof: secret, proofAt: serverTimestamp() });
+  const result = await batch.commit();
+  knownSecrets.delete(scouterId);
+  return result;
 }
 // Mirrors the real app's atomic completeReset() batch exactly (compat
 // API, matching how testEnv's .firestore() client works throughout this
@@ -627,10 +680,16 @@ await seedScouter('tam_uid', 'sc_tam', { username: 'tam' });
   const db = testEnv.authenticatedContext('tam_uid').firestore();
   const failed = await (async () => {
     try {
-      await db.collection('scouters').doc('sc_tam').update({
+      // Includes an otherwise well-formed sessions/ write too (matching
+      // what attemptStartSession() sends), so this fails specifically on
+      // the field-smuggling check, not just on a missing session proof.
+      const batch = db.batch();
+      batch.update(db.collection('scouters').doc('sc_tam'), {
         sessionActive: true, sessionId: 's1', sessionMode: 'installed', deviceId: 'd1', lastSeenAt: Timestamp.now(),
         role: 'lead', // smuggled in
       });
+      batch.set(db.collection('sessions').doc('sc_tam'), { secret: randomSecret(), proofAt: serverTimestamp() });
+      await batch.commit();
       return false;
     } catch (e) { return true; }
   })();
@@ -712,6 +771,86 @@ await seedScouter('bea_uid', 'sc_bea', { username: 'bea' });
   record('ADVERSARIAL: checkedInEvent is capped at 40 characters', tooLongEvent);
   await assertSucceeds(db.collection('scouters').doc('sc_bea').update({ checkedInDate: '2026-11-20', checkedInAt: new Date().toISOString() }));
   record('Sanity: a well-formed check-in still succeeds after all the adversarial attempts above', true);
+}
+
+// ══════════ SESSION-HIJACK HARDENING: sessions/{scouterId} secret ══════════
+// The hole this closes: isOwnScouterId() alone used to be enough to
+// start/heartbeat/end a session, but that's true for EVERY device signed
+// into the SAME Firebase Auth account, not just the one actually holding
+// the session. A second (refused) device could read sessionId (get
+// access only needs isOwnScouterId too), echo it back as
+// sessionActive:false (a valid "sign out" under the OLD rules), then
+// start its own session — stealing the slot with a modified client, no
+// UI involved. These tests exercise the fix end to end: a bare, non-
+// batched write (no sessions/ proof at all) and a batched write with the
+// WRONG proof must both fail, while every legitimate flow keeps working.
+
+// 31. ADVERSARIAL: the exact hijack sequence — a second device sharing
+// the SAME Firebase Auth uid as the device holding the session reads
+// sessionId, then tries to end the session with a single, non-batched
+// write (no sessions/ proof at all, exactly what the old rules allowed).
+await clearAll();
+await seedScouter('hijackA_uid', 'sc_hijack1', { username: 'hijack1', sessionActive: true, sessionMode: 'installed', sessionId: 's_deviceA' });
+{
+  const deviceB = testEnv.authenticatedContext('hijackA_uid').firestore();
+  const snap = await deviceB.collection('scouters').doc('sc_hijack1').get();
+  const readSessionId = snap.data().sessionId;
+  const failed = await (async () => {
+    try {
+      await deviceB.collection('scouters').doc('sc_hijack1').update({ sessionActive: false, sessionId: readSessionId });
+      return false;
+    } catch (e) { return true; }
+  })();
+  record('ADVERSARIAL (hijack): ending a session with a bare write (no sessions/ proof at all) now fails', failed);
+}
+
+// 32. ADVERSARIAL: same hijack attempt, but now WITH a sessions/ write in
+// the batch — just with the WRONG proof (a guess, not the real secret).
+await clearAll();
+await seedScouter('hijackB_uid', 'sc_hijack2', { username: 'hijack2', sessionActive: true, sessionMode: 'installed', sessionId: 's_deviceA' });
+{
+  const deviceB = testEnv.authenticatedContext('hijackB_uid').firestore();
+  const batch = deviceB.batch();
+  batch.update(deviceB.collection('scouters').doc('sc_hijack2'), { sessionActive: false, sessionId: 's_deviceA' });
+  batch.update(deviceB.collection('sessions').doc('sc_hijack2'), { secret: null, proof: 'a_totally_wrong_guess_at_the_secret_value', proofAt: serverTimestamp() });
+  const failed = await (async () => { try { await batch.commit(); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL (hijack): ending a session with the WRONG proof in the batch also fails', failed);
+}
+
+// 33. ADVERSARIAL: a second device cannot heartbeat a session it doesn't
+// hold, even knowing the write shape, without the real secret.
+await clearAll();
+await seedScouter('hijackC_uid', 'sc_hijack3', { username: 'hijack3', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(30), sessionId: 's_deviceA' });
+{
+  const deviceB = testEnv.authenticatedContext('hijackC_uid').firestore();
+  const batch = deviceB.batch();
+  batch.update(deviceB.collection('scouters').doc('sc_hijack3'), { lastSeenAt: Timestamp.now() });
+  batch.update(deviceB.collection('sessions').doc('sc_hijack3'), { secret: 'guessed_secret_value_padded_to_be_long_enough', proof: 'guessed_secret_value_padded_to_be_long_enough', proofAt: serverTimestamp() });
+  const failed = await (async () => { try { await batch.commit(); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL (hijack): heartbeating a session with a guessed (wrong) proof also fails', failed);
+}
+
+// 34. Sanity: the legitimate holder's own heartbeat and sign-out (via the
+// real knownSecrets-backed helpers) still succeed right next to the
+// blocked hijack attempts above — the fix isn't overbroad.
+await clearAll();
+await seedScouter('legit_uid', 'sc_legit', { username: 'legituser', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(30), sessionId: 's1' });
+{
+  await assertSucceeds(attemptHeartbeat('legit_uid', 'sc_legit'));
+  await assertSucceeds(attemptEndSessionSelf('legit_uid', 'sc_legit', 's1'));
+  await assertSucceeds(attemptStartSession('legit_uid', 'sc_legit', { sessionId: 's2', sessionMode: 'browser' }));
+  record('Sanity: the real session holder can still heartbeat, sign out, and start a new session', true);
+}
+
+// 35. Sanity: starting a session when NO session is active at all (a
+// signup-just-approved or reset-just-completed account, never seeded
+// with sessionActive) still works — the fresh-secret path with no prior
+// sessions/ doc to read at all.
+await clearAll();
+await seedScouter('fresh_uid', 'sc_fresh', { username: 'freshuser' });
+{
+  await assertSucceeds(attemptStartSession('fresh_uid', 'sc_fresh', { sessionId: 's1', sessionMode: 'installed' }));
+  record('Sanity: starting a session with no prior sessions/{scouterId} doc at all still succeeds', true);
 }
 
 console.log('\n' + '='.repeat(70));

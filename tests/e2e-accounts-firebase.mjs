@@ -187,17 +187,17 @@ async function leadAllowResetAndGetCode(leadPage, username) {
   await leadPage.waitForTimeout(200);
   // Two dialogs fire in sequence here: a confirm() first, then the code
   // alert() second — accept both, capturing whichever one's text has the
-  // 6-digit code in it.
+  // 8-digit code in it.
   let captured = '';
   leadPage.removeAllListeners('dialog');
-  leadPage.on('dialog', d => { if (/\d{6}/.test(d.message())) captured = d.message(); d.accept(); });
+  leadPage.on('dialog', d => { if (/\d{8}/.test(d.message())) captured = d.message(); d.accept(); });
   await leadPage.locator('#scoutersOverlay .review-row', { hasText: `@${username}` }).locator('[data-scouter-allowreset]').click();
   await leadPage.waitForTimeout(300);
   leadPage.removeAllListeners('dialog');
   leadPage.on('dialog', d => d.accept());
   await leadPage.click('#scoutersCloseBtn');
-  const match = captured.match(/(\d{6})/);
-  if (!match) throw new Error('Could not find a 6-digit code in any dialog: ' + captured);
+  const match = captured.match(/(\d{8})/);
+  if (!match) throw new Error('Could not find an 8-digit code in any dialog: ' + captured);
   return match[1];
 }
 
@@ -308,7 +308,7 @@ try {
   await leadAllowResetAndGetCode(lead, 'gwen_wc'); // real code generated+allowed, deliberately not used below
   await gwen.evaluate(() => { wayMode = 'resetpw'; renderWhoAreYou(); });
   await gwen.fill('#wayResetPwUsername', 'gwen_wc');
-  await gwen.fill('#wayResetPwCode', '000001'); // deliberately wrong
+  await gwen.fill('#wayResetPwCode', '00000001'); // deliberately wrong (well-formed 8 digits, just not the real code)
   await gwen.fill('#wayResetPwPassword', 'NewGwenPass456');
   await gwen.click('#wayResetPwSubmitBtn');
   await gwen.waitForTimeout(800);
