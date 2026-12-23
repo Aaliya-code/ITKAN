@@ -44,7 +44,11 @@ function randomSecret() {
   for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
-async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null, resetCode = null, sessionActive = false, sessionMode = null, lastSeenAt = null, sessionId = 's1' }) {
+// legacyNoSecret: true simulates a session that started BEFORE the
+// sessions/{scouterId} secret mechanism shipped — sessionActive is true
+// but, unlike the normal case below, NO sessions/ doc is created at all,
+// matching exactly what a pre-migration account looks like in Firestore.
+async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'scouter', status = 'active', isOwner = false, resetRequested = false, resetAllowed = false, resetExpiresAt = null, resetCode = null, sessionActive = false, sessionMode = null, lastSeenAt = null, sessionId = 's1', legacyNoSecret = false }) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection('authLinks').doc(uid).set({ scouterId });
@@ -56,7 +60,7 @@ async function seedScouter(uid, scouterId, { username, name = 'Test', role = 'sc
     if (lastSeenAt !== null) doc.lastSeenAt = lastSeenAt;
     await db.collection('scouters').doc(scouterId).set(doc);
     await db.collection('usernames').doc(username.toLowerCase()).set({ scouterId, uid, authEmail: `${username}.1@biobuzz.internal`, createdAt: new Date().toISOString() });
-    if (sessionActive) {
+    if (sessionActive && !legacyNoSecret) {
       const secret = randomSecret();
       await db.collection('sessions').doc(scouterId).set({ secret, proofAt: new Date() });
       knownSecrets.set(scouterId, secret);
@@ -851,6 +855,165 @@ await seedScouter('fresh_uid', 'sc_fresh', { username: 'freshuser' });
 {
   await assertSucceeds(attemptStartSession('fresh_uid', 'sc_fresh', { sessionId: 's1', sessionMode: 'installed' }));
   record('Sanity: starting a session with no prior sessions/{scouterId} doc at all still succeeds', true);
+}
+
+// ══════════ sessions/{scouterId}: ownership check + legacy migration ══════════
+// Two follow-ups on the session-secret mechanism above: (1) its own
+// allow update had no isOwnScouterId() check at all (create already did)
+// — harmless today, since nothing readable/exploitable hangs off it
+// while no session is active, but still the wrong shape to leave in
+// place; (2) a device that signed in BEFORE this mechanism shipped has
+// no sessionSecret and no sessions/{scouterId} doc, so its endSessionSelf()
+// would otherwise fail forever (update on a missing doc + no proof),
+// leaving that account permanently "active" under one-session-first-
+// wins (installed sessions never expire on their own).
+
+// 36. ADVERSARIAL: an UNAUTHENTICATED client cannot write to
+// sessions/{scouterId} at all, even while no session is active.
+await clearAll();
+await seedScouter('own1_uid', 'sc_own1', { username: 'own1' });
+{
+  const anon = testEnv.unauthenticatedContext().firestore();
+  const failed = await (async () => {
+    try { await anon.collection('sessions').doc('sc_own1').set({ secret: randomSecret(), proofAt: serverTimestamp() }); return false; }
+    catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: an unauthenticated client cannot create/update sessions/{scouterId} at all', failed);
+}
+
+// 37. ADVERSARIAL: a DIFFERENT, unrelated signed-in account cannot write
+// to someone else's sessions/{scouterId} either (isOwnScouterId() now
+// required on update, same as create already had).
+await clearAll();
+await seedScouter('own2_uid', 'sc_own2', { username: 'own2' });
+await seedScouter('stranger_uid', 'sc_stranger', { username: 'stranger_acct' });
+{
+  const stranger = testEnv.authenticatedContext('stranger_uid').firestore();
+  const failed = await (async () => {
+    try { await stranger.collection('sessions').doc('sc_own2').set({ secret: randomSecret(), proofAt: serverTimestamp() }); return false; }
+    catch (e) { return true; }
+  })();
+  record("ADVERSARIAL: a different signed-in account cannot write to someone else's sessions/{scouterId}", failed);
+}
+
+// 38. Legacy migration: a session that started before sessions/
+// {scouterId} existed (sessionActive:true, no sessions/ doc at all) can
+// still sign itself out with a bare, non-batched write — the ONE escape
+// hatch this account would otherwise have no way out of.
+await clearAll();
+await seedScouter('leg1_uid', 'sc_leg1', { username: 'leg1', sessionActive: true, sessionMode: 'installed', sessionId: 's_legacy', legacyNoSecret: true });
+{
+  const dev = testEnv.authenticatedContext('leg1_uid').firestore();
+  await assertSucceeds(dev.collection('scouters').doc('sc_leg1').update({ sessionActive: false, sessionId: 's_legacy' }));
+  record('Legacy migration: a pre-secret-mechanism session can still sign itself out with a bare write (no sessions/ doc exists)', true);
+}
+
+// 39. ADVERSARIAL: the legacy bare-sign-out path still checks sessionId
+// — a stale/mismatched one fails exactly like the proof-based path does.
+await clearAll();
+await seedScouter('leg2_uid', 'sc_leg2', { username: 'leg2', sessionActive: true, sessionMode: 'installed', sessionId: 's_legacy_current', legacyNoSecret: true });
+{
+  const dev = testEnv.authenticatedContext('leg2_uid').firestore();
+  const failed = await (async () => {
+    try { await dev.collection('scouters').doc('sc_leg2').update({ sessionActive: false, sessionId: 's_legacy_stale' }); return false; }
+    catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: the legacy bare-sign-out path still rejects a stale/mismatched sessionId', failed);
+}
+
+// 40. Legacy migration: such a session can self-upgrade to a secret
+// WHILE still active (no scouters/ write at all) — exactly what
+// upgradeLegacySession() does — and once it has, the bare-write escape
+// hatch is gone: a bare sign-out attempt now fails, but the proper,
+// proof-based sign-out (and a following fresh start) succeeds.
+await clearAll();
+await seedScouter('leg3_uid', 'sc_leg3', { username: 'leg3', sessionActive: true, sessionMode: 'installed', sessionId: 's_legacy3', legacyNoSecret: true });
+{
+  const dev = testEnv.authenticatedContext('leg3_uid').firestore();
+  const upgradeSecret = randomSecret();
+  await assertSucceeds(dev.collection('sessions').doc('sc_leg3').set({ secret: upgradeSecret, proofAt: serverTimestamp() }));
+  record('Legacy migration: self-upgrading to a secret while still active (no scouters/ write) succeeds', true);
+  knownSecrets.set('sc_leg3', upgradeSecret);
+
+  const bareFailed = await (async () => {
+    try { await dev.collection('scouters').doc('sc_leg3').update({ sessionActive: false, sessionId: 's_legacy3' }); return false; }
+    catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: once self-upgraded, the bare (no-proof) sign-out path is gone', bareFailed);
+
+  await assertSucceeds(attemptEndSessionSelf('leg3_uid', 'sc_leg3', 's_legacy3'));
+  record('Legacy migration: the proper, proof-based sign-out succeeds once upgraded', true);
+  await assertSucceeds(attemptStartSession('leg3_uid', 'sc_leg3', { sessionId: 's_legacy3_new', sessionMode: 'installed' }));
+  record('Legacy migration: a fresh start afterward succeeds too', true);
+}
+
+// 41. ADVERSARIAL: a hijacking second device sharing the SAME uid as a
+// session that has ALREADY migrated (self-upgraded) cannot fall back to
+// the bare/legacy path either — !exists(sessions/{scouterId}) is false
+// the moment ANY secret exists for this scouterId, closing that window
+// for every later attempt, not just the legitimate device's own.
+await clearAll();
+await seedScouter('leg4_uid', 'sc_leg4', { username: 'leg4', sessionActive: true, sessionMode: 'installed', sessionId: 's_legacy4', legacyNoSecret: true });
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  await ctx.firestore().collection('sessions').doc('sc_leg4').set({ secret: 'already_migrated_secret_padded_to_be_long_enough', proofAt: Timestamp.now() });
+});
+{
+  const deviceB = testEnv.authenticatedContext('leg4_uid').firestore(); // SAME uid, simulating a second device
+  const failed = await (async () => {
+    try { await deviceB.collection('scouters').doc('sc_leg4').update({ sessionActive: false, sessionId: 's_legacy4' }); return false; }
+    catch (e) { return true; }
+  })();
+  record('ADVERSARIAL: a hijacker on the same uid cannot use the legacy bare-sign-out path once a secret already exists', failed);
+}
+
+// 42. Lead's End session / Deactivate still work on a LEGACY account (no
+// sessions/ doc at all) — no regression from any of the above.
+await clearAll();
+await seedScouter('leg5_uid', 'sc_leg5', { username: 'leg5', sessionActive: true, sessionMode: 'installed', sessionId: 's_legacy5', legacyNoSecret: true });
+await seedScouter('leadend2_uid', 'sc_leadend2', { username: 'leadend2_person', role: 'lead', isOwner: true });
+{
+  const lead = testEnv.authenticatedContext('leadend2_uid').firestore();
+  await assertSucceeds(lead.collection('scouters').doc('sc_leg5').update({ sessionActive: false }));
+  record("Lead's End session still works on a legacy (no sessions/ doc) account", true);
+  await assertSucceeds(attemptStartSession('leg5_uid', 'sc_leg5', { sessionId: 's_legacy5_new', sessionMode: 'installed' }));
+  record('Legacy migration: after the lead ends it, a fresh sign-in (with a real secret from here on) still succeeds', true);
+}
+
+// 43. Lead's End session on a MIGRATED (has-a-secret) account: still
+// works WITHOUT touching sessions/, and the OLD secret can't be reused
+// for anything afterward (heartbeat/self-sign-out both require an
+// ACTIVE session, which the lead just ended).
+await clearAll();
+await seedScouter('leg6_uid', 'sc_leg6', { username: 'leg6', sessionActive: true, sessionMode: 'installed', sessionId: 's_leg6' });
+await seedScouter('leadend3_uid', 'sc_leadend3', { username: 'leadend3_person', role: 'lead', isOwner: true });
+{
+  const oldSecret = knownSecrets.get('sc_leg6');
+  const lead = testEnv.authenticatedContext('leadend3_uid').firestore();
+  await assertSucceeds(lead.collection('scouters').doc('sc_leg6').update({ sessionActive: false }));
+  record("Lead's End session on a migrated account still works without touching sessions/", true);
+
+  const dev = testEnv.authenticatedContext('leg6_uid').firestore();
+  const oldSecretHeartbeatFailed = await (async () => {
+    try {
+      const batch = dev.batch();
+      batch.update(dev.collection('scouters').doc('sc_leg6'), { lastSeenAt: Timestamp.now() });
+      batch.update(dev.collection('sessions').doc('sc_leg6'), { secret: oldSecret, proof: oldSecret, proofAt: serverTimestamp() });
+      await batch.commit();
+      return false;
+    } catch (e) { return true; }
+  })();
+  record("ADVERSARIAL: the OLD secret can't be used to heartbeat once the lead has ended the session", oldSecretHeartbeatFailed);
+
+  const oldSecretSignoutFailed = await (async () => {
+    try {
+      const batch = dev.batch();
+      batch.update(dev.collection('scouters').doc('sc_leg6'), { sessionActive: false, sessionId: 's_leg6' });
+      batch.update(dev.collection('sessions').doc('sc_leg6'), { secret: null, proof: oldSecret, proofAt: serverTimestamp() });
+      await batch.commit();
+      return false;
+    } catch (e) { return true; }
+  })();
+  record("ADVERSARIAL: the OLD secret can't be used to sign out again either, once already ended", oldSecretSignoutFailed);
 }
 
 console.log('\n' + '='.repeat(70));

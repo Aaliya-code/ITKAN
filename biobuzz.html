@@ -908,11 +908,39 @@
     // rejected instead of wrongly ending THEIR session (stale sessionId no
     // longer matches what the rule sees as the doc's current one). secret
     // is accountSession.sessionSecret — presented as proof and cleared.
+    // A LEGACY session (signed in before this secret mechanism shipped)
+    // has no secret at all — skip the sessions/ write entirely rather
+    // than attempt a doomed batch (there's no doc there yet to update,
+    // and a batched write can't carry an undefined field anyway); the
+    // rules' own !exists(sessions/{scouterId}) escape hatch is what
+    // allows this bare write through, exactly once, until this account
+    // has a secret either from this or upgradeLegacySession() below.
     async endSessionSelf(scouterId, sessionId, secret) {
+      if (!secret) {
+        await updateDoc(doc(db, 'scouters', scouterId), { sessionActive: false, sessionId });
+        return;
+      }
       const batch = writeBatch(db);
       batch.update(doc(db, 'scouters', scouterId), { sessionActive: false, sessionId });
       batch.update(doc(db, 'sessions', scouterId), { secret: null, proof: secret, proofAt: serverTimestamp() });
       await batch.commit();
+    },
+    // One-time migration for a session that started before sessions/
+    // {scouterId} existed as a concept: creates a fresh secret WHILE
+    // still active, no scouters/ write involved (nothing about the
+    // session itself changes) — closing this account's !exists() escape
+    // hatch above for good, the moment it succeeds. Safe to call whenever
+    // (a stale/non-existent target just makes this a no-op create vs. an
+    // update that correctly fails without proof — see the rules' own
+    // sessions/ create comment) and safe to call from multiple devices/
+    // races: whichever write lands first wins, and the loser's attempt
+    // simply fails (the doc already exists, and a plain create attempt
+    // without ever learning the winning secret can't satisfy update's
+    // proof requirement either).
+    async upgradeLegacySession(scouterId) {
+      const secret = newSessionSecret();
+      await setDoc(doc(db, 'sessions', scouterId), { secret, proofAt: serverTimestamp() });
+      return secret;
     },
     // Self check-in ("I'm scouting today") — checkedInEvent/checkedInAt
     // ONLY, matching firestore.rules' own self-update rule for these two
@@ -6669,11 +6697,23 @@ async function endAccountSession() {
   renderCheckInUI();
   if (toEnd) await endSessionWithQueue(toEnd);
 }
+// 'permission-denied' means retrying will never help (unlike 'unavailable'/
+// a network error, which genuinely might resolve once back online) — the
+// one realistic way to land here is a legacy session (no secret of its
+// own) whose !exists(sessions/{scouterId}) escape hatch has since closed
+// (someone/something else created that doc for this scouterId first).
+// Queuing that forever would be misleading; tell them to use the lead's
+// escape hatch instead, and stop holding onto a write that can't succeed.
 async function endSessionWithQueue(target) {
   try {
     await window.FB.endSessionSelf(target.scouterId, target.sessionId, target.sessionSecret);
     try { await window.FB.signOutNow(); } catch (e) {}
   } catch (err) {
+    if (err && err.code === 'permission-denied') {
+      try { await window.FB.signOutNow(); } catch (e) {}
+      showToast('Sign-out was refused — ask your lead to End session for you.', true);
+      return;
+    }
     pendingSessionEnd = target;
     savePendingSessionEnd();
     showToast("Your sign-out will finish when you're back online.", true);
@@ -6686,9 +6726,55 @@ async function retryPendingSessionEnd() {
     try { await window.FB.signOutNow(); } catch (e) {}
     pendingSessionEnd = null;
     savePendingSessionEnd();
-  } catch (err) { /* still offline, or someone else already ended it — leave queued */ }
+  } catch (err) {
+    if (err && err.code === 'permission-denied') {
+      pendingSessionEnd = null;
+      savePendingSessionEnd();
+      try { await window.FB.signOutNow(); } catch (e) {}
+      showToast('Sign-out was refused — ask your lead to End session for you.', true);
+      return;
+    }
+    /* still offline — leave queued */
+  }
 }
 window.addEventListener('online', retryPendingSessionEnd);
+// One-time migration for a session that started before sessions/
+// {scouterId} existed as a concept (see firestore.rules' own
+// !exists(sessions/{scouterId}) comment on the self-sign-out rule) —
+// opportunistically closes that account's bare-sign-out escape hatch for
+// good the moment it succeeds, without waiting for an actual sign-out.
+// A no-op whenever there's nothing to upgrade (no session, already has a
+// secret) or it's not reachable right now; safe to just try again later
+// via the 'online' listener below.
+async function maybeUpgradeLegacySession() {
+  if (!accountSession || accountSession.sessionSecret || !navigator.onLine) return;
+  // window.FB is set by a deferred module script — called this early in
+  // init() (a classic, non-deferred IIFE), it may genuinely not exist
+  // yet (confirmed: this threw "Cannot read properties of undefined
+  // (reading 'currentUid')" without this wait). Same established wait
+  // pattern used elsewhere in this file for the same reason.
+  if (!window.FB) await window.__fbReadyPromise;
+  // Firebase Auth's own persistence restoration is ALSO async and may
+  // not have settled auth.currentUser yet even once window.FB exists —
+  // the write needs request.auth.uid to already match, so wait (briefly;
+  // this already happened once in a normal sign-in, so it's never slow)
+  // for a confirmed match instead of racing it.
+  if (window.FB.currentUid() !== accountSession.uid) {
+    await new Promise(resolve => {
+      const unsub = window.FB.onAuthChange(user => {
+        if (user && user.uid === (accountSession && accountSession.uid)) { unsub(); resolve(); }
+      });
+      setTimeout(() => { unsub(); resolve(); }, 5000);
+    });
+  }
+  if (!accountSession || accountSession.sessionSecret || window.FB.currentUid() !== accountSession.uid) return;
+  try {
+    const secret = await window.FB.upgradeLegacySession(accountSession.scouterId);
+    accountSession = { ...accountSession, sessionSecret: secret };
+    saveAccountSession();
+  } catch (err) { /* offline, already upgraded elsewhere, or lost a race to another device — fine either way */ }
+}
+window.addEventListener('online', maybeUpgradeLegacySession);
 // Best-effort only — browsers give unload handlers no guarantee an async
 // write actually completes before the page is torn down, so this is
 // purely an optimization on top of the real backstop: the 3-minute
@@ -14559,6 +14645,7 @@ async function runSelfTests() {
     retryPendingNotifications();
     setInterval(retryPendingNotifications, 5 * 60 * 1000);
     retryPendingSessionEnd();
+    maybeUpgradeLegacySession();
     retryPendingCheckIn();
     // Browser-mode liveness ping — installed sessions never expire, so
     // never need this (and the function itself is a no-op for them, via

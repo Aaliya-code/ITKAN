@@ -229,7 +229,14 @@ service cloud.firestore {
     // logic blew straight through it).
     function sessionsUpdateOk(scouterId) {
       let active = sessionCurrentlyActive(get(/databases/$(database)/documents/scouters/$(scouterId)).data);
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['secret', 'proof', 'proofAt'])
+      // isOwnScouterId() here is defense-in-depth, not the only thing
+      // doing real work (while !active, nobody's holding a secret worth
+      // protecting yet, and the scouters-side START rule separately
+      // requires isOwnScouterId + !active of its own) — but a write with
+      // NO ownership check at all is still the wrong shape to leave
+      // sitting here, so require it on every update regardless.
+      return isOwnScouterId(scouterId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['secret', 'proof', 'proofAt'])
         && request.resource.data.proofAt == request.time
         && (
           // Starting a brand-new session (no OTHER session currently
@@ -347,11 +354,25 @@ service cloud.firestore {
         // Firebase Auth account needed to kick the real holder off and
         // free the slot for itself, with no proof of actually holding
         // the session at all.
+        //   !exists(sessions/{scouterId}) is a one-time migration
+        // escape hatch: a session that started BEFORE this secret
+        // mechanism shipped has no sessions/ doc to present proof
+        // against at all, and without this it could never sign out again
+        // (installed sessions never expire on their own, so that account
+        // would stay "active" forever, blocking sign-in elsewhere) — see
+        // endSessionSelf()/upgradeLegacySession() in biobuzz.html. This
+        // is NOT a reopened hijack window: the instant ANY sessions/ doc
+        // exists for this scouterId (a normal start, OR the legacy
+        // device's own opportunistic self-upgrade on its next online
+        // moment), this branch is permanently unavailable again — a
+        // hijacker gains nothing here beyond the exact pre-fix exposure,
+        // and only for accounts that have never yet gone through either
+        // path even once since this shipped.
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sessionActive'])
             && ('sessionActive' in resource.data) && resource.data.sessionActive == true
             && request.resource.data.sessionActive == false
             && request.resource.data.sessionId == resource.data.sessionId
-            && sessionSecretProvenThisBatch(scouterId))
+            && (sessionSecretProvenThisBatch(scouterId) || !exists(/databases/$(database)/documents/sessions/$(scouterId))))
       );
     }
 
@@ -655,8 +676,15 @@ service cloud.firestore {
     match /sessions/{scouterId} {
       allow read: if false;
 
+      // No sessionCurrentlyActive() precondition here (unlike update's
+      // !active branch) — this also covers a LEGACY session (one that
+      // started before this secret mechanism existed, so this doc never
+      // got created) self-upgrading to a secret WHILE still active, no
+      // scouters/ write involved at all (see upgradeLegacySession() in
+      // biobuzz.html). Either way this can only ever fire ONCE per
+      // scouterId — the moment this doc exists, every later write goes
+      // through allow update, which always demands proof once active.
       allow create: if isOwnScouterId(scouterId)
-        && !sessionCurrentlyActive(get(/databases/$(database)/documents/scouters/$(scouterId)).data)
         && request.resource.data.keys().hasOnly(['secret', 'proofAt'])
         && request.resource.data.secret is string
         && request.resource.data.secret.size() >= 32 && request.resource.data.secret.size() <= 256

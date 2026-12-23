@@ -373,6 +373,73 @@ try {
   const dev2AfterDev1SignsOut = await dev2.evaluate(() => wayMode);
   record('session', "First session wins: once the first device signs out, the second device's sign-in succeeds", dev2AfterDev1SignsOut === 'ready', { dev2AfterDev1SignsOut });
 
+  // ══════════ Legacy session migration (through the real client code, not just the rules) ══════════
+  // Simulates a device that signed in BEFORE the session-secret mechanism
+  // shipped: a real, normal sign-in, then strip out sessionSecret (client
+  // storage) and the sessions/{scouterId} doc (Firestore) to match exactly
+  // what such a device's local state actually looks like, leaving
+  // scouters.sessionActive/sessionId untouched — installed mode
+  // specifically, since that's the case with no other safety net
+  // (installed sessions never expire on their own; a browser session
+  // would eventually free up via the 3-minute heartbeat-staleness
+  // fallback regardless of any of this).
+  const { page: leo, ctx: leoCtx, pageErrors: leoPageErrors } = await newPage({ installed: true });
+  await signUp(leo, { name: 'Leo Legacy', username: 'leo_legacy', password: 'LeoPass123' });
+  await leadApprove(lead, 'leo_legacy');
+  await leo.waitForTimeout(600);
+  const leoScouterId = await leo.evaluate(() => accountSession.scouterId);
+  await leo.evaluate(({ key }) => {
+    const s = JSON.parse(localStorage.getItem(key));
+    delete s.sessionSecret;
+    localStorage.setItem(key, JSON.stringify(s));
+  }, { key: 'biobuzz2026_accountSession' });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().collection('sessions').doc(leoScouterId).delete(); });
+  await leo.reload({ waitUntil: 'load' });
+  await leo.waitForTimeout(1500); // maybeUpgradeLegacySession() runs at startup
+  // withSecurityRulesDisabled() doesn't propagate its callback's return
+  // value in this SDK version — assign to an outer-scoped `let` instead.
+  let leoSessionsDocExists;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const snap = await ctx.firestore().collection('sessions').doc(leoScouterId).get();
+    leoSessionsDocExists = snap.exists;
+  });
+  const leoClientSecret = await leo.evaluate(() => accountSession && accountSession.sessionSecret);
+  record('legacy-migration', 'A legacy (pre-secret) installed session self-upgrades to a secret at startup, with sessionActive untouched', leoSessionsDocExists && !!leoClientSecret, { leoSessionsDocExists, hasClientSecret: !!leoClientSecret });
+
+  await leo.evaluate(() => endAccountSession());
+  await leo.waitForTimeout(400);
+  let leoScouterDocAfterSignOut;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const snap = await ctx.firestore().collection('scouters').doc(leoScouterId).get();
+    leoScouterDocAfterSignOut = snap.data();
+  });
+  record('legacy-migration', 'After self-upgrading, the real sign-out (proof-based, through the normal client path) actually lands in Firestore', leoScouterDocAfterSignOut.sessionActive === false, { sessionActive: leoScouterDocAfterSignOut.sessionActive });
+  record('legacy-migration', 'No page errors on the legacy-migration device', leoPageErrors.length === 0, leoPageErrors);
+  await leoCtx.close();
+
+  // A SECOND legacy device — this one calls window.FB.endSessionSelf()
+  // directly with NO secret at all (exactly what a device that never got
+  // the chance to self-upgrade would pass), isolating endSessionSelf()'s
+  // OWN bare-write fallback from the self-upgrade path tested above.
+  const { page: lena, ctx: lenaCtx } = await newPage({ installed: true });
+  await signUp(lena, { name: 'Lena Legacy2', username: 'lena_legacy2', password: 'LenaPass123' });
+  await leadApprove(lead, 'lena_legacy2');
+  await lena.waitForTimeout(600);
+  const lenaScouterId = await lena.evaluate(() => accountSession.scouterId);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().collection('sessions').doc(lenaScouterId).delete(); });
+  const lenaSessionId = await lena.evaluate(() => accountSession.sessionId);
+  const lenaDirectResult = await lena.evaluate(async ({ scouterId, sessionId }) => {
+    try { await window.FB.endSessionSelf(scouterId, sessionId, undefined); return 'ok'; }
+    catch (e) { return 'fail: ' + e.message; }
+  }, { scouterId: lenaScouterId, sessionId: lenaSessionId });
+  let lenaScouterDocAfterSignOut;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const snap = await ctx.firestore().collection('scouters').doc(lenaScouterId).get();
+    lenaScouterDocAfterSignOut = snap.data();
+  });
+  record('legacy-migration', "endSessionSelf()'s own bare-write fallback (called with no secret at all) lands the sign-out", lenaDirectResult === 'ok' && lenaScouterDocAfterSignOut.sessionActive === false, { lenaDirectResult, sessionActive: lenaScouterDocAfterSignOut.sessionActive });
+  await lenaCtx.close();
+
   // ══════════ Deactivate while online ══════════
   await leadDeactivate(lead, 'sam_shared');
   await dev2.waitForTimeout(1500);
