@@ -790,6 +790,22 @@
 
   const FIREBASE_INTERNAL_DOMAIN = 'biobuzz-accounts.internal';
 
+  // Session-hijack hardening: a fresh per-session secret, written to the
+  // never-client-readable sessions/{scouterId} doc (see firestore.rules'
+  // own header) in the SAME batch as every start/heartbeat/sign-out —
+  // without this, isOwnScouterId() alone (true for every device signed
+  // into the same Firebase Auth account, not just the one actually
+  // holding the session) would be enough to end/start a session, which
+  // is exactly the hijack this closes. crypto.randomUUID() needs a
+  // secure context, which plain http (how tablets load this app from the
+  // local server) is not — crypto.getRandomValues() works everywhere
+  // (same reasoning as newEntryId() elsewhere in this file).
+  function newSessionSecret() {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
   window.FB = {
     INTERNAL_DOMAIN: FIREBASE_INTERNAL_DOMAIN,
     isLocalDev,
@@ -858,26 +874,45 @@
     // Timestamp could otherwise let a malicious client claim to be fresher
     // than it really is. Firestore resolves serverTimestamp() to the exact
     // commit time, which is what rules then see as request.resource.data.lastSeenAt.
+    // Returns the freshly-generated session secret — the caller must keep
+    // it (see accountSession.sessionSecret) and pass it back into
+    // heartbeatSession()/endSessionSelf() for as long as this session
+    // lasts; sessions/{scouterId} is never client-readable (allow read:
+    // if false), so there is no way to look it up again later.
     async startSession(scouterId, { sessionId, sessionMode, deviceId: devId }) {
-      await updateDoc(doc(db, 'scouters', scouterId), {
+      const secret = newSessionSecret();
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'scouters', scouterId), {
         sessionActive: true, sessionId, sessionMode, deviceId: devId, lastSeenAt: serverTimestamp(),
         sessionChangedAt: new Date().toISOString(), lastSignInAt: new Date().toISOString(),
       });
+      batch.set(doc(db, 'sessions', scouterId), { secret, proofAt: serverTimestamp() });
+      await batch.commit();
+      return secret;
     },
     // Browser-mode-only liveness ping (installed sessions never expire, so
     // they never need this) — fails harmlessly if this is no longer the
-    // active session (sessionActive already false, e.g. the lead ended it).
-    async heartbeatSession(scouterId) {
-      await updateDoc(doc(db, 'scouters', scouterId), { lastSeenAt: serverTimestamp() });
+    // active session (sessionActive already false, e.g. the lead ended it,
+    // or the secret no longer matches because a NEWER session has since
+    // started). secret is accountSession.sessionSecret, from startSession().
+    async heartbeatSession(scouterId, secret) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'scouters', scouterId), { lastSeenAt: serverTimestamp() });
+      batch.update(doc(db, 'sessions', scouterId), { secret, proof: secret, proofAt: serverTimestamp() });
+      await batch.commit();
     },
     // Ending YOUR OWN current session — sessionId is sent unchanged (not
     // just sessionActive) so the rule can confirm this write still refers
     // to the session this device actually holds; a queued offline sign-out
     // that arrives late, after someone else has since taken the slot, is
     // rejected instead of wrongly ending THEIR session (stale sessionId no
-    // longer matches what the rule sees as the doc's current one).
-    async endSessionSelf(scouterId, sessionId) {
-      await updateDoc(doc(db, 'scouters', scouterId), { sessionActive: false, sessionId });
+    // longer matches what the rule sees as the doc's current one). secret
+    // is accountSession.sessionSecret — presented as proof and cleared.
+    async endSessionSelf(scouterId, sessionId, secret) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'scouters', scouterId), { sessionActive: false, sessionId });
+      batch.update(doc(db, 'sessions', scouterId), { secret: null, proof: secret, proofAt: serverTimestamp() });
+      await batch.commit();
     },
     // Self check-in ("I'm scouting today") — checkedInEvent/checkedInAt
     // ONLY, matching firestore.rules' own self-update rule for these two
@@ -909,10 +944,10 @@
     // written. Students are the ONLY writer now (requestedAt only) — a
     // lead never writes here at all (see leadAllowPasswordReset below).
     async requestReset(unameLower) { await setDoc(doc(db, 'resetRequests', unameLower), { requestedAt: new Date().toISOString() }, { merge: true }); },
-    // 30 minutes out, as a real Firestore Timestamp (not an ISO string —
+    // 10 minutes out, as a real Firestore Timestamp (not an ISO string —
     // the rules compare it directly against request.time).
-    resetExpiryTimestamp() { return Timestamp.fromMillis(Date.now() + 30 * 60 * 1000); },
-    randomResetCode() { return String(Math.floor(100000 + Math.random() * 900000)); },
+    resetExpiryTimestamp() { return Timestamp.fromMillis(Date.now() + 10 * 60 * 1000); },
+    randomResetCode() { return String(Math.floor(10000000 + Math.random() * 90000000)); },
     // The ONLY place a reset window is opened — sets resetAllowed/
     // resetExpiresAt/resetCode on the scouters doc in one write (lead-
     // only per the rules) and returns the freshly-generated code so the
@@ -1811,7 +1846,7 @@
     </div>
     <div class="field">
       <label>Reset Code</label>
-      <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" id="wayResetPwCode" placeholder="6-digit code from your lead" autocapitalize="off" autocorrect="off" enterkeyhint="next" />
+      <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" id="wayResetPwCode" placeholder="8-digit code from your lead" autocapitalize="off" autocorrect="off" enterkeyhint="next" />
     </div>
     <div class="field">
       <label>New Password</label>
@@ -5570,7 +5605,7 @@ async function wipeDeviceCompletely() {
   // prefix sweep below runs, so this one narrow case falls back to the
   // lead's "End session" button instead of queuing across the wipe.
   if (window.FB && accountSession) {
-    try { await window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId); } catch (err) {}
+    try { await window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId, accountSession.sessionSecret); } catch (err) {}
   }
   const PREFIX = 'biobuzz2026';
   [localStorage, sessionStorage].forEach(store => {
@@ -6574,8 +6609,8 @@ if (window.launchQueue) {
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 function normUsername(u) { return (u || '').trim().toLowerCase(); }
 
-function beginAccountSession({ scouterId, uid, sessionId, name, username, role, isOwner }) {
-  accountSession = { scouterId, uid, sessionId, name, username, role, isOwner };
+function beginAccountSession({ scouterId, uid, sessionId, sessionSecret, name, username, role, isOwner }) {
+  accountSession = { scouterId, uid, sessionId, sessionSecret, name, username, role, isOwner };
   saveAccountSession();
   // A lead-role device commonly unlocks the PIN gate (deviceRole='lead',
   // which already tried starting this sync) BEFORE it signs into its
@@ -6626,7 +6661,7 @@ function savePendingSessionEnd() {
 // background until the queued write finally lands.
 async function endAccountSession() {
   stopSessionWatcher();
-  const toEnd = accountSession ? { scouterId: accountSession.scouterId, sessionId: accountSession.sessionId } : null;
+  const toEnd = accountSession ? { scouterId: accountSession.scouterId, sessionId: accountSession.sessionId, sessionSecret: accountSession.sessionSecret } : null;
   accountSession = null;
   saveAccountSession();
   applyScouterNameLockUI();
@@ -6636,7 +6671,7 @@ async function endAccountSession() {
 }
 async function endSessionWithQueue(target) {
   try {
-    await window.FB.endSessionSelf(target.scouterId, target.sessionId);
+    await window.FB.endSessionSelf(target.scouterId, target.sessionId, target.sessionSecret);
     try { await window.FB.signOutNow(); } catch (e) {}
   } catch (err) {
     pendingSessionEnd = target;
@@ -6647,7 +6682,7 @@ async function endSessionWithQueue(target) {
 async function retryPendingSessionEnd() {
   if (!pendingSessionEnd) return;
   try {
-    await window.FB.endSessionSelf(pendingSessionEnd.scouterId, pendingSessionEnd.sessionId);
+    await window.FB.endSessionSelf(pendingSessionEnd.scouterId, pendingSessionEnd.sessionId, pendingSessionEnd.sessionSecret);
     try { await window.FB.signOutNow(); } catch (e) {}
     pendingSessionEnd = null;
     savePendingSessionEnd();
@@ -6666,7 +6701,7 @@ window.addEventListener('online', retryPendingSessionEnd);
 // signed in, not a tab closing.
 window.addEventListener('pagehide', () => {
   if (accountSession && currentSessionMode() === 'browser') {
-    try { window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId); } catch (e) {}
+    try { window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId, accountSession.sessionSecret); } catch (e) {}
   }
 });
 
@@ -6778,8 +6813,8 @@ function resolvePendingUpdate(doc) {
     const sessionId = genShortId();
     pendingSignup = null; savePendingSignup(); stopPendingWatcher();
     window.FB.startSession(scouterId, { sessionId, sessionMode: currentSessionMode(), deviceId })
-      .then(() => {
-        beginAccountSession({ scouterId, uid, sessionId, name: doc.name, username: doc.username, role: doc.role, isOwner: doc.isOwner });
+      .then((sessionSecret) => {
+        beginAccountSession({ scouterId, uid, sessionId, sessionSecret, name: doc.name, username: doc.username, role: doc.role, isOwner: doc.isOwner });
         wayMode = 'ready';
         renderWhoAreYou();
       })
@@ -6826,8 +6861,9 @@ async function signInAccount(usernameRaw, password) {
     return 'pending';
   }
   const sessionId = genShortId();
+  let sessionSecret;
   try {
-    await window.FB.startSession(scouterDoc.id, { sessionId, sessionMode: currentSessionMode(), deviceId });
+    sessionSecret = await window.FB.startSession(scouterDoc.id, { sessionId, sessionMode: currentSessionMode(), deviceId });
   } catch (err) {
     // ONE SESSION PER ACCOUNT, FIRST SESSION WINS — Firebase Auth already
     // signed this device in (there's no way to gate THAT), so a refused
@@ -6837,7 +6873,7 @@ async function signInAccount(usernameRaw, password) {
     try { await window.FB.signOutNow(); } catch (e2) {}
     return describeBlockingSessionAlert(scouterDoc);
   }
-  beginAccountSession({ scouterId: scouterDoc.id, uid, sessionId, name: scouterDoc.name, username: scouterDoc.username, role: scouterDoc.role, isOwner: scouterDoc.isOwner });
+  beginAccountSession({ scouterId: scouterDoc.id, uid, sessionId, sessionSecret, name: scouterDoc.name, username: scouterDoc.username, role: scouterDoc.role, isOwner: scouterDoc.isOwner });
   return null;
 }
 // "You're already signed in on another device/app (installed or browser,
@@ -6860,7 +6896,7 @@ function describeBlockingSessionAlert(scouterDoc) {
 // forgot their password) cannot write to their own scouters doc, so this
 // writes to the separate, permissively-writable resetRequests/{username}
 // doc instead (see firestore.rules) — the lead sees it in their Scouters
-// screen and generates a one-time 6-digit code there, which they read to
+// screen and generates a one-time 8-digit code there, which they read to
 // the student in person (never written anywhere a logged-out client can
 // read).
 async function requestPasswordReset(usernameRaw) {
@@ -6873,7 +6909,7 @@ async function requestPasswordReset(usernameRaw) {
   try { await window.FB.requestReset(uname); } catch (err) { return 'Needs internet — try again when online.'; }
   return null;
 }
-// Forgot password, step 2: the student types the 6-digit code their lead
+// Forgot password, step 2: the student types the 8-digit code their lead
 // read to them in person, plus a new password. There is no pre-check read
 // here (there's nothing left a logged-out client CAN read that would
 // tell them anything — resetRequests is lead-only now, and the scouters
@@ -6889,7 +6925,7 @@ async function requestPasswordReset(usernameRaw) {
 async function completePasswordReset(usernameRaw, newPassword, code) {
   const uname = normUsername(usernameRaw);
   if (newPassword.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
-  if (!/^\d{6}$/.test(code || '')) return { ok: false, error: 'Enter the 6-digit code from your lead.' };
+  if (!/^\d{8}$/.test(code || '')) return { ok: false, error: 'Enter the 8-digit code from your lead.' };
   let unameDoc;
   try { unameDoc = await window.FB.getUsernameDoc(uname); }
   catch (err) { return { ok: false, error: 'Needs internet — try again when online.' }; }
@@ -8927,7 +8963,7 @@ function renderScoutersScreen() {
     if (acct && acct.username) await window.FB.clearResetRequest(acct.username);
     // alert(), not a toast — this has to stay on screen long enough to
     // actually read the code aloud, not disappear in a couple seconds.
-    alert(`Reset code for ${(acct && acct.name) || 'this scouter'}: ${code}\n\nRead this to them now — it expires in 30 minutes and works once.`);
+    alert(`Reset code for ${(acct && acct.name) || 'this scouter'}: ${code}\n\nRead this to them now — it expires in 10 minutes and works once.`);
   }));
   root.querySelectorAll('[data-scouter-endsession]').forEach(b => b.addEventListener('click', async () => {
     if (!confirm("End this account's session? Use this for a lost or dead device — they'll need to sign in again to use it elsewhere.")) return;
@@ -8957,7 +8993,7 @@ function renderScoutersScreen() {
     if (!acct) { showToast('Account not found', true); return; }
     const code = await window.FB.leadAllowPasswordReset(acct.id);
     await window.FB.clearResetRequest(uname);
-    alert(`Reset code for ${acct.name || uname}: ${code}\n\nRead this to them now — it expires in 30 minutes and works once.`);
+    alert(`Reset code for ${acct.name || uname}: ${code}\n\nRead this to them now — it expires in 10 minutes and works once.`);
   }));
   root.querySelectorAll('[data-resetreq-dismiss]').forEach(b => b.addEventListener('click', async () => {
     await window.FB.clearResetRequest(b.dataset.resetreqDismiss);
@@ -9572,8 +9608,8 @@ document.getElementById('wayResetPwSubmitBtn').addEventListener('click', async (
   // completeReset()'s own batch already cleared sessionActive to false
   // (see firestore.rules/completeReset()) specifically so this always
   // succeeds — a reset is often exactly "I lost/can't use my old device."
-  await window.FB.startSession(result.scouterId, { sessionId, sessionMode: currentSessionMode(), deviceId });
-  beginAccountSession({ scouterId: result.scouterId, uid: result.uid, sessionId, name: scouterDoc.name, username: scouterDoc.username, role: scouterDoc.role, isOwner: scouterDoc.isOwner });
+  const sessionSecret = await window.FB.startSession(result.scouterId, { sessionId, sessionMode: currentSessionMode(), deviceId });
+  beginAccountSession({ scouterId: result.scouterId, uid: result.uid, sessionId, sessionSecret, name: scouterDoc.name, username: scouterDoc.username, role: scouterDoc.role, isOwner: scouterDoc.isOwner });
   wayMode = 'ready';
   renderWhoAreYou();
 });
@@ -14530,7 +14566,7 @@ async function runSelfTests() {
     // freeing the account ~3 minutes later with no action from anyone.
     setInterval(() => {
       if (accountSession && currentSessionMode() === 'browser' && navigator.onLine) {
-        window.FB.heartbeatSession(accountSession.scouterId).catch(() => {});
+        window.FB.heartbeatSession(accountSession.scouterId, accountSession.sessionSecret).catch(() => {});
       }
     }, 60 * 1000);
     handleReviewDeepLink();
