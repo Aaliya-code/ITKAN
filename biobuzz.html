@@ -740,12 +740,12 @@
 <script type="module">
   import { initializeApp } from './vendor/firebase/firebase-app.js';
   import {
-    getAuth, setPersistence, indexedDBLocalPersistence, browserSessionPersistence, connectAuthEmulator,
+    getAuth, setPersistence, browserLocalPersistence, browserSessionPersistence, connectAuthEmulator,
     createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, deleteUser, onAuthStateChanged,
   } from './vendor/firebase/firebase-auth.js';
   import {
-    initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
-    doc, getDoc, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, collection, writeBatch, Timestamp, serverTimestamp,
+    initializeFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, connectFirestoreEmulator,
+    doc, getDoc, getDocFromCache, getDocFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, collection, writeBatch, Timestamp, serverTimestamp,
   } from './vendor/firebase/firebase-firestore.js';
 
   // Fill these in from Firebase Console > Project settings > Your apps > Web
@@ -764,12 +764,37 @@
   const isLocalDev = ['localhost', '127.0.0.1'].includes(location.hostname);
   const app = initializeApp(isLocalDev ? { apiKey: 'demo', projectId: 'demo-biobuzz' } : firebaseConfig);
   const auth = getAuth(app);
+  // Self-contained (never the classic script's isIOSDevice() — module
+  // scripts are deferred and may run before OR after it, same reasoning
+  // as isInstalledMode below) WebKit detection: on iOS, EVERY browser is
+  // WebKit under the hood (Apple requires it), so this also covers
+  // "Chrome/Firefox for iOS", not just Safari. persistentMultipleTabManager()
+  // is documented to have real, reproducible IndexedDB problems on
+  // WebKit specifically — a listen/write can get stuck entirely
+  // cache-only with no path back to the server, confirmed as the root
+  // cause of a real device never receiving its own session's server
+  // updates (sign-in elsewhere, lead End session, deactivate — none of
+  // it arrived, even across a full kill-and-reopen). Single-tab,
+  // forcing ownership, sidesteps the cross-tab IndexedDB coordination
+  // that's actually broken; losing true multi-tab sync costs nothing
+  // here since this app already refuses a second concurrent session for
+  // the same account at the rules level regardless.
+  const isWebKit = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
   // Multi-tab persistent cache (not the older enableIndexedDbPersistence) —
   // this is what lets a signed-in session and its last-known Scouters
   // roster survive a full close/reopen with zero network, which the task
   // requires explicitly ("reopen offline — still signed in").
+  // experimentalAutoDetectLongPolling: some networks (corporate proxies,
+  // certain mobile carriers) can't sustain the WebChannel streaming
+  // connection Firestore prefers — this falls back to long-polling
+  // automatically instead of the listen just never working.
   const db = initializeFirestore(app, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    localCache: persistentLocalCache({
+      tabManager: isWebKit ? persistentSingleTabManager({ forceOwnership: true }) : persistentMultipleTabManager(),
+    }),
+    experimentalAutoDetectLongPolling: true,
   });
   if (isLocalDev) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -779,14 +804,24 @@
   // Auth persistence, computed independently here (never from the classic
   // script below — module scripts are deferred and may run before OR after
   // it, and this must be right before anything else touches auth). Installed
-  // gets indexedDB persistence (survives close/restart/offline, until Sign
-  // out). A browser tab gets SESSION persistence (sessionStorage-backed) —
+  // gets LOCAL persistence (survives close/restart/offline, until Sign
+  // out) — browserLocalPersistence (plain localStorage), NOT
+  // indexedDBLocalPersistence: documented, reproducible failures restoring
+  // auth.currentUser on iOS Home Screen apps specifically (the same
+  // underlying WebKit IndexedDB unreliability as above) silently leave
+  // the device Auth-signed-out while accountSession (itself plain
+  // localStorage, unaffected) still says otherwise — every Firestore
+  // listen/write from then on is unauthenticated, denied, and (see
+  // watchScouterDoc's error handling below) invisible. localStorage has
+  // no comparable failure mode on any platform this app targets, and an
+  // auth token is tiny — there's no reason to prefer IndexedDB here at
+  // all. A browser tab gets SESSION persistence (sessionStorage-backed) —
   // closing the tab/window drops it; reloading the same tab keeps it.
   const isInstalledMode = window.matchMedia('(display-mode: standalone)').matches
     || window.matchMedia('(display-mode: fullscreen)').matches
     || window.matchMedia('(display-mode: minimal-ui)').matches
     || window.navigator.standalone === true;
-  await setPersistence(auth, isInstalledMode ? indexedDBLocalPersistence : browserSessionPersistence);
+  await setPersistence(auth, isInstalledMode ? browserLocalPersistence : browserSessionPersistence);
 
   const FIREBASE_INTERNAL_DOMAIN = 'biobuzz-accounts.internal';
 
@@ -858,8 +893,27 @@
       try { const snap = await getDocFromCache(doc(db, 'scouters', scouterId)); return snap.exists() ? { id: snap.id, ...snap.data() } : null; }
       catch (e) { return null; }
     },
-    watchScouterDoc(scouterId, cb) {
-      return onSnapshot(doc(db, 'scouters', scouterId), snap => cb(snap.exists() ? { id: snap.id, ...snap.data() } : null, snap.metadata.fromCache), () => {});
+    // Forces an actual round-trip to the backend — unlike getScouterDoc()
+    // (which is allowed to silently answer from the local cache if that's
+    // all it can reach), this THROWS if the server genuinely can't be
+    // reached. The one deliberate way to ask "is this device's view of
+    // its own account actually current," independent of whatever state
+    // the live onSnapshot listener below is stuck in.
+    async getScouterDocFromServer(scouterId) {
+      const snap = await getDocFromServer(doc(db, 'scouters', scouterId));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    },
+    // onError is never swallowed — a listener's error (e.g.
+    // permission-denied, most often an Auth-restoration race on a real
+    // device) is otherwise invisible and TERMINAL: Firestore does not
+    // retry an onSnapshot listener on its own past that point, so a
+    // caller MUST re-establish it (see startSessionWatcher()'s own
+    // retry-after-error logic) rather than assume it'll recover.
+    watchScouterDoc(scouterId, cb, onError) {
+      return onSnapshot(doc(db, 'scouters', scouterId), snap => cb(snap.exists() ? { id: snap.id, ...snap.data() } : null, snap.metadata.fromCache), err => {
+        console.error('watchScouterDoc listener error for', scouterId, err);
+        if (onError) onError(err);
+      });
     },
     async updateScouterSelf(scouterId, fields) { await updateDoc(doc(db, 'scouters', scouterId), fields); },
     // ONE SESSION PER ACCOUNT, FIRST SESSION WINS — this is the only write
@@ -1602,6 +1656,7 @@
     <div class="card">
       <div class="card-title">Lead Account</div>
       <div class="hint" id="leadAccountHint">Not signed in — sign in to approve/deactivate scouters and allow password resets.</div>
+      <div class="hint" id="leadAccountCheckHint" style="display:none;"></div>
       <div class="btn-row">
         <button class="btn btn-secondary" id="leadAccountSignInBtn">Sign in</button>
         <button class="btn btn-secondary" id="leadAccountSignOutBtn" style="display:none;">Sign out</button>
@@ -1777,6 +1832,7 @@
   </div>
   <div class="card" id="meAccountCard" style="display:none;">
     <div class="hint" id="meAccountHint"></div>
+    <div class="hint" id="meAccountCheckHint" style="display:none;"></div>
     <button class="btn btn-secondary" id="meSwitchScouterBtn" style="width:100%;">Switch Scouter</button>
   </div>
   <div class="card">
@@ -6746,27 +6802,31 @@ window.addEventListener('online', retryPendingSessionEnd);
 // A no-op whenever there's nothing to upgrade (no session, already has a
 // secret) or it's not reachable right now; safe to just try again later
 // via the 'online' listener below.
-async function maybeUpgradeLegacySession() {
-  if (!accountSession || accountSession.sessionSecret || !navigator.onLine) return;
-  // window.FB is set by a deferred module script — called this early in
-  // init() (a classic, non-deferred IIFE), it may genuinely not exist
-  // yet (confirmed: this threw "Cannot read properties of undefined
-  // (reading 'currentUid')" without this wait). Same established wait
-  // pattern used elsewhere in this file for the same reason.
+// window.FB is set by a deferred module script — called this early in
+// init() (a classic, non-deferred IIFE), it may genuinely not exist yet
+// (confirmed: calling into it threw "Cannot read properties of
+// undefined (reading 'currentUid')" without this wait). Firebase Auth's
+// OWN persistence restoration is ALSO async and may not have settled
+// auth.currentUser yet even once window.FB exists — callers that need
+// request.auth.uid to already match (a write), or that would otherwise
+// misread "not restored yet" as "genuinely signed out" (a read deciding
+// whether to sign the device out), both need to wait for a confirmed
+// match rather than race it. Shared by maybeUpgradeLegacySession() and
+// verifyAccountWithServer() for exactly this reason.
+async function waitForAuthMatch(uid) {
   if (!window.FB) await window.__fbReadyPromise;
-  // Firebase Auth's own persistence restoration is ALSO async and may
-  // not have settled auth.currentUser yet even once window.FB exists —
-  // the write needs request.auth.uid to already match, so wait (briefly;
-  // this already happened once in a normal sign-in, so it's never slow)
-  // for a confirmed match instead of racing it.
-  if (window.FB.currentUid() !== accountSession.uid) {
-    await new Promise(resolve => {
-      const unsub = window.FB.onAuthChange(user => {
-        if (user && user.uid === (accountSession && accountSession.uid)) { unsub(); resolve(); }
-      });
-      setTimeout(() => { unsub(); resolve(); }, 5000);
+  if (window.FB.currentUid() === uid) return;
+  await new Promise(resolve => {
+    const unsub = window.FB.onAuthChange(user => {
+      if (user && user.uid === uid) { unsub(); resolve(); }
     });
-  }
+    setTimeout(() => { unsub(); resolve(); }, 5000);
+  });
+}
+async function maybeUpgradeLegacySession() {
+  if (window.__e2eFakeSession) return; // see verifyAccountWithServer()'s own comment on this flag
+  if (!accountSession || accountSession.sessionSecret || !navigator.onLine) return;
+  await waitForAuthMatch(accountSession.uid);
   if (!accountSession || accountSession.sessionSecret || window.FB.currentUid() !== accountSession.uid) return;
   try {
     const secret = await window.FB.upgradeLegacySession(accountSession.scouterId);
@@ -6792,62 +6852,157 @@ window.addEventListener('pagehide', () => {
 });
 
 // The live "signed in on another device" AND "deactivated immediately"
-// enforcement are the SAME listener — both are just "does the doc still
-// agree with what this device remembers." Only acts on a REAL server
-// update (fromCache === false) — a cache-only read means we're offline,
-// and the task is explicit that offline means "a previously signed-in,
-// approved device works fully," i.e. stays signed in on its own say-so.
+// enforcement are the SAME check — both are just "does the doc still
+// agree with what this device remembers." Shared by the live listener
+// below AND verifyAccountWithServer()'s direct getScouterDocFromServer()
+// backstop, so the two paths can never drift apart. myScouterId/
+// mySessionId are passed explicitly (not re-read from accountSession)
+// since by the time an async call resolves, accountSession may already
+// have changed or gone null out from under it.
+function handleScouterSelfUpdate(doc, myScouterId, mySessionId) {
+  if (!accountSession || accountSession.scouterId !== myScouterId) return;
+  if (!doc || doc.status === 'deactivated' || doc.status === 'denied') {
+    endAccountSession();
+    showWhoAreYouScreen(); // never leave the device sitting on the main screen signed out
+    showToast('You have been signed out (account deactivated).', true);
+    return;
+  }
+  if (doc.sessionId !== mySessionId) {
+    endAccountSession();
+    showWhoAreYouScreen();
+    showToast('You signed in on another device.', true);
+    return;
+  }
+  // One-session-first-wins means a NEW sign-in can never steal sessionId
+  // out from under this device anymore (it's refused outright) — the
+  // only way this device's OWN session now ends from the server side is
+  // the lead's "End session" button, which flips sessionActive without
+  // touching sessionId at all.
+  if (doc.sessionActive === false) {
+    endAccountSession();
+    showWhoAreYouScreen();
+    showToast('Your session was ended by your lead.', true);
+    return;
+  }
+  // Live role/isOwner/name sync — a lead promoting/demoting/renaming a
+  // signed-in scouter used to only reach that device at its NEXT sign-in
+  // (accountSession was only ever set once, at sign-in time). Reuses
+  // setScouterName()/start-stop-ScoutersLiveSync() rather than
+  // duplicating what beginAccountSession() already does for each.
+  if (doc.role !== accountSession.role || doc.isOwner !== accountSession.isOwner || doc.name !== accountSession.name) {
+    const wasLead = accountSession.role === 'lead';
+    const becameLead = doc.role === 'lead';
+    accountSession = { ...accountSession, role: doc.role, isOwner: doc.isOwner, name: doc.name };
+    saveAccountSession();
+    setScouterName(doc.name);
+    if (becameLead) { stopScoutersLiveSync(); startScoutersLiveSync(); }
+    else if (wasLead) { stopScoutersLiveSync(); renderScoutersPendingBadge(); renderPendingSignupsBanner(); }
+    renderLeadAccountCard();
+    if (becameLead && !wasLead) showToast("You've been promoted to lead.");
+    else if (!becameLead && wasLead) showToast('Your lead access has been removed.', true);
+  }
+}
+// Only acts on a REAL server update (fromCache === false) — a cache-only
+// read means we're offline, and the task is explicit that offline means
+// "a previously signed-in, approved device works fully," i.e. stays
+// signed in on its own say-so.
 let _sessionUnsub = null;
+let _sessionWatcherRetryTimer = null;
 function startSessionWatcher() {
   stopSessionWatcher();
   if (!accountSession) return;
   const myScouterId = accountSession.scouterId, mySessionId = accountSession.sessionId;
   _sessionUnsub = window.FB.watchScouterDoc(myScouterId, (doc, fromCache) => {
     if (fromCache) return;
-    if (!accountSession || accountSession.scouterId !== myScouterId) return;
-    if (!doc || doc.status === 'deactivated' || doc.status === 'denied') {
-      endAccountSession();
-      showWhoAreYouScreen(); // never leave the device sitting on the main screen signed out
-      showToast('You have been signed out (account deactivated).', true);
-      return;
-    }
-    if (doc.sessionId !== mySessionId) {
-      endAccountSession();
-      showWhoAreYouScreen();
-      showToast('You signed in on another device.', true);
-      return;
-    }
-    // One-session-first-wins means a NEW sign-in can never steal
-    // sessionId out from under this device anymore (it's refused
-    // outright) — the only way this device's OWN session now ends from
-    // the server side is the lead's "End session" button, which flips
-    // sessionActive without touching sessionId at all.
-    if (doc.sessionActive === false) {
-      endAccountSession();
-      showWhoAreYouScreen();
-      showToast('Your session was ended by your lead.', true);
-      return;
-    }
-    // Live role/isOwner/name sync — a lead promoting/demoting/renaming a
-    // signed-in scouter used to only reach that device at its NEXT
-    // sign-in (accountSession was only ever set once, at sign-in time).
-    // Reuses setScouterName()/start-stop-ScoutersLiveSync() rather than
-    // duplicating what beginAccountSession() already does for each.
-    if (doc.role !== accountSession.role || doc.isOwner !== accountSession.isOwner || doc.name !== accountSession.name) {
-      const wasLead = accountSession.role === 'lead';
-      const becameLead = doc.role === 'lead';
-      accountSession = { ...accountSession, role: doc.role, isOwner: doc.isOwner, name: doc.name };
-      saveAccountSession();
-      setScouterName(doc.name);
-      if (becameLead) { stopScoutersLiveSync(); startScoutersLiveSync(); }
-      else if (wasLead) { stopScoutersLiveSync(); renderScoutersPendingBadge(); renderPendingSignupsBanner(); }
-      renderLeadAccountCard();
-      if (becameLead && !wasLead) showToast("You've been promoted to lead.");
-      else if (!becameLead && wasLead) showToast('Your lead access has been removed.', true);
-    }
+    recordAccountCheck(true);
+    handleScouterSelfUpdate(doc, myScouterId, mySessionId);
+  }, (err) => {
+    // onSnapshot does NOT retry a listener past a terminal error (most
+    // often permission-denied from an Auth-restoration race — see the
+    // module script's own isWebKit/browserLocalPersistence comments) —
+    // left alone, this device would sit signed in, fully blind to any
+    // future server change, forever. Re-establishing it is cheap and
+    // correct even for a transient blip; verifyAccountWithServer()'s
+    // periodic/triggered backstop below covers it regardless of whether
+    // this retry itself ever lands.
+    recordAccountCheck(false);
+    if (_sessionWatcherRetryTimer) clearTimeout(_sessionWatcherRetryTimer);
+    _sessionWatcherRetryTimer = setTimeout(() => {
+      if (accountSession && accountSession.scouterId === myScouterId) startSessionWatcher();
+    }, 10000);
   });
 }
-function stopSessionWatcher() { if (_sessionUnsub) { _sessionUnsub(); _sessionUnsub = null; } }
+function stopSessionWatcher() {
+  if (_sessionUnsub) { _sessionUnsub(); _sessionUnsub = null; }
+  if (_sessionWatcherRetryTimer) { clearTimeout(_sessionWatcherRetryTimer); _sessionWatcherRetryTimer = null; }
+}
+// The account-check status line shown in the Me sheet / Lead Account
+// card ("Account check: OK — checked 2:45 PM" / "Can't reach account
+// server — last OK 2:40 PM") — the whole point is to make a stuck/
+// silently-failing session watcher VISIBLE on a real device instead of
+// invisible, which is how this bug went unnoticed in the first place.
+let lastAccountCheckAt = null, lastAccountCheckOk = null;
+function recordAccountCheck(ok) {
+  lastAccountCheckAt = new Date();
+  lastAccountCheckOk = ok;
+  renderAccountCheckStatus();
+}
+function renderAccountCheckStatus() {
+  const text = !accountSession ? ''
+    : !lastAccountCheckAt ? 'Account check: not yet checked'
+    : lastAccountCheckOk
+      ? `Account check: OK — checked ${lastAccountCheckAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : `Can't reach account server — last OK ${lastAccountCheckAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  [['meAccountCheckHint', true], ['leadAccountCheckHint', accountSession && accountSession.role === 'lead']].forEach(([id, show]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = (show && text) ? '' : 'none';
+    el.style.color = lastAccountCheckOk === false ? 'var(--danger, #c33)' : '';
+  });
+}
+// The real backstop: a direct, forced server round-trip (never silently
+// answered from cache), independent of whatever state the live listener
+// above is in — called on startup, on 'online', on the tab/app coming
+// to the foreground, and periodically, so a stuck listener is caught
+// within minutes rather than left unnoticed until someone complains.
+// request.auth.uid being missing while accountSession still claims a
+// session is EXACTLY the other documented failure mode this whole
+// mechanism exists to catch (Auth's own persistence silently failing to
+// restore) — every write/listen from that point on is unauthenticated
+// and denied, invisible unless checked explicitly like this.
+async function verifyAccountWithServer() {
+  // tests/auto-signin.mjs's installAutoSignIn() fakes accountSession
+  // (for UI-only tests with no real Firebase Auth sign-in at all, and
+  // often no emulator running either) and sets this flag precisely so
+  // this function doesn't treat its own fakery as the production bug
+  // it exists to catch and sign the page right back out.
+  if (window.__e2eFakeSession) return;
+  if (!accountSession || !navigator.onLine) return;
+  const myScouterId = accountSession.scouterId, mySessionId = accountSession.sessionId, myUid = accountSession.uid;
+  await waitForAuthMatch(myUid);
+  if (!accountSession || accountSession.scouterId !== myScouterId) return; // raced with a sign-out/switch meanwhile
+  if (window.FB.currentUid() !== myUid) {
+    // Auth's own persistence genuinely never restored (not just "hasn't
+    // settled yet" — waitForAuthMatch() already gave it a real chance
+    // to) — every write/listen from here on would be unauthenticated
+    // and denied, invisible unless caught here explicitly.
+    recordAccountCheck(false);
+    endAccountSession();
+    showWhoAreYouScreen();
+    showToast('Your session could not be verified — please sign in again.', true);
+    return;
+  }
+  let doc;
+  try { doc = await window.FB.getScouterDocFromServer(myScouterId); }
+  catch (err) { recordAccountCheck(false); return; }
+  if (!accountSession || accountSession.scouterId !== myScouterId) return; // raced with a sign-out/switch meanwhile
+  recordAccountCheck(true);
+  handleScouterSelfUpdate(doc, myScouterId, mySessionId);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verifyAccountWithServer(); });
+window.addEventListener('online', verifyAccountWithServer);
+setInterval(verifyAccountWithServer, 2 * 60 * 1000);
 
 async function signUpAccount(nameRaw, usernameRaw, password) {
   const name = (nameRaw || '').trim();
@@ -7494,6 +7649,7 @@ function renderMeAccountCard() {
   document.getElementById('meAccountHint').textContent = accountSession
     ? `Signed in as ${accountSession.name} (@${accountSession.username})`
     : 'Not signed in.';
+  renderAccountCheckStatus();
 }
 // The Lead-role equivalent of the Me sheet's account card — a lead device
 // has #meBtn hidden entirely (see applyRoleUI()), so this is its ONLY way
@@ -7507,6 +7663,7 @@ function renderLeadAccountCard() {
     : 'Not signed in — sign in to approve/deactivate scouters and allow password resets.';
   document.getElementById('leadAccountSignInBtn').style.display = signedIn ? 'none' : '';
   document.getElementById('leadAccountSignOutBtn').style.display = signedIn ? '' : 'none';
+  renderAccountCheckStatus();
 }
 document.getElementById('leadAccountSignInBtn').addEventListener('click', showWhoAreYouScreen);
 document.getElementById('leadAccountSignOutBtn').addEventListener('click', async () => {
@@ -14646,6 +14803,7 @@ async function runSelfTests() {
     setInterval(retryPendingNotifications, 5 * 60 * 1000);
     retryPendingSessionEnd();
     maybeUpgradeLegacySession();
+    verifyAccountWithServer();
     retryPendingCheckIn();
     // Browser-mode liveness ping — installed sessions never expire, so
     // never need this (and the function itself is a no-op for them, via
