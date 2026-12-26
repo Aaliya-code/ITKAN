@@ -177,6 +177,30 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/authLinks/$(request.auth.uid))
         && myScouterId() == scouterId;
     }
+    // Permanent account deletion (the irreversible counterpart to
+    // Deactivate/Reactivate): an active lead may delete a SCOUTER
+    // account outright; only the OWNER may delete a LEAD account.
+    // Nobody can ever delete the owner's own docs, and nobody can
+    // delete their OWN account through this (Sign out already covers
+    // "I'm done with this device" — this is for removing SOMEONE ELSE).
+    // myId is computed once and reused for both the actor's own doc
+    // lookup and the self-delete check, rather than calling
+    // amActiveLead()/amActiveOwner() (each of which would do its OWN
+    // separate, redundant myScouterDoc() fetch) — same minimal-lookup
+    // discipline as the rest of this file, since this gets called
+    // independently by FOUR collections' allow delete in one batch
+    // (usernames/scouters/authLinks/sessions).
+    function canDeleteAccount(scouterId) {
+      let myId = myScouterId();
+      let actor = get(/databases/$(database)/documents/scouters/$(myId)).data;
+      let target = get(/databases/$(database)/documents/scouters/$(scouterId)).data;
+      return signedIn()
+        && exists(/databases/$(database)/documents/authLinks/$(request.auth.uid))
+        && isActiveLeadDoc(actor)
+        && target.isOwner == false
+        && (target.role == 'scouter' || actor.isOwner == true)
+        && myId != scouterId;
+    }
     // ONE SESSION PER ACCOUNT, FIRST SESSION WINS. "Active" means: the
     // session is installed (never expires on its own — an installed app
     // must keep working offline at an event with no way to heartbeat), OR
@@ -532,7 +556,10 @@ service cloud.firestore {
         && resetIsLiveFor(resource.data.scouterId)
         && resetBatchConsistent(resource.data.scouterId);
 
-      allow delete: if false;
+      // Permanent account deletion — see canDeleteAccount()'s own
+      // comment. Frees this exact username (lowercase, matching the
+      // doc ID) for signup again the moment this lands.
+      allow delete: if canDeleteAccount(resource.data.scouterId);
     }
 
     match /authLinks/{uid} {
@@ -552,7 +579,14 @@ service cloud.firestore {
           || (resetIsLiveFor(request.resource.data.scouterId) && resetBatchConsistent(request.resource.data.scouterId))
         );
 
-      allow update, delete: if false;
+      allow update: if false;
+      // Permanent account deletion — see canDeleteAccount()'s own
+      // comment. The underlying Firebase Auth login itself can't be
+      // deleted from the client (no Admin SDK on the free plan) — this
+      // just severs the link, so it can never resolve to a scouter
+      // account again; biobuzz.html's signup flow accounts for the
+      // leftover login separately (an automatic email-suffix retry).
+      allow delete: if canDeleteAccount(resource.data.scouterId);
     }
 
     match /resetRequests/{usernameLower} {
@@ -632,7 +666,12 @@ service cloud.firestore {
         || ownerPromoteDemoteOk(scouterId)
         || resetCompletionOk(scouterId);
 
-      allow delete: if false;
+      // Permanent account deletion — see canDeleteAccount()'s own
+      // comment above. The scouting data a scouter already saved on
+      // their own device is untouched (lives in that device's local
+      // IndexedDB/localStorage, never deleted from here) — only the
+      // account itself goes away.
+      allow delete: if canDeleteAccount(scouterId);
     }
 
     // sessions/{scouterId}  { secret, proof, proofAt }
@@ -692,7 +731,9 @@ service cloud.firestore {
 
       allow update: if sessionsUpdateOk(scouterId);
 
-      allow delete: if false;
+      // Permanent account deletion — see canDeleteAccount()'s own
+      // comment above.
+      allow delete: if canDeleteAccount(scouterId);
     }
   }
 }

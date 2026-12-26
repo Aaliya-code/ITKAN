@@ -1016,6 +1016,131 @@ await seedScouter('leadend3_uid', 'sc_leadend3', { username: 'leadend3_person', 
   record("ADVERSARIAL: the OLD secret can't be used to sign out again either, once already ended", oldSecretSignoutFailed);
 }
 
+// ══════════ Permanent account deletion (Delete account) ══════════
+// The irreversible counterpart to Deactivate/Reactivate. A full,
+// legitimate delete batch touches usernames/{usernameLower},
+// scouters/{scouterId}, authLinks/{uid}, sessions/{scouterId} (if a
+// secret exists), and resetRequests/{usernameLower} (if one exists —
+// already lead-deletable, unchanged).
+function deleteBatchFor(asUid, { username, scouterId, uid, includeSession = false, includeResetRequest = false }) {
+  const db = testEnv.authenticatedContext(asUid).firestore();
+  const batch = db.batch();
+  batch.delete(db.collection('usernames').doc(username));
+  batch.delete(db.collection('scouters').doc(scouterId));
+  batch.delete(db.collection('authLinks').doc(uid));
+  if (includeSession) batch.delete(db.collection('sessions').doc(scouterId));
+  if (includeResetRequest) batch.delete(db.collection('resetRequests').doc(username));
+  return batch.commit();
+}
+
+// 44. ADVERSARIAL: a non-lead scouter cannot delete anyone, not even
+// another scouter.
+await clearAll();
+await seedScouter('delA_uid', 'sc_delA', { username: 'delA' });
+await seedScouter('delTarget1_uid', 'sc_delTarget1', { username: 'delTarget1' });
+{
+  const failed = await (async () => { try { await deleteBatchFor('delA_uid', { username: 'deltarget1', scouterId: 'sc_delTarget1', uid: 'delTarget1_uid' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a non-lead scouter cannot delete any account', failed);
+}
+
+// 45. A regular (non-owner) lead CAN delete a scouter — full batch,
+// including an active session's secret AND a pending reset request.
+await clearAll();
+await seedScouter('delLead1_uid', 'sc_delLead1', { username: 'delLead1', role: 'lead', isOwner: false });
+await seedScouter('delTarget2_uid', 'sc_delTarget2', { username: 'delTarget2', sessionActive: true, sessionMode: 'installed', sessionId: 's1' });
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  await ctx.firestore().collection('resetRequests').doc('deltarget2').set({ requestedAt: new Date().toISOString() });
+});
+{
+  await assertSucceeds(deleteBatchFor('delLead1_uid', { username: 'deltarget2', scouterId: 'sc_delTarget2', uid: 'delTarget2_uid', includeSession: true, includeResetRequest: true }));
+  record('A regular lead can delete a scouter (full 5-part batch: usernames+scouters+authLinks+sessions+resetRequests)', true);
+}
+
+// 46. ADVERSARIAL: a regular (non-owner) lead cannot delete ANOTHER
+// lead account.
+await clearAll();
+await seedScouter('delLead2_uid', 'sc_delLead2', { username: 'delLead2', role: 'lead', isOwner: false });
+await seedScouter('delLeadTarget_uid', 'sc_delLeadTarget', { username: 'delLeadTarget', role: 'lead', isOwner: false });
+{
+  const failed = await (async () => { try { await deleteBatchFor('delLead2_uid', { username: 'delleadtarget', scouterId: 'sc_delLeadTarget', uid: 'delLeadTarget_uid' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a regular lead cannot delete another LEAD account (owner-only)', failed);
+}
+
+// 47. ADVERSARIAL: a regular (non-owner) lead cannot delete the owner.
+await clearAll();
+await seedScouter('delLead3_uid', 'sc_delLead3', { username: 'delLead3', role: 'lead', isOwner: false });
+await seedScouter('delOwner1_uid', 'sc_delOwner1', { username: 'delOwner1', role: 'lead', isOwner: true });
+{
+  const failed = await (async () => { try { await deleteBatchFor('delLead3_uid', { username: 'delowner1', scouterId: 'sc_delOwner1', uid: 'delOwner1_uid' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a regular lead cannot delete the owner', failed);
+}
+
+// 48. The OWNER can delete a lead account.
+await clearAll();
+await seedScouter('delOwner2_uid', 'sc_delOwner2', { username: 'delOwner2', role: 'lead', isOwner: true });
+await seedScouter('delLeadTarget2_uid', 'sc_delLeadTarget2', { username: 'delLeadTarget2', role: 'lead', isOwner: false });
+{
+  await assertSucceeds(deleteBatchFor('delOwner2_uid', { username: 'delleadtarget2', scouterId: 'sc_delLeadTarget2', uid: 'delLeadTarget2_uid' }));
+  record('The owner can delete a (non-owner) lead account', true);
+}
+
+// 49. ADVERSARIAL: the owner cannot delete themselves (or, by the same
+// rule, any other owner — there's only ever one, but the check is
+// identical either way).
+await clearAll();
+await seedScouter('delOwner3_uid', 'sc_delOwner3', { username: 'delOwner3', role: 'lead', isOwner: true });
+{
+  const failed = await (async () => { try { await deleteBatchFor('delOwner3_uid', { username: 'delowner3', scouterId: 'sc_delOwner3', uid: 'delOwner3_uid' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: the owner cannot delete the owner (even their own account)', failed);
+}
+
+// 50. ADVERSARIAL: a regular lead cannot delete THEMSELVES either.
+await clearAll();
+await seedScouter('delLead4_uid', 'sc_delLead4', { username: 'delLead4', role: 'lead', isOwner: false });
+{
+  const failed = await (async () => { try { await deleteBatchFor('delLead4_uid', { username: 'dellead4', scouterId: 'sc_delLead4', uid: 'delLead4_uid' }); return false; } catch (e) { return true; } })();
+  record('ADVERSARIAL: a lead cannot delete their own account through this', failed);
+}
+
+// 51. Deleting one account leaves every OTHER account completely
+// untouched.
+await clearAll();
+await seedScouter('delLead5_uid', 'sc_delLead5', { username: 'delLead5', role: 'lead', isOwner: false });
+await seedScouter('delTarget3_uid', 'sc_delTarget3', { username: 'delTarget3' });
+await seedScouter('bystander_uid', 'sc_bystander', { username: 'bystanderAcct' });
+{
+  await assertSucceeds(deleteBatchFor('delLead5_uid', { username: 'deltarget3', scouterId: 'sc_delTarget3', uid: 'delTarget3_uid' }));
+  let bystanderDoc, bystanderUsernameDoc, bystanderAuthLink;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    bystanderDoc = (await ctx.firestore().collection('scouters').doc('sc_bystander').get()).data();
+    bystanderUsernameDoc = (await ctx.firestore().collection('usernames').doc('bystanderacct').get()).data();
+    bystanderAuthLink = (await ctx.firestore().collection('authLinks').doc('bystander_uid').get()).data();
+  });
+  record('Deleting one account leaves an unrelated bystander account completely untouched', !!bystanderDoc && !!bystanderUsernameDoc && !!bystanderAuthLink, { bystanderDoc, bystanderUsernameDoc, bystanderAuthLink });
+}
+
+// 52. A freed username (from a deleted account) can be signed up again
+// — isFreshPendingScouter()/isUsernameConsistent() don't care that this
+// exact lowercase username existed before, only that it doesn't exist
+// RIGHT NOW.
+await clearAll();
+await seedScouter('delLead6_uid', 'sc_delLead6', { username: 'delLead6', role: 'lead', isOwner: false });
+await seedScouter('delTarget4_uid', 'sc_delTarget4', { username: 'reusableName' });
+{
+  await assertSucceeds(deleteBatchFor('delLead6_uid', { username: 'reusablename', scouterId: 'sc_delTarget4', uid: 'delTarget4_uid' }));
+  const newUid = 'reuse_new_uid';
+  const db = testEnv.authenticatedContext(newUid).firestore();
+  const batch = db.batch();
+  batch.set(db.collection('usernames').doc('reusablename'), { scouterId: 'sc_reused', uid: newUid, authEmail: 'reusablename.2@biobuzz.internal', createdAt: new Date().toISOString() });
+  batch.set(db.collection('authLinks').doc(newUid), { scouterId: 'sc_reused' });
+  batch.set(db.collection('scouters').doc('sc_reused'), {
+    name: 'Reused', username: 'reusableName', status: 'pending', role: 'scouter', isOwner: false,
+    sessionId: '', deviceId: '', sessionActive: false, resetRequested: false, resetRequestedAt: null, resetAllowed: false, createdAt: new Date().toISOString(),
+  });
+  await assertSucceeds(batch.commit());
+  record('A username freed by deleting the old account can be signed up again by someone new', true);
+}
+
 console.log('\n' + '='.repeat(70));
 const passCount = results.filter(r => r.pass).length;
 console.log(`FIRESTORE RULES TESTS: ${passCount}/${results.length} passed`);

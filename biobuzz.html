@@ -1020,6 +1020,29 @@
       }, () => {});
     },
     async leadUpdateScouter(scouterId, fields) { await updateDoc(doc(db, 'scouters', scouterId), fields); },
+    // Permanent, irreversible account removal (Deactivate/Reactivate
+    // stays the reversible option) — one atomic batch: usernames/
+    // {usernameLower}, scouters/{scouterId}, authLinks/{uid} (uid read
+    // from the usernames doc first — scouters itself never stores it),
+    // sessions/{scouterId}, and resetRequests/{usernameLower} if one
+    // happens to exist (delete() on a doc that doesn't is a harmless
+    // no-op, no need to check first). The rules gate every one of these
+    // independently (canDeleteAccount()) — this just builds the shape a
+    // legitimate call sends; a denied actor gets nothing from attempting
+    // it. The underlying Firebase Auth login can't be deleted from here
+    // (see signUpAccount()'s own comment on the resulting leftover-login
+    // retry) — frees the USERNAME, not the login itself.
+    async deleteAccountPermanently(scouterId, usernameLower) {
+      const unameSnap = await getDoc(doc(db, 'usernames', usernameLower));
+      const uid = unameSnap.exists() ? unameSnap.data().uid : null;
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'usernames', usernameLower));
+      batch.delete(doc(db, 'scouters', scouterId));
+      if (uid) batch.delete(doc(db, 'authLinks', uid));
+      batch.delete(doc(db, 'sessions', scouterId));
+      batch.delete(doc(db, 'resetRequests', usernameLower));
+      await batch.commit();
+    },
     // merge: true — this doc can be independently created by whichever
     // side (student or lead) acts first, and a plain setDoc() would
     // otherwise silently wipe out whatever the OTHER side had already
@@ -6861,7 +6884,15 @@ window.addEventListener('pagehide', () => {
 // have changed or gone null out from under it.
 function handleScouterSelfUpdate(doc, myScouterId, mySessionId) {
   if (!accountSession || accountSession.scouterId !== myScouterId) return;
-  if (!doc || doc.status === 'deactivated' || doc.status === 'denied') {
+  if (!doc) {
+    // The lead permanently deleted this account (deleteAccountPermanently())
+    // — the doc itself is gone, not just deactivated.
+    endAccountSession();
+    showWhoAreYouScreen();
+    showToast('This account no longer exists.', true);
+    return;
+  }
+  if (doc.status === 'deactivated' || doc.status === 'denied') {
     endAccountSession();
     showWhoAreYouScreen(); // never leave the device sitting on the main screen signed out
     showToast('You have been signed out (account deactivated).', true);
@@ -6922,10 +6953,17 @@ function startSessionWatcher() {
     // module script's own isWebKit/browserLocalPersistence comments) —
     // left alone, this device would sit signed in, fully blind to any
     // future server change, forever. Re-establishing it is cheap and
-    // correct even for a transient blip; verifyAccountWithServer()'s
-    // periodic/triggered backstop below covers it regardless of whether
-    // this retry itself ever lands.
+    // correct even for a transient blip.
+    //   Also run verifyAccountWithServer() right now rather than wait
+    // for its own periodic/triggered schedule: permission-denied here
+    // is ALSO exactly what a permanently deleted account's own device
+    // sees (deleteAccountPermanently() removes its authLinks/{uid} link
+    // too, so even a clean re-read can never come back as a plain
+    // "doc is null" for that account again) — verifyAccountWithServer()
+    // is where it's actually SAFE to act on that (it confirms Auth
+    // itself is fine first), so this just asks it to check sooner.
     recordAccountCheck(false);
+    verifyAccountWithServer();
     if (_sessionWatcherRetryTimer) clearTimeout(_sessionWatcherRetryTimer);
     _sessionWatcherRetryTimer = setTimeout(() => {
       if (accountSession && accountSession.scouterId === myScouterId) startSessionWatcher();
@@ -6995,7 +7033,26 @@ async function verifyAccountWithServer() {
   }
   let doc;
   try { doc = await window.FB.getScouterDocFromServer(myScouterId); }
-  catch (err) { recordAccountCheck(false); return; }
+  catch (err) {
+    if (err && err.code === 'permission-denied') {
+      // Auth is confirmed fine (currentUid already matched, just
+      // above — this isn't the restoration race watchScouterDoc's own
+      // error handling exists for) — reading OUR OWN scouter doc can
+      // only still be denied if our own authLinks/{uid} link is ALSO
+      // gone, which deleteAccountPermanently() removes in the exact
+      // same batch as the scouters doc itself. A deleted account's own
+      // device never gets a clean "doc is null" read once that happens
+      // (isOwnScouterId()/amActiveLead() both require that link to
+      // exist) — this is the one place that's actually detectable.
+      recordAccountCheck(false);
+      endAccountSession();
+      showWhoAreYouScreen();
+      showToast('This account no longer exists.', true);
+      return;
+    }
+    recordAccountCheck(false);
+    return;
+  }
   if (!accountSession || accountSession.scouterId !== myScouterId) return; // raced with a sign-out/switch meanwhile
   recordAccountCheck(true);
   handleScouterSelfUpdate(doc, myScouterId, mySessionId);
@@ -7014,10 +7071,25 @@ async function signUpAccount(nameRaw, usernameRaw, password) {
   try {
     if (await window.FB.getUsernameDoc(uname)) return { ok: false, error: 'That username is taken.' };
   } catch (err) { return { ok: false, error: 'Needs internet — try again when online.' }; }
-  const authEmail = `${uname}.1@${window.FB.INTERNAL_DOMAIN}`;
-  let uid;
-  try { uid = await window.FB.createAccount(authEmail, password); }
-  catch (err) { return { ok: false, error: err && err.code === 'auth/email-already-in-use' ? 'That username is taken.' : 'Sign-up failed — check your connection and try again.' }; }
+  // getUsernameDoc() above already confirmed this username is genuinely
+  // free (no usernames/ doc) — so auth/email-already-in-use here can
+  // only mean ONE thing: a leftover Firebase Auth login from a
+  // PERMANENTLY DELETED account that used to hold this exact username
+  // (Delete account severs the usernames/scouters/authLinks docs, but
+  // the underlying Auth login itself can't be deleted client-side on
+  // the free plan — no Admin SDK/Cloud Functions). Retry with the next
+  // suffix, invisible to the user; stop at a generous bound rather than
+  // looping forever on some unrelated, persistent failure.
+  let uid, authEmail;
+  for (let gen = 1; gen <= 20; gen++) {
+    authEmail = `${uname}.${gen}@${window.FB.INTERNAL_DOMAIN}`;
+    try { uid = await window.FB.createAccount(authEmail, password); break; }
+    catch (err) {
+      if (err && err.code === 'auth/email-already-in-use') continue;
+      return { ok: false, error: 'Sign-up failed — check your connection and try again.' };
+    }
+  }
+  if (!uid) return { ok: false, error: 'Sign-up failed — check your connection and try again.' };
   const scouterId = genShortId();
   try {
     await window.FB.createSignupDocs({ uid, scouterId, username: uname, usernameDisplay: username, name, authEmail });
@@ -9046,6 +9118,16 @@ function scouterRowHtml(a) {
         : `<button class="btn btn-secondary btn-sm" data-scouter-promote="${esc(a.id)}">Promote to lead</button>`);
     }
   }
+  // Permanent deletion — Deactivate/Reactivate stays the reversible
+  // option for everything else. Never the owner, never yourself (Sign
+  // out already covers "I'm done with this device"), and a LEAD account
+  // only for the owner — hiding it otherwise avoids a confusing
+  // permission-denied for a non-owner lead who'd otherwise see it (the
+  // rules enforce all of this regardless; this is just matching UI to
+  // what would actually be allowed).
+  if (!a.isOwner && (!accountSession || a.id !== accountSession.scouterId) && (a.role !== 'lead' || amActiveOwnerLocal())) {
+    actions.push(`<button class="btn btn-secondary btn-sm" data-scouter-delete="${esc(a.id)}">Delete account</button>`);
+  }
   return `
     <div class="review-row" data-scouter-row="${esc(a.id)}" style="flex-direction:column;align-items:stretch;gap:6px;">
       <div style="display:flex;justify-content:space-between;gap:8px;"><b>${esc(a.name || '(unnamed)')}${a.isOwner ? ' 👑' : a.role === 'lead' ? ' (lead)' : ''}</b><span class="hint">@${esc(a.username || '')}</span></div>
@@ -9219,6 +9301,23 @@ function renderScoutersScreen() {
   root.querySelectorAll('[data-scouter-demote]').forEach(b => b.addEventListener('click', async () => {
     if (!confirm('Demote this lead back to scouter?')) return;
     await window.FB.leadUpdateScouter(b.dataset.scouterDemote, { role: 'scouter' });
+  }));
+  // Permanent deletion — two confirmations, same escalating pattern as
+  // the device-wipe flow (a plain confirm(), then type the exact
+  // username back): the point is to make genuinely accidental deletion
+  // close to impossible, since this one can't be undone the way
+  // Deactivate can.
+  root.querySelectorAll('[data-scouter-delete]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.scouterDelete;
+    const a = _latestScouters.find(x => x.id === id);
+    if (!a) return;
+    if (!confirm(`Permanently delete ${a.name} (@${a.username})?\n\nTheir username becomes free to use again. Their scouting data already on devices is kept.`)) return;
+    const typed = prompt(`Type their username (${a.username}) to confirm:`);
+    if (normUsername(typed || '') !== normUsername(a.username)) { showToast('Account deletion cancelled', true); return; }
+    try {
+      await window.FB.deleteAccountPermanently(id, normUsername(a.username));
+      showToast(`${a.name} (@${a.username}) deleted.`);
+    } catch (err) { showToast('Could not delete — check your connection and try again.', true); }
   }));
   root.querySelectorAll('[data-checkin-toggle]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.checkinToggle;

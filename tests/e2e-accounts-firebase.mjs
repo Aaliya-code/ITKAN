@@ -200,6 +200,23 @@ async function leadAllowResetAndGetCode(leadPage, username) {
   if (!match) throw new Error('Could not find an 8-digit code in any dialog: ' + captured);
   return match[1];
 }
+// Two dialogs in sequence: confirm() (the warning), then prompt() (type
+// the username back). typedConfirmation defaults to the real username
+// (the "this actually works" path) — pass a wrong value to exercise
+// cancellation instead.
+async function leadDeleteAccount(leadPage, username, typedConfirmation = username) {
+  await leadPage.click('nav button[data-page="export"]');
+  await leadPage.waitForTimeout(100);
+  await leadPage.click('#openScoutersBtn');
+  await leadPage.waitForTimeout(200);
+  leadPage.removeAllListeners('dialog');
+  leadPage.on('dialog', d => { if (d.type() === 'prompt') d.accept(typedConfirmation); else d.accept(); });
+  await leadPage.locator('#scoutersOverlay .review-row', { hasText: `@${username}` }).locator('[data-scouter-delete]').click();
+  await leadPage.waitForTimeout(400);
+  leadPage.removeAllListeners('dialog');
+  leadPage.on('dialog', d => d.accept());
+  await leadPage.click('#scoutersCloseBtn');
+}
 
 try {
   // ══════════ Lead device: sign in as the seeded owner (via the universal
@@ -835,6 +852,127 @@ try {
 
     record('checkin-order', 'No page errors on the check-in-order device', choErrors.length === 0, choErrors);
   }
+
+  // ══════════ Delete account (permanent) ══════════
+  // Sign up + approve, leave the device signed in, then the owner
+  // deletes them. Once the delete batch also removes the TARGET's own
+  // authLinks/{uid}, re-reading its scouter doc (live listener re-
+  // evaluation OR a fresh read) comes back permission-denied, not a
+  // clean "doc is null" — so the live listener alone just keeps
+  // retrying (correctly — that's the SAME retry-don't-sign-out behavior
+  // the real-device WebKit fix needs for a genuinely transient Auth
+  // race, and this function can't tell the two apart on its own).
+  // verifyAccountWithServer() is where that gets resolved: it already
+  // confirmed Auth itself is fine before reading, so a permission-denied
+  // there is unambiguous — see its own comment. Explicitly trigger it
+  // (same as a tab regaining focus or reconnecting would) rather than
+  // wait out its up-to-2-minute periodic schedule.
+  const { page: delTarget1 } = await newPage();
+  await signUp(delTarget1, { name: 'Del Target One', username: 'del_target1', password: 'DelPass123' });
+  await leadApprove(lead, 'del_target1');
+  await delTarget1.waitForTimeout(600);
+  const delTarget1SignedIn = await delTarget1.evaluate(() => !!accountSession);
+  await leadDeleteAccount(lead, 'del_target1');
+  await delTarget1.evaluate(() => verifyAccountWithServer());
+  await delTarget1.waitForTimeout(600);
+  const delTarget1AfterDelete = await delTarget1.evaluate(() => ({ hasSession: !!accountSession, overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none' }));
+  let delTarget1DocsGone;
+  // Read by querying usernames/ directly (scouterId isn't known to this
+  // script without it) — a lowercase-username doc lookup is enough to
+  // confirm the delete actually landed.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const unameSnap = await ctx.firestore().collection('usernames').doc('del_target1').get();
+    delTarget1DocsGone = !unameSnap.exists;
+  });
+  record('delete-account', "The signed-in target device is signed out once verifyAccountWithServer() (the account-check backstop) sees the account is gone", delTarget1SignedIn && !delTarget1AfterDelete.hasSession && delTarget1AfterDelete.overlayShown, { delTarget1SignedIn, delTarget1AfterDelete });
+
+  // The SAME thing, but WITHOUT ever explicitly calling
+  // verifyAccountWithServer() — startSessionWatcher()'s own live-
+  // listener error handler now triggers it automatically the moment the
+  // listener itself errors (permission-denied, since the target's
+  // authLinks is also gone), rather than waiting for the periodic/
+  // foreground/online schedule. This is the actual, automatic
+  // production path; the test above exercises the backstop in
+  // isolation.
+  const { page: delTarget1b } = await newPage();
+  await signUp(delTarget1b, { name: 'Del Target One B', username: 'del_target1b', password: 'DelPass123' });
+  await leadApprove(lead, 'del_target1b');
+  await delTarget1b.waitForTimeout(600);
+  await leadDeleteAccount(lead, 'del_target1b');
+  await delTarget1b.waitForTimeout(2500); // no explicit trigger — the live listener's own error handler should do it
+  const delTarget1bAfterDelete = await delTarget1b.evaluate(() => ({ hasSession: !!accountSession, overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none' }));
+  record('delete-account', "The automatic path (no explicit trigger) also signs the device out once the live listener's own error handler reacts to the deletion", !delTarget1bAfterDelete.hasSession && delTarget1bAfterDelete.overlayShown, delTarget1bAfterDelete);
+  record('delete-account', 'usernames/{username} is actually gone after the delete batch lands', delTarget1DocsGone, { delTarget1DocsGone });
+
+  // The freed username can be signed up again — this is the ENTIRE point
+  // of the automatic email-suffix retry (the old Firebase Auth login for
+  // del_target1.1@... still exists and can't be deleted client-side; a
+  // naive second signup would otherwise fail with "that username is
+  // taken" even though usernames/del_target1 is genuinely gone).
+  const { page: delTarget1Reused } = await newPage();
+  await signUp(delTarget1Reused, { name: 'Del Target One Reused', username: 'del_target1', password: 'ReusePass123' });
+  const delTarget1ReusedMode = await delTarget1Reused.evaluate(() => wayMode);
+  record('delete-account', 'A freed username can be signed up again (exercising the automatic email-suffix retry)', delTarget1ReusedMode === 'pending', { delTarget1ReusedMode });
+
+  // Cancelled deletion (wrong typed confirmation) leaves the account
+  // completely intact.
+  const { page: delTarget2 } = await newPage();
+  await signUp(delTarget2, { name: 'Del Target Two', username: 'del_target2', password: 'DelPass123' });
+  await leadApprove(lead, 'del_target2');
+  await delTarget2.waitForTimeout(600);
+  await leadDeleteAccount(lead, 'del_target2', 'not_the_right_username');
+  let delTarget2StillExists;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const unameSnap = await ctx.firestore().collection('usernames').doc('del_target2').get();
+    delTarget2StillExists = unameSnap.exists;
+  });
+  record('delete-account', 'A wrong typed confirmation cancels the deletion — the account is untouched', delTarget2StillExists, { delTarget2StillExists });
+
+  // A regular (non-owner) lead cannot even SEE the delete button on
+  // another lead's row (UI matches what the rules actually allow), but
+  // CAN see and use it on a scouter's row.
+  const delNonOwnerLeadUid = await adminCreateAuthUser('del_nonowner_lead.1@biobuzz-accounts.internal', 'NonOwnerPass1');
+  await adminSeedFirestore(delNonOwnerLeadUid, 'sc_del_nonowner_lead', { username: 'del_nonowner_lead', name: 'Non Owner Lead', role: 'lead', isOwner: false });
+  const { page: nonOwnerLead } = await newPage();
+  await signIn(nonOwnerLead, { username: 'del_nonowner_lead', password: 'NonOwnerPass1' });
+  await nonOwnerLead.click('#wayDoneBtn').catch(() => {});
+  await nonOwnerLead.waitForTimeout(200);
+  // Signing into a LEAD account doesn't unlock this DEVICE's own
+  // deviceRole (a separate, local-only PIN gate) — without this, the
+  // Export nav tab (and so the Scouters screen) stays hidden.
+  await (async () => {
+    const box = await nonOwnerLead.locator('#headerTitle').boundingBox();
+    await nonOwnerLead.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await nonOwnerLead.mouse.down();
+    await nonOwnerLead.waitForTimeout(1200);
+    await nonOwnerLead.mouse.up();
+  })();
+  await nonOwnerLead.fill('#pinInput', '8462');
+  await nonOwnerLead.click('#pinSubmitBtn');
+  await nonOwnerLead.waitForTimeout(200);
+  const { page: delTarget3 } = await newPage();
+  await signUp(delTarget3, { name: 'Del Target Three', username: 'del_target3', password: 'DelPass123' });
+  await leadApprove(lead, 'del_target3');
+  await delTarget3.waitForTimeout(600);
+  await nonOwnerLead.click('nav button[data-page="export"]');
+  await nonOwnerLead.waitForTimeout(100);
+  await nonOwnerLead.click('#openScoutersBtn');
+  await nonOwnerLead.waitForTimeout(300);
+  const deleteButtonOnScouterRow = await nonOwnerLead.locator('#scoutersOverlay .review-row', { hasText: '@del_target3' }).locator('[data-scouter-delete]').count();
+  const deleteButtonOnOwnerRow = await nonOwnerLead.locator('#scoutersOverlay .review-row', { hasText: '@owner1' }).locator('[data-scouter-delete]').count();
+  await nonOwnerLead.click('#scoutersCloseBtn');
+  record('delete-account', "A non-owner lead sees the Delete button on a scouter's row but NOT on the owner's row", deleteButtonOnScouterRow === 1 && deleteButtonOnOwnerRow === 0, { deleteButtonOnScouterRow, deleteButtonOnOwnerRow });
+
+  // The owner CAN delete a lead account end to end.
+  const ownerDeletesLeadUid = await adminCreateAuthUser('del_lead_target.1@biobuzz-accounts.internal', 'LeadTargetPass1');
+  await adminSeedFirestore(ownerDeletesLeadUid, 'sc_del_lead_target', { username: 'del_lead_target', name: 'Lead To Delete', role: 'lead', isOwner: false });
+  await leadDeleteAccount(lead, 'del_lead_target');
+  let delLeadTargetGone;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const unameSnap = await ctx.firestore().collection('usernames').doc('del_lead_target').get();
+    delLeadTargetGone = !unameSnap.exists;
+  });
+  record('delete-account', 'The owner can delete a lead account end to end through the real UI', delLeadTargetGone, { delLeadTargetGone });
 
   record('errors', 'No page errors on the lead device', leadErrors.length === 0, leadErrors);
   record('errors', 'No page errors on Mia\'s device', miaErrors.length === 0, miaErrors);
