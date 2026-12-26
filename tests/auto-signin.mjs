@@ -44,6 +44,14 @@ export function installAutoSignIn(browser, { role = 'scouter', name = 'E2E Auto'
         || window.navigator.standalone === true;
       const store = isInstalled ? window.localStorage : window.sessionStorage;
       try { store.setItem(key, JSON.stringify(session)); } catch (e) {}
+      // This session is never backed by a real Firebase Auth sign-in at
+      // all (that's the whole point — speed, and no emulator needed for
+      // UI-only tests) — biobuzz.html's verifyAccountWithServer() checks
+      // this flag and skips itself, since otherwise it would (correctly,
+      // for a REAL app) treat "accountSession exists but Auth doesn't"
+      // as the exact production bug it exists to catch, and sign every
+      // such page right back out.
+      window.__e2eFakeSession = true;
     }, { key: LS_ACCOUNT_SESSION, session: { scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role, isOwner: role === 'lead' } });
     return ctx;
   };
