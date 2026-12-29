@@ -276,12 +276,13 @@ async function scoutMatch(page, { team, alliance, station, matchNumber, inp }) {
   await drawPath(page, alliance);
   if (inp.leave) await page.click('[data-toggle="leave"]');
   if (inp.autoPark) await page.click('[data-toggle="autoPark"]');
+  // Alliance Auto Tips card (moved here from Teleop) only shows for
+  // Red1/Blue1 — both A and B are station 1, so it's always present here.
+  await clickStepper(page, 'autoTips', inp.autoTips);
   await goScoutStep(page, 'teleop');
   if (inp.teleopPark) await page.click('[data-toggle="teleopPark"]');
   await clickStepper(page, 'teleopFlowerMade', inp.flowerMade);
   await clickStepper(page, 'ownGarden', inp.garden);
-  // Alliance tips card only shows for Red1/Blue1 — both A and B are station 1, so it's always present here.
-  await clickStepper(page, 'autoTips', inp.autoTips);
   await clickStepper(page, 'teleopTips', inp.teleopTips);
   await goScoutStep(page, 'endgame');
   if (inp.card) await page.click(`#cardRow button[data-val="${inp.card}"]`);
