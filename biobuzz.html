@@ -1269,6 +1269,14 @@
         <p class="hint" style="text-align:center">🔴 Red wall = left &nbsp;·&nbsp; 🔵 Blue wall = right &nbsp;·&nbsp; HIVE is center</p>
         <p class="hint" id="startWarning" style="display:none;color:var(--yellow);text-align:center;font-weight:700;margin-top:6px"></p>
       </div>
+      <div class="card" id="allianceAutoTipsCard" style="display:none;">
+        <div class="card-title">Alliance — Auto Hive Tips</div>
+        <div class="hint" style="margin-bottom:10px;">Shown because your station is Red 1 / Blue 1 — enter this for your WHOLE alliance, not just this robot.</div>
+        <div class="stepper-row">
+          <div><span class="sname">Auto Tips</span><span class="spoints">HIVE tips completed during Auto · 20 pts ea.</span></div>
+          <div class="stepper" data-stepper="autoTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
+        </div>
+      </div>
     </div>
 
     <!-- STEP: TELEOP -->
@@ -1293,12 +1301,8 @@
         </div>
       </div>
       <div class="card" id="allianceTipsCard" style="display:none;">
-        <div class="card-title">Alliance — Hive Tips</div>
+        <div class="card-title">Alliance — Teleop Hive Tips</div>
         <div class="hint" style="margin-bottom:10px;">Shown because your station is Red 1 / Blue 1 — enter this for your WHOLE alliance, not just this robot.</div>
-        <div class="stepper-row">
-          <div><span class="sname">Auto Tips</span><span class="spoints">HIVE tips completed during Auto · 20 pts ea.</span></div>
-          <div class="stepper" data-stepper="autoTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
-        </div>
         <div class="stepper-row">
           <div><span class="sname">Teleop Tips</span><span class="spoints">HIVE tips completed during Teleop · 20 pts ea.</span></div>
           <div class="stepper" data-stepper="teleopTips"><button data-d="-1">−</button><span class="val">0</span><button data-d="1">+</button></div>
@@ -3590,10 +3594,11 @@ function renderReviewScreen() {
     <div class="card">
       <div class="card-title">Key Counts</div>
       <div class="review-row"><span class="k">Auto Hive</span><span>${Number(draft.autoHiveMade)||0} launched</span></div>
+      ${(station === 'Red 1' || station === 'Blue 1') ? `<div class="review-row"><span class="k">Auto Tips (alliance)</span><span>${Number(draft.autoTips)||0}</span></div>` : ''}
       <div class="review-row"><span class="k">Teleop Hive</span><span>${Number(draft.teleopHiveMade)||0} launched</span></div>
       <div class="review-row"><span class="k">Flower</span><span>${Number(draft.teleopFlowerMade)||0} placed</span></div>
       <div class="review-row"><span class="k">Own Garden</span><span>${Number(draft.ownGarden)||0} placed</span></div>
-      ${(station === 'Red 1' || station === 'Blue 1') ? `<div class="review-row"><span class="k">Alliance Tips (auto/teleop)</span><span>${Number(draft.autoTips)||0} / ${Number(draft.teleopTips)||0}</span></div>` : ''}
+      ${(station === 'Red 1' || station === 'Blue 1') ? `<div class="review-row"><span class="k">Teleop Tips (alliance)</span><span>${Number(draft.teleopTips)||0}</span></div>` : ''}
     </div>
     <div class="card">
       <div class="card-title">Card, Defense &amp; Breakdown</div>
@@ -7814,8 +7819,11 @@ document.getElementById('meSendQrBtn').addEventListener('click', () => {
 // Alliance tips are only meaningful from whichever scout is tracking the
 // WHOLE alliance's hive tips — by convention, Red 1 / Blue 1.
 function renderAllianceTipsVisibility() {
-  const card = document.getElementById('allianceTipsCard');
-  if (card) card.style.display = (station === 'Red 1' || station === 'Blue 1') ? 'block' : 'none';
+  const display = (station === 'Red 1' || station === 'Blue 1') ? 'block' : 'none';
+  const autoCard = document.getElementById('allianceAutoTipsCard');
+  if (autoCard) autoCard.style.display = display;
+  const teleopCard = document.getElementById('allianceTipsCard');
+  if (teleopCard) teleopCard.style.display = display;
 }
 renderAllianceTipsVisibility();
 
@@ -12407,22 +12415,25 @@ async function runSelfTests() {
       record('Match form shows only the listed fields', pass, JSON.stringify({ removedStillPresent, keptMissing }));
     } catch (err) { record('Match form shows only the listed fields', false, err.message); }
 
-    // Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1.
+    // Alliance tips cards (Auto step's autoTips card AND Teleop step's
+    // teleopTips card, split from the one card they used to share)
+    // hidden for Red2/Blue2, shown for Red1/Blue1 — both, together.
     try {
       const savedStation = station;
+      const bothDisplay = () => [document.getElementById('allianceAutoTipsCard').style.display, document.getElementById('allianceTipsCard').style.display];
       station = 'Red 2'; renderAllianceTipsVisibility();
-      const hiddenForRed2 = document.getElementById('allianceTipsCard').style.display === 'none';
+      const hiddenForRed2 = bothDisplay().every(d => d === 'none');
       station = 'Red 1'; renderAllianceTipsVisibility();
-      const shownForRed1 = document.getElementById('allianceTipsCard').style.display === 'block';
+      const shownForRed1 = bothDisplay().every(d => d === 'block');
       station = 'Blue 2'; renderAllianceTipsVisibility();
-      const hiddenForBlue2 = document.getElementById('allianceTipsCard').style.display === 'none';
+      const hiddenForBlue2 = bothDisplay().every(d => d === 'none');
       station = 'Blue 1'; renderAllianceTipsVisibility();
-      const shownForBlue1 = document.getElementById('allianceTipsCard').style.display === 'block';
+      const shownForBlue1 = bothDisplay().every(d => d === 'block');
       const pass = hiddenForRed2 && shownForRed1 && hiddenForBlue2 && shownForBlue1;
-      record('Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1', pass, JSON.stringify({ hiddenForRed2, shownForRed1, hiddenForBlue2, shownForBlue1 }));
+      record('Alliance tips cards (auto + teleop) hidden for Red2/Blue2, shown for Red1/Blue1', pass, JSON.stringify({ hiddenForRed2, shownForRed1, hiddenForBlue2, shownForBlue1 }));
       station = savedStation;
       renderAllianceTipsVisibility();
-    } catch (err) { record('Alliance tips card hidden for Red2/Blue2, shown for Red1/Blue1', false, err.message); }
+    } catch (err) { record('Alliance tips cards (auto + teleop) hidden for Red2/Blue2, shown for Red1/Blue1', false, err.message); }
 
     // Defense Quality is forced to N/A and locked when Played Defense is off,
     // and genuinely clickable again (not just unlocked in name) once it's on.
