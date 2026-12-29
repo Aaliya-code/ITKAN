@@ -6947,6 +6947,15 @@ let _sessionWatcherRetryTimer = null;
 function startSessionWatcher() {
   stopSessionWatcher();
   if (!accountSession) return;
+  // tests/auto-signin.mjs's fake sessions have no real Firebase Auth
+  // sign-in at all — a live listener for one would always fail
+  // (permission-denied) and, worse, retry forever every 10s (the retry
+  // timer's own "accountSession still set" check never resolves false
+  // for a fake session the way it would for a real, genuinely-invalid
+  // one via verifyAccountWithServer() clearing it) — pure background
+  // noise for a UI-only test that was never going to reach Firestore
+  // anyway. See verifyAccountWithServer()'s own comment on this flag.
+  if (window.__e2eFakeSession) return;
   const myScouterId = accountSession.scouterId, mySessionId = accountSession.sessionId;
   _sessionUnsub = window.FB.watchScouterDoc(myScouterId, (doc, fromCache) => {
     if (fromCache) return;
