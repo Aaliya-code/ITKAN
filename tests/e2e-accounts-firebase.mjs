@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
+import { installGotoRetry } from './goto-retry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_URL = process.env.BIOBUZZ_TEST_URL || 'http://localhost:8099/biobuzz.html';
@@ -84,7 +85,7 @@ await testEnv.clearFirestore();
 const ownerUid = await adminCreateAuthUser('owner1.1@biobuzz-accounts.internal', 'OwnerPass123');
 await adminSeedFirestore(ownerUid, 'sc_owner', { username: 'owner1', name: 'Owner Lead', role: 'lead', isOwner: true });
 
-const browser = installMailerGuard(await chromium.launch());
+const browser = installGotoRetry(installMailerGuard(await chromium.launch()));
 // Playwright has no built-in way to emulate PWA display-mode — this
 // patches window.matchMedia so '(display-mode: standalone)' reports true
 // BEFORE the page's own scripts ever run, which is all isStandaloneApp()

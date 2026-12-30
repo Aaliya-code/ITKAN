@@ -35,6 +35,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard } from './mailer-guard.mjs';
+import { installGotoRetry } from './goto-retry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_URL = process.env.BIOBUZZ_TEST_URL || 'http://localhost:8099/biobuzz.html';
@@ -259,7 +260,7 @@ async function runProfile(browser, device, profileLabel) {
 }
 
 try {
-  const browser = installMailerGuard(await webkit.launch());
+  const browser = installGotoRetry(installMailerGuard(await webkit.launch()));
   await runProfile(browser, devices['iPad (gen 7)'], 'WebKit iPad');
   await runProfile(browser, devices['iPhone 13'], 'WebKit iPhone');
   await browser.close();

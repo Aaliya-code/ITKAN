@@ -29,6 +29,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installAutoSignIn } from './auto-signin.mjs';
+import { installGotoRetry } from './goto-retry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -300,7 +301,7 @@ const DUMMY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
 const DUMMY_PNG_PATH = path.join(__dirname, 'dummy.png');
 fs.writeFileSync(DUMMY_PNG_PATH, DUMMY_PNG);
 
-const browser = installAutoSignIn(installMailerGuard(await chromium.launch()));
+const browser = installGotoRetry(installAutoSignIn(installMailerGuard(await chromium.launch())));
 const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
 const aCtx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
 const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6 });
@@ -315,9 +316,10 @@ for (const [label, page] of [['LEAD', lead], ['A', a], ['B', b]]) {
 
 try {
   console.log('=== Loading all three devices ===');
-  await lead.goto(LIVE_URL, { waitUntil: 'networkidle' });
-  await a.goto(LIVE_URL, { waitUntil: 'networkidle' });
-  await b.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await lead.goto(LIVE_URL, { waitUntil: 'load' });
+  await a.goto(LIVE_URL, { waitUntil: 'load' });
+  await b.goto(LIVE_URL, { waitUntil: 'load' });
+  await Promise.all([lead.waitForTimeout(300), a.waitForTimeout(300), b.waitForTimeout(300)]);
 
   // ══════════ STEP 1 ══════════
   console.log('\n=== STEP 1: fresh devices, PIN flow ===');
@@ -439,7 +441,7 @@ try {
   await shot(a, '01b_scout_notsetup_820');
   const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const desktop = await desktopCtx.newPage();
-  await desktop.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await desktop.goto(LIVE_URL, { waitUntil: 'load' });
   await desktop.waitForTimeout(300);
   await shot(desktop, '01b_scout_notsetup_1440_desktop');
   await desktopCtx.close();
@@ -595,7 +597,7 @@ try {
   const pageErrorsCov = [];
   cov.on('pageerror', err => pageErrorsCov.push(err.message));
   cov.on('dialog', defaultDialogHandler);
-  await cov.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await cov.goto(LIVE_URL, { waitUntil: 'load' });
   await cov.waitForTimeout(300);
   await cov.click('nav button[data-page="scout"]');
   await cov.waitForTimeout(150);
@@ -682,7 +684,7 @@ try {
     const icErrors = [];
     ic.on('pageerror', err => icErrors.push(err.message));
     ic.on('dialog', defaultDialogHandler);
-    await ic.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await ic.goto(LIVE_URL, { waitUntil: 'load' });
     await ic.waitForTimeout(300);
     await enterLeadMode(ic, '8462');
     await ic.click('nav button[data-page="export"]');
@@ -871,7 +873,7 @@ try {
     const p2Errors = [];
     p2.on('pageerror', err => p2Errors.push(err.message));
     p2.on('dialog', defaultDialogHandler);
-    await p2.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await p2.goto(LIVE_URL, { waitUntil: 'load' });
     await p2.waitForTimeout(300);
     await enterLeadMode(p2, '8462');
     await p2.click('nav button[data-page="export"]');
@@ -1061,8 +1063,8 @@ try {
     scout3.on('pageerror', err => e4eErrors.push('scout: ' + err.message));
     lead3.on('dialog', defaultDialogHandler);
     scout3.on('dialog', defaultDialogHandler);
-    await lead3.goto(LIVE_URL, { waitUntil: 'networkidle' });
-    await scout3.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead3.goto(LIVE_URL, { waitUntil: 'load' });
+    await scout3.goto(LIVE_URL, { waitUntil: 'load' });
     await lead3.waitForTimeout(300);
     await scout3.waitForTimeout(300);
     await enterLeadMode(lead3, '8462');
@@ -1334,7 +1336,7 @@ try {
     const reloadErrors = [];
     reloadPage.on('pageerror', err => reloadErrors.push(err.message));
     reloadPage.on('dialog', defaultDialogHandler);
-    await reloadPage.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await reloadPage.goto(LIVE_URL, { waitUntil: 'load' });
     await reloadPage.waitForTimeout(500);
     record('4E', 'A page load with checkpoints already saved from a previous session never crashes (TDZ-class hazard)', reloadErrors.length === 0, reloadErrors);
     await reloadCtx.close();
@@ -1357,8 +1359,8 @@ try {
     scout4f.on('pageerror', err => e4fErrors.push('scout: ' + err.message));
     lead4f.on('dialog', defaultDialogHandler);
     scout4f.on('dialog', defaultDialogHandler);
-    await lead4f.goto(LIVE_URL, { waitUntil: 'networkidle' });
-    await scout4f.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead4f.goto(LIVE_URL, { waitUntil: 'load' });
+    await scout4f.goto(LIVE_URL, { waitUntil: 'load' });
     await lead4f.waitForTimeout(300);
     await scout4f.waitForTimeout(300);
     await enterLeadMode(lead4f, '8462');
@@ -1470,8 +1472,8 @@ try {
     scout4g.on('pageerror', err => e4gErrors.push('scout: ' + err.message));
     lead4g.on('dialog', defaultDialogHandler);
     scout4g.on('dialog', defaultDialogHandler);
-    await lead4g.goto(LIVE_URL, { waitUntil: 'networkidle' });
-    await scout4g.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await lead4g.goto(LIVE_URL, { waitUntil: 'load' });
+    await scout4g.goto(LIVE_URL, { waitUntil: 'load' });
     await lead4g.waitForTimeout(300);
     await scout4g.waitForTimeout(300);
     await enterLeadMode(lead4g, '8462');
@@ -1931,7 +1933,7 @@ try {
     const tagErrors = [];
     tagLead.on('pageerror', err => tagErrors.push('LEAD: ' + err.message));
     tagLead.on('dialog', defaultDialogHandler);
-    await tagLead.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await tagLead.goto(LIVE_URL, { waitUntil: 'load' });
     await tagLead.waitForTimeout(300);
     await enterLeadMode(tagLead, '8462');
 
@@ -1939,7 +1941,7 @@ try {
     const tagScout = await tagScoutCtx.newPage();
     tagScout.on('pageerror', err => tagErrors.push('SCOUT: ' + err.message));
     tagScout.on('dialog', defaultDialogHandler);
-    await tagScout.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await tagScout.goto(LIVE_URL, { waitUntil: 'load' });
     await tagScout.waitForTimeout(300);
 
     await tagLead.click('nav button[data-page="export"]');
@@ -2004,7 +2006,7 @@ try {
     const afErrors = [];
     af.on('pageerror', err => afErrors.push(err.message));
     af.on('dialog', defaultDialogHandler);
-    await af.goto(LIVE_URL, { waitUntil: 'networkidle' });
+    await af.goto(LIVE_URL, { waitUntil: 'load' });
     await af.waitForTimeout(300);
     await enterLeadMode(af, '8462');
     await af.click('nav button[data-page="export"]');
@@ -2326,7 +2328,7 @@ try {
   const cCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const c = await cCtx.newPage();
   c.on('dialog', defaultDialogHandler);
-  await c.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await c.goto(LIVE_URL, { waitUntil: 'load' });
   await c.waitForTimeout(300);
 
   await lead.click('nav button[data-page="export"]');
@@ -2476,7 +2478,7 @@ try {
   const dCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const d = await dCtx.newPage();
   d.on('dialog', defaultDialogHandler);
-  await d.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await d.goto(LIVE_URL, { waitUntil: 'load' });
   await d.waitForTimeout(300);
 
   // Blocked path: give it one unsent match entry first.
@@ -2842,7 +2844,7 @@ try {
   const pageErrorsRating = [];
   rating.on('pageerror', err => pageErrorsRating.push(err.message));
   rating.on('dialog', defaultDialogHandler);
-  await rating.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await rating.goto(LIVE_URL, { waitUntil: 'load' });
   await rating.waitForTimeout(300);
   // This context never scans a Setup QR (Who-Are-You overlay never opens),
   // but performActualSave() still requires a signed-in session — seed one
@@ -2977,7 +2979,7 @@ try {
   const pageErrorsClose = [];
   closeP.on('pageerror', err => pageErrorsClose.push(err.message));
   closeP.on('dialog', defaultDialogHandler);
-  await closeP.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await closeP.goto(LIVE_URL, { waitUntil: 'load' });
   await closeP.waitForTimeout(300);
 
   await closeP.click('nav button[data-page="scout"]');
@@ -3050,7 +3052,7 @@ try {
   const pageErrorsReopen = [];
   reopenP.on('pageerror', err => pageErrorsReopen.push(err.message));
   reopenP.on('dialog', defaultDialogHandler);
-  await reopenP.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await reopenP.goto(LIVE_URL, { waitUntil: 'load' });
   await reopenP.waitForTimeout(300);
   await signInLocally(reopenP, 'Reopen Tester', 'reopentester');
 
@@ -3180,7 +3182,7 @@ try {
   const pageErrorsRoutine = [];
   rp.on('pageerror', err => pageErrorsRoutine.push(err.message));
   rp.on('dialog', defaultDialogHandler);
-  await rp.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await rp.goto(LIVE_URL, { waitUntil: 'load' });
   await rp.waitForTimeout(300);
   await signInLocally(rp, 'Routine Pit Tester', 'routinepittester');
 
@@ -3281,7 +3283,7 @@ try {
   const receiverCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const receiver = await receiverCtx.newPage();
   receiver.on('dialog', defaultDialogHandler);
-  await receiver.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await receiver.goto(LIVE_URL, { waitUntil: 'load' });
   await receiver.waitForTimeout(300);
   await longPressTitle(receiver);
   await receiver.fill('#pinInput', '8462');
@@ -3335,7 +3337,7 @@ try {
   const pk = await pickCtx.newPage();
   const pageErrorsPick = [];
   pk.on('pageerror', err => pageErrorsPick.push(err.message));
-  await pk.goto(LIVE_URL, { waitUntil: 'networkidle' });
+  await pk.goto(LIVE_URL, { waitUntil: 'load' });
   await pk.waitForTimeout(300);
   await longPressTitle(pk);
   await pk.fill('#pinInput', '8462');
