@@ -351,6 +351,10 @@
   .entry-stats b { color: var(--text); }
   .entry-actions { margin-top: 8px; display: flex; gap: 8px; }
   .empty-state { text-align: center; color: var(--text-dim); padding: 40px 16px; font-size: 13px; }
+  /* A plain one-line "nothing here yet" inside an otherwise compact
+     card (e.g. Export's Checkpoints) doesn't need .empty-state's normal
+     generous padding, sized for being the only content on a whole page. */
+  .empty-state.empty-state-compact { padding: 6px 0; text-align: left; }
 
   /* ── TABLE ── */
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -1652,24 +1656,19 @@
     <div class="export-section">
       <div class="export-section-header">
         <div class="export-section-title">1 · Event</div>
-        <div class="export-section-hint">Your own scouting settings and the event this data belongs to.</div>
+        <div class="export-section-hint">The event this data belongs to and your scouting settings for it.</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Event Data</div>
+        <div class="hint">Data from <a href="https://ftcscout.org" target="_blank" rel="noopener">FTCScout</a>, an independent free FTC stats site — not an official FIRST service. Feeds the match schedule below and shows official Rank/RP/OPR next to your scouted numbers in Averages, Team, and Compatibility.</div>
+        <div class="hint" id="eventDataStatus" style="margin-top:8px;">No event selected.</div>
+        <div class="btn-grid">
+          <button class="btn btn-primary" id="pickEventBtn">Pick Event…</button>
+          <button class="btn btn-secondary" id="eventRefreshBtn">Refresh Now</button>
+        </div>
       </div>
       <div class="card">
         <div class="card-title">Settings</div>
-        <div class="field">
-          <label>Scouter Name</label>
-          <input type="text" id="s-scouterName" placeholder="Your name" autocomplete="name" enterkeyhint="done" />
-        </div>
-        <div class="field">
-          <label>Station</label>
-          <div class="seg-row" id="stationRow">
-            <button data-station="Red 1">Red 1</button>
-            <button data-station="Red 2">Red 2</button>
-            <button data-station="Blue 1">Blue 1</button>
-            <button data-station="Blue 2">Blue 2</button>
-            <button data-station="">None</button>
-          </div>
-        </div>
         <div class="field">
           <label>Our Team Number</label>
           <input type="number" id="ourTeamNumber" inputmode="numeric" placeholder="e.g. 12345" />
@@ -1690,15 +1689,6 @@
             <button data-fieldcount="3">3</button>
             <button data-fieldcount="4">4</button>
           </div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-title">Event Data</div>
-        <div class="hint">Data from <a href="https://ftcscout.org" target="_blank" rel="noopener">FTCScout</a>, an independent free FTC stats site — not an official FIRST service. Feeds the match schedule below and shows official Rank/RP/OPR next to your scouted numbers in Averages, Team, and Compatibility.</div>
-        <div class="hint" id="eventDataStatus" style="margin-top:8px;">No event selected.</div>
-        <div class="btn-grid">
-          <button class="btn btn-primary" id="pickEventBtn">Pick Event…</button>
-          <button class="btn btn-secondary" id="eventRefreshBtn">Refresh Now</button>
         </div>
       </div>
     </div>
@@ -1729,16 +1719,14 @@
       <div class="card">
         <div class="hint" id="unsentCountHint">0 unsent entries</div>
         <button class="btn btn-primary" id="scanQrBtn" style="margin-top:8px;">Scan QR</button>
-        <button class="btn btn-secondary btn-sm" id="showUnsentQrBtn" style="margin-top:8px;">Show All Unsent as QR</button>
+        <button class="btn btn-secondary" id="showUnsentQrBtn" style="margin-top:8px;">Show All Unsent as QR</button>
       </div>
       <div class="card">
         <div class="card-title">Checkpoints</div>
         <div class="hint">Optional, any number — locks scouter devices until they bring you their data.</div>
-        <div id="checkpointList"><div class="empty-state">None set.</div></div>
-        <div class="btn-row" style="margin-top:8px;">
-          <input type="number" inputmode="numeric" id="checkpointMatchInput" placeholder="Lunch break after match #" style="flex:1;min-width:0;" />
-          <button class="btn btn-secondary btn-sm" id="checkpointAddBtn">Add</button>
-        </div>
+        <div id="checkpointList"><div class="empty-state empty-state-compact">None set.</div></div>
+        <input type="number" inputmode="numeric" id="checkpointMatchInput" placeholder="After match #" style="margin-top:8px;" />
+        <button class="btn btn-secondary btn-sm" id="checkpointAddBtn" style="margin-top:8px;">Add</button>
         <div class="btn-grid">
           <button class="btn btn-secondary btn-sm" id="checkpointNowBtn">Checkpoint now</button>
           <button class="btn btn-secondary btn-sm" id="checkpointEndOfQualsBtn">End of qualifications</button>
@@ -1747,7 +1735,7 @@
       <div class="card">
         <div class="card-title">Checkpoint status</div>
         <div class="hint">Who's sent everything up to each checkpoint, and who hasn't yet.</div>
-        <div id="checkpointStatusList"><div class="empty-state">No checkpoints set.</div></div>
+        <div id="checkpointStatusList"><div class="empty-state empty-state-compact">No checkpoints set.</div></div>
       </div>
     </div>
 
@@ -1762,12 +1750,12 @@
           <button class="btn btn-secondary" id="exportMatchCsv">Download Match CSV</button>
           <button class="btn btn-secondary" id="exportPitCsv">Download Pit CSV</button>
           <button class="btn btn-secondary" id="exportAllianceCsv">Download Alliance CSV</button>
-          <button class="btn btn-secondary" id="exportImagesZip">⬇ Download Images ZIP</button>
+          <button class="btn btn-secondary" id="exportImagesZip">Download Images ZIP</button>
           <button class="btn btn-secondary" id="exportJson">Back up now</button>
           <button class="btn btn-secondary" id="importJsonBtn">Restore From Backup</button>
         </div>
         <input type="file" id="importJsonInput" accept="application/json" style="display:none" />
-        <div class="hint">Images ZIP bundles every auto-path drawing and pit photo (auto_paths/ and pit_photos/ folders). Restoring a backup merges with existing data by id — the more recently edited version wins; a different entry for the same match # + team is kept but flagged with ⚠ in Data &gt; Matches for you to review.</div>
+        <div class="hint">Backups merge by entry — newest edit wins.</div>
       </div>
     </div>
 
@@ -1780,6 +1768,24 @@
         </span>
         <span class="chevron">▶</span>
       </summary>
+      <div class="card">
+        <div class="card-title">Name &amp; Station</div>
+        <div class="hint">For scouting on this device yourself — scouters normally get these from their account and Assign stations instead.</div>
+        <div class="field" style="margin-top:10px;">
+          <label>Scouter Name</label>
+          <input type="text" id="s-scouterName" placeholder="Your name" autocomplete="name" enterkeyhint="done" />
+        </div>
+        <div class="field">
+          <label>Station</label>
+          <div class="seg-row" id="stationRow">
+            <button data-station="Red 1">Red 1</button>
+            <button data-station="Red 2">Red 2</button>
+            <button data-station="Blue 1">Blue 1</button>
+            <button data-station="Blue 2">Blue 2</button>
+            <button data-station="">None</button>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="card-title">Lead Account</div>
         <div class="hint" id="leadAccountHint">Not signed in — sign in to approve/deactivate scouters and allow password resets.</div>
@@ -8645,7 +8651,7 @@ function renderCheckpointList() {
   const el = document.getElementById('checkpointList');
   if (!el) return;
   const list = eventData.checkpoints || [];
-  el.innerHTML = list.length ? list.map(checkpointRowHtml).join('') : '<div class="empty-state">None set.</div>';
+  el.innerHTML = list.length ? list.map(checkpointRowHtml).join('') : '<div class="empty-state empty-state-compact">None set.</div>';
   el.querySelectorAll('[data-checkpoint-remove]').forEach(b => b.addEventListener('click', () => {
     eventData.checkpoints = (eventData.checkpoints || []).filter(cp => String(cp.id) !== b.dataset.checkpointRemove);
     saveEventData();
@@ -8708,7 +8714,7 @@ function renderCheckpointStatus() {
   const el = document.getElementById('checkpointStatusList');
   if (!el) return;
   const groups = computeCheckpointStatusRows();
-  if (!groups.length) { el.innerHTML = '<div class="empty-state">No checkpoints set.</div>'; return; }
+  if (!groups.length) { el.innerHTML = '<div class="empty-state empty-state-compact">No checkpoints set.</div>'; return; }
   el.innerHTML = groups.map(g => {
     const label = g.endOfQuals ? 'End of qualifications' : `After match ${esc(g.match)}`;
     const rows = g.scouterRows.length
