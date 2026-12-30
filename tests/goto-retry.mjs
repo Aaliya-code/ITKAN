@@ -13,9 +13,13 @@
 // short window, then none for a long stretch), so retrying immediately
 // can land right back in the same bad window — a short, growing delay
 // between attempts gives the condition an actual chance to clear instead
-// of just re-trying into it.
-const MAX_RETRIES = 2;
-const RETRY_DELAY_MS = 3000; // doubles each attempt: 3s, 6s
+// of just re-trying into it. WebKit specifically runs a bit hotter than
+// Chromium against this same live site (confirmed via isolated,
+// side-by-side repro — not guessed), and a suite with dozens of
+// navigations in one run compounds even a modest per-navigation rate
+// into a much higher whole-suite failure rate, hence the extra margin.
+const MAX_RETRIES = 3;
+const RETRY_DELAY_MS = 3000; // doubles each attempt: 3s, 6s, 12s
 
 export function installGotoRetry(browser) {
   const origNewContext = browser.newContext.bind(browser);
