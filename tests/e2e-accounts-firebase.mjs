@@ -24,6 +24,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installGotoRetry } from './goto-retry.mjs';
+import { openExportSection5 } from './open-export-section5.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_URL = process.env.BIOBUZZ_TEST_URL || 'http://localhost:8099/biobuzz.html';
@@ -120,6 +121,7 @@ async function openWhoAreYou(page) {
   if (role === 'lead') {
     await page.click('nav button[data-page="export"]');
     await page.waitForTimeout(100);
+    await openExportSection5(page);
     const signedIn = await page.evaluate(() => !!accountSession);
     if (signedIn) { await page.click('#leadAccountSignOutBtn'); await page.waitForTimeout(200); }
     await page.click('#leadAccountSignInBtn');
@@ -781,6 +783,7 @@ try {
     // stations for the one checked-in scouter.
     await lead.evaluate(() => { eventData.eventCode = 'CHECKINTEST1'; eventData.eventName = 'Check-in Order Test'; saveEventData(); });
     await lead.click('#scoutersCloseBtn').catch(() => {});
+    await openExportSection5(lead);
     await lead.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,101,102,103,104');
     await lead.click('#scheduleImportBtn');
     await lead.waitForTimeout(200);

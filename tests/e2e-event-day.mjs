@@ -30,6 +30,7 @@ import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installAutoSignIn } from './auto-signin.mjs';
 import { installGotoRetry } from './goto-retry.mjs';
+import { openExportSection5 } from './open-export-section5.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -460,6 +461,7 @@ try {
   await lead.evaluate(() => { eventData.eventCode = ''; eventData.season = null; eventData.teams = []; saveEventData(); });
 
   const csv = `type,match,red1,red2,blue1,blue2\nQ,1,101,102,201,202\nQ,2,103,104,203,204\nQ,3,105,106,205,206\nQ,4,101,103,201,203\nQ,5,102,104,202,204\nQ,6,105,101,205,201`;
+  await openExportSection5(lead);
   await lead.fill('#scheduleCsvInput', csv);
   await lead.click('#scheduleImportBtn');
   await lead.waitForTimeout(300);
@@ -689,6 +691,7 @@ try {
     await enterLeadMode(ic, '8462');
     await ic.click('nav button[data-page="export"]');
     await ic.waitForTimeout(150);
+    await openExportSection5(ic);
     await ic.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9701,9702,9703,9704\nQ,2,9705,9706,9707,9708');
     await ic.click('#scheduleImportBtn');
     await ic.waitForTimeout(300);
@@ -878,6 +881,7 @@ try {
     await enterLeadMode(p2, '8462');
     await p2.click('nav button[data-page="export"]');
     await p2.waitForTimeout(150);
+    await openExportSection5(p2);
     await p2.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9701,9702,9703,9704\nQ,2,9705,9706,9707,9708\nQ,3,9709,9710,9711,9712');
     await p2.click('#scheduleImportBtn');
     await p2.waitForTimeout(300);
@@ -1070,6 +1074,7 @@ try {
     await enterLeadMode(lead3, '8462');
     await lead3.click('nav button[data-page="export"]');
     await lead3.waitForTimeout(150);
+    await openExportSection5(lead3);
     await lead3.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9801,9802,9803,9804\nQ,2,9801,9802,9803,9804\nQ,3,9801,9802,9803,9804');
     await lead3.click('#scheduleImportBtn');
     await lead3.waitForTimeout(200);
@@ -1366,6 +1371,7 @@ try {
     await enterLeadMode(lead4f, '8462');
     await lead4f.click('nav button[data-page="export"]');
     await lead4f.waitForTimeout(150);
+    await openExportSection5(lead4f);
     await lead4f.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,9901,9902,9903,9904\nQ,2,9901,9902,9903,9904');
     await lead4f.click('#scheduleImportBtn');
     await lead4f.waitForTimeout(200);
@@ -1510,6 +1516,7 @@ try {
 
     // The lead publishes the schedule and re-shows the Setup QR — the
     // EXACT repro from the regression report.
+    await openExportSection5(lead4g);
     await lead4g.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,7001,7002,7003,7004\nQ,2,7002,7003,7004,7001');
     await lead4g.click('#scheduleImportBtn');
     await lead4g.waitForTimeout(200);
@@ -1536,6 +1543,7 @@ try {
     // changed schedule) — the draft, including its progress, must
     // survive untouched.
     await scout4g.evaluate(() => { draft.teleopHiveMade = 3; saveDraftAutosave(); });
+    await openExportSection5(lead4g);
     await lead4g.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,7001,7002,7003,7004\nQ,2,7002,7003,7004,7001\nQ,3,7003,7004,7001,7002');
     await lead4g.click('#scheduleImportBtn');
     await lead4g.waitForTimeout(200);
@@ -1947,6 +1955,7 @@ try {
     await tagLead.click('nav button[data-page="export"]');
     await tagLead.waitForTimeout(150);
     await tagLead.evaluate(() => { eventData.eventCode = 'QRTAGTEST'; eventData.eventName = 'QR Tag Test Event'; eventData.season = 2026; saveEventData(); });
+    await openExportSection5(tagLead);
     await tagLead.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,301,302,401,402');
     await tagLead.click('#scheduleImportBtn');
     await tagLead.waitForTimeout(300);
@@ -2011,6 +2020,7 @@ try {
     await enterLeadMode(af, '8462');
     await af.click('nav button[data-page="export"]');
     await af.waitForTimeout(150);
+    await openExportSection5(af);
     await af.fill('#scheduleCsvInput', 'type,match,red1,red2,blue1,blue2\nQ,1,501,502,601,602\nQ,2,503,504,603,604\nQ,3,505,506,605,606');
     await af.click('#scheduleImportBtn');
     await af.waitForTimeout(300);
@@ -2191,6 +2201,7 @@ try {
   // confirming — so it's swapped out just for this one click.
   await lead.click('nav button[data-page="export"]');
   await lead.waitForTimeout(150);
+  await openExportSection5(lead);
   lead.off('dialog', defaultDialogHandler);
   const resetDialogTypes = [];
   const resetDialogHandler = async (dialog) => {
@@ -2300,6 +2311,7 @@ try {
   console.log('\n=== STEP 10: re-import an updated Setup QR on Scouter A ===');
   await lead.click('nav button[data-page="export"]');
   await lead.waitForTimeout(150);
+  await openExportSection5(lead);
   const newCsv = `type,match,red1,red2,blue1,blue2\nQ,1,101,102,201,202\nQ,2,103,104,203,204\nQ,3,105,106,205,206\nQ,4,101,103,201,203\nQ,5,102,104,202,204\nQ,6,105,101,205,201\nQ,7,106,102,206,202`;
   await lead.fill('#scheduleCsvInput', newCsv);
   await lead.click('#scheduleImportBtn');
@@ -2333,6 +2345,7 @@ try {
 
   await lead.click('nav button[data-page="export"]');
   await lead.waitForTimeout(150);
+  await openExportSection5(lead);
   const leadBeforeReset = await lead.evaluate(() => JSON.stringify({ matches, pits, schedule, eventData }));
   lead.off('dialog', defaultDialogHandler);
   lead.once('dialog', d => d.accept()); // the single confirm() for Show Reset QR
@@ -2390,6 +2403,7 @@ try {
   });
   await lead.click('nav button[data-page="export"]');
   await lead.waitForTimeout(150);
+  await openExportSection5(lead);
   lead.off('dialog', defaultDialogHandler);
   lead.once('dialog', d => d.accept());
   await lead.click('#showResetQrBtn');

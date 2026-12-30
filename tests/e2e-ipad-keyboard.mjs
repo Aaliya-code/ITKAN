@@ -33,6 +33,7 @@ import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installAutoSignIn, clearAutoSignIn } from './auto-signin.mjs';
 import { installGotoRetry } from './goto-retry.mjs';
+import { openExportSection5 } from './open-export-section5.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LIVE_URL = process.env.BIOBUZZ_TEST_URL || 'https://aaliya-code.github.io/ITKAN/biobuzz.html';
@@ -258,6 +259,7 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
     await lead.waitForTimeout(300);
     await lead.click('nav button[data-page="export"]');
     await lead.waitForTimeout(150);
+    await openExportSection5(lead);
     lead.once('dialog', d => d.accept()); // Show Reset QR's single confirm()
     await lead.click('#showResetQrBtn');
     await lead.waitForTimeout(300);
