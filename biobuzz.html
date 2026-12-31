@@ -23,6 +23,7 @@
   button, .switch, .photo-slot, .rm, select { touch-action: manipulation; }
 
   :root {
+    /* ── Colors ── */
     --bg: #0f1117;
     --surface: #1c1f2b;
     --surface2: #252836;
@@ -36,7 +37,48 @@
     --honey: #d9a441;
     --text: #e8eaf0;
     --text-dim: #8890a8;
-    --radius: 10px;
+    /* Text color ON a filled accent/status background, not the status
+       color itself — one token per contrast need, used everywhere a
+       button/badge/chip switches to its .active / filled state. */
+    --ink: #16181f;       /* dark text on yellow/green fills */
+    --on-fill: #fff;      /* light text on red/blue fills */
+
+    /* ── Spacing scale ── */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+
+    /* ── Radii ── */
+    --radius-sm: 8px;     /* buttons, inputs, photo/pick tiles */
+    --radius: 10px;        /* cards, surfaces, overlays */
+    --radius-lg: 14px;     /* larger grouped surfaces */
+    --radius-pill: 999px;  /* fully-rounded chips, tags, badges, segmented buttons */
+
+    /* ── Shadows ── */
+    --shadow-sm: 0 1px 3px rgba(0,0,0,.3);
+    --shadow-md: 0 4px 14px rgba(0,0,0,.4);
+    --shadow-sticky: 2px 0 4px rgba(0,0,0,.35);
+
+    /* ── Typography scale ──
+       One scale shared by every title/heading/label/body/hint across the
+       app — see the heading classes right below for how each role maps
+       onto it. */
+    --fs-page-title: 17px;
+    --fs-section-title: 14px;
+    --fs-card-title: 11px;
+    --fs-label: 13px;
+    --fs-body: 14px;
+    --fs-input: 16px;      /* keeps iOS from auto-zooming on focus */
+    --fs-hint: 11px;
+    --fw-regular: 400;
+    --fw-semibold: 600;
+    --fw-bold: 700;
+    --lh-tight: 1.25;
+    --lh-normal: 1.4;
+
     --tab-h: 60px;
   }
 
@@ -44,15 +86,20 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     background: var(--bg);
     color: var(--text);
+    font-size: var(--fs-body);
     min-height: 100vh;
-    padding-bottom: calc(var(--tab-h) + 16px);
+    /* iPhone home-bar clearance: env() resolves to 0 on devices with none,
+       so this adds nothing on a non-notched phone or desktop — no shift
+       there, just real clearance where a safe area actually exists. */
+    padding-bottom: calc(var(--tab-h) + var(--space-4) + env(safe-area-inset-bottom));
   }
 
   /* ── HEADER ── */
   header {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 14px 16px 10px;
+    padding: calc(var(--space-4) - 2px) var(--space-4) var(--space-3);
+    padding-top: calc(var(--space-4) - 2px + env(safe-area-inset-top));
     position: sticky;
     top: 0;
     z-index: 100;
@@ -67,9 +114,9 @@
     -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
   }
   header .htext .htitle-row { display: flex; align-items: center; gap: 7px; }
-  header .htext h1 { font-size: 17px; font-weight: 700; letter-spacing: .5px; }
+  header .htext h1 { font-size: var(--fs-page-title); font-weight: var(--fw-bold); letter-spacing: .5px; }
   header .htext h1 span { color: var(--yellow); }
-  header .htext .subtitle { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  header .htext .subtitle { font-size: var(--fs-hint); color: var(--text-dim); margin-top: 2px; }
   header .hright { display: flex; align-items: center; gap: 8px; }
   /* Hold indicator: 0 width, no transition, until .growing is added on
      pointerdown — then it animates to 100% over the same 1s as the PIN
@@ -128,7 +175,8 @@
   nav {
     position: fixed;
     bottom: 0; left: 0; right: 0;
-    height: var(--tab-h);
+    height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
     background: var(--surface);
     border-top: 1px solid var(--border);
     display: flex;
@@ -158,24 +206,25 @@
   }
 
   /* ── PAGES ── */
-  .page { display: none; padding: 16px; max-width: 640px; margin: 0 auto; }
+  .page { display: none; padding: var(--space-4); max-width: 640px; margin: 0 auto; }
   .page.active { display: block; }
 
-  /* ── STEP NAV ── */
-  .step-nav { display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
+  /* ── STEP NAV (also used by Data's tabs, same look) ── */
+  .step-nav { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); overflow-x: auto; padding-bottom: 2px; }
   .step-nav button {
     flex-shrink: 0;
     background: var(--surface2);
     border: 1px solid var(--border);
     color: var(--text-dim);
-    border-radius: 20px;
-    padding: 6px 14px;
-    font-size: 12px;
-    font-weight: 600;
+    border-radius: var(--radius-pill);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--fs-hint);
+    font-weight: var(--fw-semibold);
     cursor: pointer;
   }
-  .step-nav button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  .step-nav button.active { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
   .step-nav button.done { border-color: var(--green); color: var(--green); }
+  .step-nav button:focus-visible, .seg-row button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   .step { display: none; }
   .step.active { display: block; }
@@ -185,57 +234,62 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 14px;
-    margin-bottom: 12px;
+    padding: var(--space-4);
+    margin-bottom: var(--space-3);
   }
   .card-title {
-    font-size: 11px;
-    font-weight: 700;
+    font-size: var(--fs-card-title);
+    font-weight: var(--fw-bold);
     text-transform: uppercase;
     letter-spacing: 1px;
     color: var(--text-dim);
-    margin-bottom: 12px;
+    margin-bottom: var(--space-3);
   }
 
   /* ── FIELDS ── */
-  label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 4px; }
-  .field { margin-bottom: 14px; }
+  label { display: block; font-size: var(--fs-label); color: var(--text-dim); margin-bottom: var(--space-1); }
+  .field { margin-bottom: var(--space-3); }
   .field:last-child { margin-bottom: 0; }
   input[type="text"], input[type="number"], input[type="password"], textarea, select {
     width: 100%;
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     color: var(--text);
-    font-size: 16px; /* iOS Safari auto-zooms the page on focus for any input under 16px */
-    padding: 10px 12px;
+    font-size: var(--fs-input); /* iOS Safari auto-zooms the page on focus for any input under 16px */
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
     font-family: inherit;
   }
   textarea { resize: vertical; min-height: 70px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible {
+    outline: 2px solid var(--blue); outline-offset: 1px; border-color: var(--blue);
+  }
 
   /* ── ALLIANCE PICKER ── */
-  .alliance-row { display: flex; gap: 8px; }
+  .alliance-row { display: flex; gap: var(--space-2); }
   .alliance-row button {
     flex: 1;
     min-height: 44px;
-    padding: 12px;
-    border-radius: 8px;
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
     border: 2px solid var(--border);
     background: var(--surface2);
     color: var(--text-dim);
-    font-weight: 700;
-    font-size: 14px;
+    font-weight: var(--fw-bold);
+    font-size: var(--fs-body);
     cursor: pointer;
   }
-  .alliance-row button.red.active { background: var(--red-dim); border-color: var(--red); color: #fff; }
-  .alliance-row button.blue.active { background: var(--blue-dim); border-color: var(--blue); color: #fff; }
+  .alliance-row button.red.active { background: var(--red-dim); border-color: var(--red); color: var(--on-fill); }
+  .alliance-row button.blue.active { background: var(--blue-dim); border-color: var(--blue); color: var(--on-fill); }
+  .alliance-row button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   /* ── TOGGLE ── */
-  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
   .toggle-row:last-child { border-bottom: none; }
-  .toggle-row .tname { font-size: 14px; font-weight: 600; }
-  .toggle-row .tpoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
-  .switch { position: relative; width: 48px; height: 28px; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; cursor: pointer; flex-shrink: 0; }
+  .toggle-row .tname { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+  .toggle-row .tpoints { font-size: var(--fs-hint); color: var(--text-dim); display: block; margin-top: 1px; }
+  .switch { position: relative; width: 48px; height: 28px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-pill); cursor: pointer; flex-shrink: 0; }
   /* Invisible 44x44 hit area centered on the pill — the toggle keeps its
      normal visual size (changing that would look broken) but the tappable
      region meets the 44px minimum. */
@@ -243,13 +297,14 @@
   .switch::after { content: ''; position: absolute; width: 22px; height: 22px; background: var(--text-dim); border-radius: 50%; top: 2px; left: 2px; transition: all .15s; }
   .switch.on { background: var(--green); border-color: var(--green); }
   .switch.on::after { left: 23px; background: #fff; }
+  .switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   /* ── STEPPER ── */
-  .stepper-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .stepper-row { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
   .stepper-row:last-child { border-bottom: none; }
-  .stepper-row .sname { font-size: 14px; font-weight: 600; }
-  .stepper-row .spoints { font-size: 11px; color: var(--text-dim); display: block; margin-top: 1px; }
-  .stepper { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .stepper-row .sname { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+  .stepper-row .spoints { font-size: var(--fs-hint); color: var(--text-dim); display: block; margin-top: 1px; }
+  .stepper { display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0; }
   .stepper button {
     width: 44px; height: 44px;
     border-radius: 50%;
@@ -257,12 +312,13 @@
     background: var(--surface2);
     color: var(--text);
     font-size: 18px;
-    font-weight: 700;
+    font-weight: var(--fw-bold);
     cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
-  .stepper button:active { background: var(--yellow); color: #16181f; }
-  .stepper .val { width: 24px; text-align: center; font-size: 16px; font-weight: 700; }
+  .stepper button:active { background: var(--yellow); color: var(--ink); }
+  .stepper button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .stepper .val { width: 24px; text-align: center; font-size: var(--fs-input); font-weight: var(--fw-bold); }
 
   /* ── STAR RATING ── */
   .stars { display: flex; gap: 2px; }
@@ -271,24 +327,32 @@
     min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
   }
   .stars button.on { color: var(--yellow); }
+  .stars button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: var(--radius-sm); }
 
-  /* ── BUTTONS ── */
+  /* ── BUTTONS ──
+     Equal height across variants (44px+ via padding, same font scale),
+     clear pressed/disabled states, visible keyboard focus. */
   .btn {
     display: block;
     width: 100%;
-    padding: 14px;
-    border-radius: 8px;
+    min-height: 44px;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
     border: none;
-    font-size: 15px;
-    font-weight: 700;
+    font-size: var(--fs-body);
+    font-weight: var(--fw-bold);
     cursor: pointer;
     text-align: center;
+    transition: filter .1s, opacity .1s;
   }
-  .btn-primary { background: var(--yellow); color: #16181f; }
+  .btn:active { filter: brightness(0.9); }
+  .btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  .btn-primary { background: var(--yellow); color: var(--ink); }
   .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
-  .btn-danger { background: var(--red-dim); color: #fff; }
-  .btn-sm { padding: 8px 12px; font-size: 12px; width: auto; display: inline-block; min-height: 44px; }
-  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  .btn-danger { background: var(--red-dim); color: var(--on-fill); }
+  .btn-sm { padding: var(--space-2) var(--space-3); font-size: var(--fs-hint); width: auto; display: inline-block; min-height: 44px; }
+  .btn-row { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
   .btn-row .btn { flex: 1; margin-top: 0; }
 
   /* ── EXPORT PAGE SECTIONS ──
@@ -297,13 +361,13 @@
      no ID/behavior changes, layout only. */
   .export-section { margin-top: 26px; }
   .export-section:first-child { margin-top: 0; }
-  .export-section-header { margin-bottom: 10px; padding: 0 2px; }
-  .export-section-title { font-size: 15px; font-weight: 800; color: var(--text); }
-  .export-section-hint { font-size: 12px; color: var(--text-dim); margin-top: 2px; line-height: 1.4; }
+  .export-section-header { margin-bottom: var(--space-3); padding: 0 2px; }
+  .export-section-title { font-size: var(--fs-section-title); font-weight: var(--fw-bold); color: var(--text); }
+  .export-section-hint { font-size: var(--fs-hint); color: var(--text-dim); margin-top: 2px; line-height: var(--lh-normal); }
   /* Buttons inside a section: a 2-up grid that wraps (never one cramped
      full-width row of tiny buttons). .btn-full spans both columns for the
      section's one primary action. */
-  .btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+  .btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
   .btn-grid .btn { width: 100%; margin-top: 0; }
   .btn-grid .btn-full { grid-column: 1 / -1; }
   /* Section 5 ("This device") is collapsed by default — a plain <details>
@@ -314,7 +378,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 14px;
+    padding: var(--space-4);
   }
   details.export-section-details > summary {
     list-style: none;
@@ -322,162 +386,187 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 15px;
-    font-weight: 800;
+    font-size: var(--fs-section-title);
+    font-weight: var(--fw-bold);
     color: var(--text);
+    min-height: 44px;
   }
   details.export-section-details > summary::-webkit-details-marker { display: none; }
-  details.export-section-details > summary .export-section-hint { font-weight: 400; }
-  details.export-section-details > summary .chevron { transition: transform .15s ease; color: var(--text-dim); font-size: 12px; }
+  details.export-section-details > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--radius-sm); }
+  details.export-section-details > summary .export-section-hint { font-weight: var(--fw-regular); }
+  details.export-section-details > summary .chevron { transition: transform .15s ease; color: var(--text-dim); font-size: var(--fs-hint); }
   details.export-section-details[open] > summary .chevron { transform: rotate(90deg); }
   details.export-section-details > summary > .summary-text { flex: 1; min-width: 0; }
-  details.export-section-details > .card { margin-top: 12px; margin-bottom: 0; }
-  details.export-section-details > .card + .card { margin-top: 12px; }
+  details.export-section-details > .card { margin-top: var(--space-3); margin-bottom: 0; }
+  details.export-section-details > .card + .card { margin-top: var(--space-3); }
 
   /* ── LIST ── */
   .entry {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 12px 14px;
-    margin-bottom: 8px;
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-2);
   }
   .entry-top { display: flex; justify-content: space-between; align-items: center; }
-  .entry-top .team { font-size: 16px; font-weight: 700; }
+  .entry-top .team { font-size: 16px; font-weight: var(--fw-bold); }
   .entry-top .team.red { color: var(--red); }
   .entry-top .team.blue { color: var(--blue); }
-  .entry-meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
-  .entry-stats { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--text-dim); flex-wrap: wrap; }
+  .entry-meta { font-size: var(--fs-hint); color: var(--text-dim); margin-top: 2px; }
+  .entry-stats { display: flex; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--fs-hint); color: var(--text-dim); flex-wrap: wrap; }
   .entry-stats b { color: var(--text); }
-  .entry-actions { margin-top: 8px; display: flex; gap: 8px; }
-  .empty-state { text-align: center; color: var(--text-dim); padding: 40px 16px; font-size: 13px; }
+  .entry-actions { margin-top: var(--space-2); display: flex; gap: var(--space-2); }
+  .empty-state { text-align: center; color: var(--text-dim); padding: var(--space-8) var(--space-4); font-size: var(--fs-label); }
   /* A plain one-line "nothing here yet" inside an otherwise compact
      card (e.g. Export's Checkpoints) doesn't need .empty-state's normal
      generous padding, sized for being the only content on a whole page. */
-  .empty-state.empty-state-compact { padding: 6px 0; text-align: left; }
+  .empty-state.empty-state-compact { padding: var(--space-1) 0; text-align: left; }
 
-  /* ── TABLE ── */
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
-  th { color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; cursor: pointer; }
+  /* ── TABLE ──
+     Header style, zebra row striping, and sticky-column shadow are all
+     shared tokens so every table (Rankings, Averages, Coverage, …) reads
+     the same way. */
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
+  th, td { text-align: left; padding: var(--space-2) 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-dim); font-size: var(--fs-hint); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: .5px; cursor: pointer; }
+  th:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
   td.num, th.num { text-align: right; }
   td.center, th.center { text-align: center; }
+  tbody tr:nth-child(even) { background: rgba(255,255,255,.02); }
 
-  .sort-row { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .sort-row { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); flex-wrap: wrap; }
   .sort-row button {
     background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
-    border-radius: 16px; padding: 5px 12px; font-size: 11px; font-weight: 600; cursor: pointer;
+    border-radius: var(--radius-pill); padding: var(--space-1) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-semibold); cursor: pointer;
   }
   .sort-row button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
 
   /* ── PHOTOS ── */
-  .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); margin-top: var(--space-3); }
   .photo-slot {
     aspect-ratio: 1;
     background: var(--surface2);
     border: 1px dashed var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     display: flex; align-items: center; justify-content: center;
     font-size: 22px; color: var(--text-dim);
     position: relative;
     overflow: hidden;
     cursor: pointer;
   }
+  .photo-slot:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .photo-slot img { width: 100%; height: 100%; object-fit: cover; }
-  .photo-slot .rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: #fff; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; z-index: 2; }
+  .photo-slot .rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: var(--on-fill); width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; z-index: 2; }
 
   .toast {
-    position: fixed; bottom: calc(var(--tab-h) + 16px); left: 50%; transform: translateX(-50%);
-    background: var(--green); color: #0a0a0a; padding: 10px 20px; border-radius: 20px;
-    font-size: 13px; font-weight: 700; z-index: 200; opacity: 0; pointer-events: none; transition: opacity .2s;
+    position: fixed; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--space-4)); left: 50%; transform: translateX(-50%);
+    background: var(--green); color: var(--ink); padding: var(--space-2) var(--space-4); border-radius: var(--radius-pill);
+    font-size: var(--fs-label); font-weight: var(--fw-bold); z-index: 200; opacity: 0; pointer-events: none; transition: opacity .2s;
   }
   .toast.show { opacity: 1; }
 
-  .hint { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.4; }
-  .hint a { color: var(--blue); font-weight: 700; text-decoration: underline; }
-  h2.section-title { font-size: 14px; font-weight: 700; margin: 18px 0 8px; color: var(--yellow); }
+  .hint { font-size: var(--fs-hint); color: var(--text-dim); margin-top: var(--space-2); line-height: var(--lh-normal); }
+  .hint a { color: var(--blue); font-weight: var(--fw-bold); text-decoration: underline; }
+  h2.section-title { font-size: var(--fs-section-title); font-weight: var(--fw-bold); margin: var(--space-4) 0 var(--space-2); color: var(--yellow); }
   h2.section-title:first-child { margin-top: 0; }
 
   /* ── AUTO PATH CANVAS ── */
   .color-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
   .color-swatch.active { border-color: #fff; transform: scale(1.1); }
-  .path-tool-btn { background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
-  .path-tool-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  .color-swatch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .path-tool-btn { background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); font-size: var(--fs-hint); font-weight: var(--fw-semibold); cursor: pointer; }
+  .path-tool-btn.active { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+  .path-tool-btn:focus-visible, .color-swatch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   /* ── ALLIANCE / PICKER ── */
-  .alliance-badge { text-align: center; font-weight: 800; font-size: 13px; padding: 8px; border-radius: 8px; margin-bottom: 10px; letter-spacing: .5px; }
-  .alliance-badge.red { background: var(--red-dim); color: #fff; }
-  .alliance-badge.blue { background: var(--blue-dim); color: #fff; }
+  .alliance-badge { text-align: center; font-weight: var(--fw-bold); font-size: var(--fs-label); padding: var(--space-2); border-radius: var(--radius-sm); margin-bottom: var(--space-3); letter-spacing: .5px; }
+  .alliance-badge.red { background: var(--red-dim); color: var(--on-fill); }
+  .alliance-badge.blue { background: var(--blue-dim); color: var(--on-fill); }
   .alliance-badge.tie { background: var(--surface2); color: var(--text-dim); }
-  .alliance-col { display: flex; flex-direction: column; gap: 8px; }
-  .alliance-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .mini-entry { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
-  .mini-entry .mt { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
-  .pick-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .alliance-col { display: flex; flex-direction: column; gap: var(--space-2); }
+  .alliance-cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .mini-entry { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); font-size: var(--fs-hint); }
+  .mini-entry .mt { font-weight: var(--fw-bold); font-size: var(--fs-label); margin-bottom: var(--space-1); }
+  .pick-row { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-label); }
   .pick-row:last-child { border-bottom: none; }
-  .pick-btn { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+  /* Deliberately below the 44px minimum — a dense side-by-side comparison
+     list where every row's add/remove icon being full touch-target size
+     would force the list to scroll much sooner; kept keyboard-focusable
+     via a visible ring instead of a larger hit area. */
+  .pick-btn { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 16px; font-weight: var(--fw-bold); cursor: pointer; flex-shrink: 0; }
   .pick-btn.add { color: var(--green); }
   .pick-btn.rm { color: var(--red); }
-  .rp-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .pick-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .rp-flags { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   /* Suggested Pick List rows */
-  .suggested-pick-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .suggested-pick-row { padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
   .suggested-pick-row:last-child { border-bottom: none; }
   .suggested-pick-row.marked-taken, .suggested-pick-row.marked-donotpick { opacity: .45; }
-  .spr-main { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-  .spr-rank { width: 22px; flex-shrink: 0; text-align: right; color: var(--text-dim); font-size: 12px; font-weight: 700; }
+  .spr-main { display: flex; align-items: center; gap: var(--space-3); cursor: pointer; }
+  .spr-rank { width: 22px; flex-shrink: 0; text-align: right; color: var(--text-dim); font-size: var(--fs-hint); font-weight: var(--fw-bold); }
   .spr-team { flex: 1; min-width: 0; }
-  .spr-score { font-size: 16px; font-weight: 700; color: var(--yellow); flex-shrink: 0; }
+  .spr-score { font-size: 16px; font-weight: var(--fw-bold); color: var(--yellow); flex-shrink: 0; }
   .spr-weight { margin-top: 2px; }
-  .spr-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-  .spr-flag { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--surface2); border: 1px solid var(--border); }
+  .spr-flags { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+  .spr-flag { font-size: var(--fs-hint); font-weight: var(--fw-bold); padding: 2px var(--space-2); border-radius: var(--radius-sm); background: var(--surface2); border: 1px solid var(--border); }
   .spr-flag-disagree { color: var(--yellow); }
   .spr-flag-redcard { color: var(--red); }
   .spr-flag-trend-up { color: var(--green); }
   .spr-flag-trend-down { color: var(--red); }
   .spr-why { margin-top: 2px; }
   .spr-compare { margin-top: 2px; }
-  .spr-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-  .rp-flag { font-size: 10px; font-weight: 700; padding: 4px 9px; border-radius: 12px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
-  .rp-flag.hit { background: var(--yellow); color: #16181f; border-color: var(--yellow); }
+  .spr-actions { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); flex-wrap: wrap; }
+  .rp-flag { font-size: 10px; font-weight: var(--fw-bold); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+  .rp-flag.hit { background: var(--yellow); color: var(--ink); border-color: var(--yellow); }
 
   /* ── PERSISTENT SAVE ERROR BANNER ──
      Normal flow (not fixed) so it pushes the sticky header down instead of
      overlapping it; showSaveError() scrolls to top so it's never missed. */
   .save-error {
     display: none;
-    background: var(--red); color: #fff; font-size: 13px; font-weight: 700;
-    text-align: center; padding: 10px 16px;
+    /* --red-dim, not --red — plain white text directly on --red fails
+       WCAG AA (3.95:1) at this font size; --red-dim passes easily
+       (9.58:1), same recipe already used by .btn-danger/alliance-badge. */
+    background: var(--red-dim); color: var(--on-fill); font-size: var(--fs-label); font-weight: var(--fw-bold);
+    text-align: center; padding: var(--space-2) var(--space-4);
   }
 
-  /* ── DRAFT RESTORE BANNER ── */
+  /* ── DRAFT RESTORE BANNER ──
+     Same recipe as the other full-bleed status banners below (pending
+     sign-ups): solid status color, same font scale, same small-button
+     style for its actions. */
   .draft-banner {
     display: none;
-    background: var(--yellow); color: #16181f; font-size: 13px; font-weight: 700;
-    padding: 10px 14px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: var(--yellow); color: var(--ink); font-size: var(--fs-label); font-weight: var(--fw-bold);
+    padding: var(--space-2) var(--space-3); align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
   }
-  .draft-banner .db-actions { display: flex; gap: 8px; }
+  .draft-banner .db-actions { display: flex; gap: var(--space-2); }
   .draft-banner button {
-    border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    border: none; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-bold); cursor: pointer;
   }
-  .draft-banner .db-discard { background: rgba(22,24,31,.2); color: #16181f; }
+  .draft-banner .db-discard { background: rgba(22,24,31,.2); color: var(--ink); }
+  .draft-banner button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   /* ── PENDING SIGN-UPS BANNER (lead-only) ── */
   .pending-signups-banner {
     display: none;
-    background: var(--blue); color: #fff; font-size: 13px; font-weight: 700;
-    padding: 10px 14px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    /* --blue-dim, not --blue — plain white text directly on --blue fails
+       WCAG AA badly (3.29:1); --blue-dim passes easily (8.60:1). */
+    background: var(--blue-dim); color: var(--on-fill); font-size: var(--fs-label); font-weight: var(--fw-bold);
+    padding: var(--space-2) var(--space-3); align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
     cursor: pointer;
   }
   .pending-signups-banner .psb-dismiss {
-    border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
-    background: rgba(255,255,255,.2); color: #fff;
+    border: none; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-bold); cursor: pointer;
+    background: rgba(255,255,255,.2); color: var(--on-fill);
   }
+  .pending-signups-banner .psb-dismiss:focus-visible, .pending-signups-banner:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
   /* ── DUPLICATE FLAG ── */
-  .dup-flag { color: var(--yellow); font-size: 13px; margin-left: 4px; cursor: help; }
+  .dup-flag { color: var(--yellow); font-size: var(--fs-label); margin-left: var(--space-1); cursor: help; }
 
   /* ── AUTO PATH LAYERED CANVAS ── */
-  .path-canvas-wrap { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+  .path-canvas-wrap { position: relative; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); }
   #auto-path-bg-canvas { position: absolute; top: 0; left: 0; width: 100%; height: auto; display: block; pointer-events: none; }
   #auto-path-canvas { position: relative; width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; background: transparent; }
   /* Pit routine canvases: same layered field-art/ink pair as match Auto
@@ -488,19 +577,19 @@
   .routine-ink-canvas { position: relative; width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; background: transparent; }
   /* Read-only routine-drawing thumbnails in By Team / Compatibility —
      small, since they're a summary next to text, not an editing surface. */
-  .routine-display-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .routine-display-canvas-wrap { flex: none; width: 64px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+  .routine-display-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .routine-display-canvas-wrap { flex: none; width: 64px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); }
   .routine-display-canvas-wrap canvas { width: 100%; height: auto; display: block; }
 
   /* ── SEGMENTED CONTROL (match type, flower owner/bottom-nectar) ── */
-  .seg-row { display: flex; gap: 6px; }
-  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .seg-row { display: flex; gap: var(--space-2); }
+  .chip-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 
   /* ── PIT TEAM PICKER ── */
-  .pit-picker-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-  .pit-picker-hide-done { display: flex; align-items: center; gap: 6px; }
-  .pit-picker-hide-done .tname { font-size: 11px; color: var(--text-dim); }
-  .pit-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  .pit-picker-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
+  .pit-picker-hide-done { display: flex; align-items: center; gap: var(--space-2); }
+  .pit-picker-hide-done .tname { font-size: var(--fs-hint); color: var(--text-dim); }
+  .pit-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--space-2); }
   /* ~4 rows so the rest of the form stays visible below without scrolling
      past the whole roster first — "Show all" switches to a scrollable,
      unbounded-height list instead. */
@@ -508,87 +597,94 @@
   .pit-picker-grid:not(.collapsed) { max-height: 50vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .pit-pick-team {
     min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 1px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
-    color: var(--text); padding: 4px 4px; position: relative; cursor: pointer; touch-action: manipulation;
+    gap: 1px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    color: var(--text); padding: var(--space-1); position: relative; cursor: pointer; touch-action: manipulation;
   }
-  .pit-pick-team .pit-pick-num { font-size: 13px; font-weight: 700; }
+  .pit-pick-team:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .pit-pick-team .pit-pick-num { font-size: var(--fs-label); font-weight: var(--fw-bold); }
   .pit-pick-team .pit-pick-name {
-    font-size: 10px; font-weight: 400; color: var(--text-dim); white-space: nowrap; overflow: hidden;
+    font-size: 10px; font-weight: var(--fw-regular); color: var(--text-dim); white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; max-width: 100%;
   }
   .pit-pick-team.done { border-color: var(--green); }
   .pit-pick-team.done .pit-pick-num { color: var(--green); }
-  .pit-pick-team.done .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--green); font-weight: 700; }
+  .pit-pick-team.done .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--green); font-weight: var(--fw-bold); }
   /* "Done by team" (Phase 3 item 3) — the LEAD has received pit data for
      this team, from any device, not necessarily this one — kept visually
      distinct (blue, not green) from "done on THIS device" above. */
   .pit-pick-team.done-by-lead { border-color: var(--blue); }
   .pit-pick-team.done-by-lead .pit-pick-num { color: var(--blue); }
-  .pit-pick-team.done-by-lead .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--blue); font-weight: 700; }
+  .pit-pick-team.done-by-lead .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--blue); font-weight: var(--fw-bold); }
   /* Coverage grid (Phase 4 item 1) — sticky first column + horizontal
      scroll keeps an 80+-row table usable on a phone without the match
-     number scrolling out of view. */
-  .coverage-field-title { font-weight: 700; margin: 14px 0 6px; }
-  .coverage-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 8px; }
+     number scrolling out of view. Shares the app-wide table header/cell
+     scale; row striping comes from the shared tbody rule above. */
+  .coverage-field-title { font-weight: var(--fw-bold); margin: var(--space-4) 0 var(--space-2); }
+  .coverage-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: var(--space-2); }
   .coverage-table { border-collapse: collapse; width: 100%; }
   .coverage-table th, .coverage-table td {
-    border: 1px solid var(--border); padding: 6px 8px; text-align: center; font-size: 13px; white-space: nowrap;
+    border: 1px solid var(--border); padding: var(--space-2); text-align: center; font-size: var(--fs-label); white-space: nowrap;
   }
   .coverage-table th:first-child, .coverage-table td:first-child {
-    position: sticky; left: 0; background: var(--surface); font-weight: 700; z-index: 1;
+    position: sticky; left: 0; background: var(--surface); font-weight: var(--fw-bold); z-index: 1;
+    box-shadow: var(--shadow-sticky);
   }
   .coverage-cell { cursor: pointer; touch-action: manipulation; position: relative; color: var(--text); }
+  .coverage-cell:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
   .coverage-cell.cov-gray { background: var(--surface2); color: var(--text-dim); }
   .coverage-cell.cov-green { background: rgba(62,207,142,.25); }
   .coverage-cell.cov-yellow { background: rgba(240,192,64,.3); }
-  .coverage-cell .cov-flag { display: block; font-size: 9px; font-weight: 700; color: var(--red); }
+  .coverage-cell .cov-flag { display: block; font-size: 9px; font-weight: var(--fw-bold); color: var(--red); }
 
   /* ── EVENT PICKER (Export > Settings > Event Data) ── */
-  .event-pick-section-title { font-size: 12px; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 6px; }
-  .event-pick-list { display: flex; flex-direction: column; gap: 6px; }
+  .event-pick-section-title { font-size: var(--fs-hint); font-weight: var(--fw-bold); color: var(--text-dim); text-transform: uppercase; letter-spacing: .4px; margin-bottom: var(--space-2); }
+  .event-pick-list { display: flex; flex-direction: column; gap: var(--space-2); }
   .event-pick-row {
     display: block; width: 100%; text-align: left; background: var(--surface2); border: 1px solid var(--border);
-    border-radius: 8px; padding: 8px 10px; color: var(--text); cursor: pointer; touch-action: manipulation;
+    border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); min-height: 44px; color: var(--text); cursor: pointer; touch-action: manipulation;
     font: inherit;
   }
-  .event-pick-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .event-pick-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .event-pick-sub { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
-  .event-pick-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  .event-pick-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; flex-shrink: 0; white-space: nowrap; }
+  .event-pick-row:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .event-pick-main { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .event-pick-name { font-size: var(--fs-label); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .event-pick-sub { font-size: var(--fs-hint); color: var(--text-dim); margin-top: 2px; }
+  .event-pick-badges { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+  .event-pick-badge { font-size: 10px; font-weight: var(--fw-bold); padding: 2px var(--space-2); border-radius: var(--radius-pill); flex-shrink: 0; white-space: nowrap; }
   .event-pick-badge.upcoming { background: var(--blue-dim); color: var(--blue); }
-  .event-pick-badge.live { background: var(--green); color: #0f1117; }
+  .event-pick-badge.live { background: var(--green); color: var(--ink); }
   .event-pick-badge.completed { background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); }
-  .event-pick-badge.nomatches { background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); font-weight: 600; }
+  .event-pick-badge.nomatches { background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); font-weight: var(--fw-semibold); }
+  /* ── SEGMENTED CONTROL, same chip look as .step-nav/.sort-row buttons ── */
   .seg-row button {
-    flex: 1; min-height: 44px; padding: 10px 6px; border-radius: 8px; border: 2px solid var(--border);
-    background: var(--surface2); color: var(--text-dim); font-weight: 700; font-size: 12px; cursor: pointer;
+    flex: 1; min-height: 44px; padding: var(--space-3) var(--space-2); border-radius: var(--radius-sm); border: 2px solid var(--border);
+    background: var(--surface2); color: var(--text-dim); font-weight: var(--fw-bold); font-size: var(--fs-hint); cursor: pointer;
   }
-  .seg-row button.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
-  .seg-row button.active.red { background: var(--red-dim); border-color: var(--red); color: #fff; }
-  .seg-row button.active.blue { background: var(--blue-dim); border-color: var(--blue); color: #fff; }
-  .seg-row.sm button { min-height: 44px; padding: 7px 4px; font-size: 11px; border-radius: 6px; border-width: 1.5px; }
+  .seg-row button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .seg-row button.active { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+  .seg-row button.active.red { background: var(--red-dim); border-color: var(--red); color: var(--on-fill); }
+  .seg-row button.active.blue { background: var(--blue-dim); border-color: var(--blue); color: var(--on-fill); }
+  .seg-row.sm button { min-height: 44px; padding: var(--space-2) var(--space-1); font-size: var(--fs-hint); border-radius: var(--radius-sm); border-width: 1.5px; }
 
   /* ── FLOWER GRID ── */
-  .flower-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .flower-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); margin-bottom: var(--space-3); }
   .flower-card:last-child { margin-bottom: 0; }
-  .flower-card .fc-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--yellow); }
-  .flower-card .fc-field { margin-bottom: 8px; }
+  .flower-card .fc-title { font-size: var(--fs-hint); font-weight: var(--fw-bold); margin-bottom: var(--space-2); color: var(--yellow); }
+  .flower-card .fc-field { margin-bottom: var(--space-2); }
   .flower-card .fc-field:last-child { margin-bottom: 0; }
-  .flower-card .fc-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
+  .flower-card .fc-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; margin-bottom: var(--space-1); }
   .flower-card .stepper-row { padding: 0; border-bottom: none; }
 
   /* ── ALLIANCE-SIZE SETTING ── */
-  .size-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .size-row { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
   .size-row label { margin-bottom: 0; flex-shrink: 0; }
 
   /* ── ESTIMATE BREAKDOWN ── */
-  .est-breakdown { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+  .est-breakdown { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: var(--fs-hint); color: var(--text-dim); margin-top: var(--space-1); }
   .est-breakdown b { color: var(--text); }
-  .disagree-flag { color: var(--yellow); font-size: 13px; margin-left: 4px; cursor: help; }
+  .disagree-flag { color: var(--yellow); font-size: var(--fs-label); margin-left: var(--space-1); cursor: help; }
 
   /* ── RATINGS (driver skill / defense / handling defense, each with N/A) ── */
-  .stars-row { display: flex; align-items: center; gap: 10px; }
+  .stars-row { display: flex; align-items: center; gap: var(--space-3); }
   /* .na dims but does NOT block taps — a star must always be tappable to
      override N/A (see the .stars-row click handlers). .locked (Defense
      Quality while Played Defense is off) is the one real hard lock. */
@@ -596,24 +692,30 @@
   .stars-row.locked { opacity: .5; pointer-events: none; }
   .na-btn {
     background: var(--surface2); border: 1px solid var(--border); color: var(--text-dim);
-    border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    border-radius: var(--radius-pill); padding: var(--space-1) var(--space-3); font-size: var(--fs-hint); font-weight: var(--fw-bold); cursor: pointer; flex-shrink: 0;
     min-height: 44px; display: inline-flex; align-items: center;
   }
-  .na-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  .na-btn.active { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+  .na-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
-  /* ── PHASE 4: review screen ── */
+  /* ── PHASE 4: review screen ──
+     Shared "overlay/sheet" look: full-bleed --bg backdrop, consistent
+     padding, a fixed button row that respects the home-bar safe area —
+     every other .review-overlay (Me sheet, Who-Are-You, Scouters, Assign
+     Stations, confirmations, QR, event picker) reuses this same class. */
   .review-overlay {
     position: fixed; inset: 0; background: var(--bg); z-index: 300;
-    overflow-y: auto; padding: 16px; padding-bottom: 110px;
+    overflow-y: auto; padding: var(--space-4); padding-top: calc(var(--space-4) + env(safe-area-inset-top));
+    padding-bottom: 110px;
   }
   .review-overlay .card-title { color: var(--yellow); }
-  .review-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .review-row { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--fs-label); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
   .review-row:last-child { border-bottom: none; }
   .review-row .k { color: var(--text-dim); }
-  .review-notes { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .review-notes { font-size: var(--fs-label); white-space: pre-wrap; word-break: break-word; }
   .review-actions {
-    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 10px; z-index: 301;
+    position: fixed; left: 0; right: 0; bottom: 0; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: var(--space-3); z-index: 301;
   }
   .review-actions .btn { flex: 1; min-height: 48px; }
 
@@ -649,40 +751,44 @@
     display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
   }
   #scannerOverlay #scannerProgressList .part-chip {
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 10px;
+    font-size: var(--fs-hint); font-weight: var(--fw-bold); padding: 3px var(--space-2); border-radius: var(--radius-pill);
     background: rgba(0,0,0,.6); color: var(--text-dim); border: 1px solid rgba(255,255,255,.3);
   }
-  #scannerOverlay #scannerProgressList .part-chip.done { background: var(--green); color: #0f1117; border-color: var(--green); }
+  #scannerOverlay #scannerProgressList .part-chip.done { background: var(--green); color: var(--ink); border-color: var(--green); }
   #scannerOverlay #scannerStatus {
     position: absolute; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 2;
-    margin: 0; background: rgba(0,0,0,.6); padding: 8px 10px; border-radius: 8px;
+    margin: 0; background: rgba(0,0,0,.6); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
   }
-  #scannerOverlay .review-actions .btn { min-height: 56px; font-size: 16px; }
+  #scannerOverlay .review-actions .btn { min-height: 56px; font-size: var(--fs-input); }
 
-  /* ── PHASE 4: editing bar, schedule-fill tags, warnings ── */
+  /* ── PHASE 4: editing bar, schedule-fill tags, warnings ──
+     One recipe for every inline status banner, tag, and warning: tinted
+     fill + same-color border + the status's own text color. Yellow =
+     warning/in-progress, blue = info, (red/green used the same way
+     elsewhere for danger/success). */
   .editing-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
     background: rgba(240,192,64,.15); border: 1px solid var(--yellow); border-radius: var(--radius);
-    padding: 10px 14px; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--yellow);
+    padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--yellow);
   }
   .tag-fromschedule {
-    font-size: 10px; font-weight: 600; color: var(--yellow); background: rgba(240,192,64,.15);
-    border: 1px solid var(--yellow); border-radius: 20px; padding: 2px 8px; margin-left: 6px; vertical-align: middle;
+    font-size: 10px; font-weight: var(--fw-semibold); color: var(--yellow); background: rgba(240,192,64,.15);
+    border: 1px solid var(--yellow); border-radius: var(--radius-pill); padding: 2px var(--space-2); margin-left: var(--space-2); vertical-align: middle;
   }
   .setup-warning, .backup-reminder {
-    font-size: 12px; color: var(--yellow); background: rgba(240,192,64,.1); border: 1px solid var(--yellow);
-    border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+    font-size: var(--fs-hint); color: var(--yellow); background: rgba(240,192,64,.1); border: 1px solid var(--yellow);
+    border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); margin-top: var(--space-2);
   }
   .setup-match-notice {
-    font-size: 12px; color: var(--blue); background: rgba(74,144,226,.1); border: 1px solid var(--blue);
-    border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+    font-size: var(--fs-hint); color: var(--blue); background: rgba(74,144,226,.1); border: 1px solid var(--blue);
+    border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); margin-top: var(--space-2);
   }
 
   /* ── TEAM STATS GRID (task 9, Phase 4) ── */
-  table.stats-grid { white-space: nowrap; font-size: 12px; }
-  table.stats-grid .stat-label { font-weight: 700; color: var(--text); }
-  table.team-event-history-table td, table.team-event-history-table th { padding: 4px 8px; }
-  tr.team-event-history-current { background: var(--surface2); font-weight: 700; }
+  table.stats-grid { white-space: nowrap; font-size: var(--fs-hint); }
+  table.stats-grid .stat-label { font-weight: var(--fw-bold); color: var(--text); }
+  table.team-event-history-table td, table.team-event-history-table th { padding: var(--space-1) var(--space-2); }
+  tr.team-event-history-current { background: var(--surface2); font-weight: var(--fw-bold); }
 
   /* ── SORTABLE / STICKY TABLE (Averages) ── */
   .table-scroll-card { padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -693,22 +799,23 @@
   tr.rankings-row:active { background: rgba(255,255,255,.06); }
   table.sticky-col th:first-child, table.sticky-col td:first-child {
     position: sticky; left: 0; background: var(--surface); z-index: 2;
-    box-shadow: 2px 0 4px rgba(0,0,0,.35);
+    box-shadow: var(--shadow-sticky);
   }
   /* Team cell: "#101 — Team Name" on one line above ~600px (today's
      layout, unchanged) — number bold, name stacked on its own small
      muted line and truncated under ~600px, where the sticky column would
      otherwise grow to fit a long name and cover most of a phone's width. */
-  .team-cell-num { font-weight: 700; }
+  .team-cell-num { font-weight: var(--fw-bold); }
   .team-cell-name { color: var(--text-dim); }
-  .names-mode-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
-  .names-mode-label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; }
-  .names-mode-seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .names-mode-row { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-bottom: var(--space-2); }
+  .names-mode-label { font-size: var(--fs-hint); color: var(--text-dim); text-transform: uppercase; letter-spacing: .5px; }
+  .names-mode-seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
   .names-mode-seg button {
-    padding: 8px 12px; min-height: 36px; font-size: 11px; font-weight: 600;
+    padding: var(--space-2) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-semibold);
     background: var(--surface2); color: var(--text-dim); border: none; cursor: pointer;
   }
-  .names-mode-seg button.active { background: var(--yellow); color: #16181f; }
+  .names-mode-seg button.active { background: var(--yellow); color: var(--ink); }
+  .names-mode-seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
   @media (max-width: 600px) {
     /* The sticky column's own width comes from .team-cell's max-width
        below, not from max-width directly on the td/th — table cells in
@@ -760,22 +867,23 @@
   }
 
   /* ── START POSITION / LEGALITY ── */
-  #set-start-btn.active { background: var(--yellow); border-color: var(--yellow); color: #16181f; }
+  #set-start-btn.active { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
 
   /* ── TEAM AUTO OVERLAY ── */
-  .overlay-wrap { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); margin-top: 10px; }
+  .overlay-wrap { position: relative; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); margin-top: var(--space-3); }
   .overlay-wrap canvas { width: 100%; height: auto; display: block; }
-  .overlay-legend { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .overlay-legend { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
   .overlay-legend button {
-    display: flex; align-items: center; gap: 6px; background: var(--surface2); border: 1px solid var(--border);
-    color: var(--text); border-radius: 14px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: var(--space-2); background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-semibold); cursor: pointer;
   }
+  .overlay-legend button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .overlay-legend button.isolated { border-color: var(--yellow); background: rgba(240,192,64,.15); }
   .overlay-legend .swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-  .overlay-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-  .overlay-thumbs img { width: 100%; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .overlay-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-3); }
+  .overlay-thumbs img { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); display: block; }
   .overlay-thumbs .ot-label { font-size: 10px; color: var(--text-dim); text-align: center; margin-top: 2px; }
-  .pw-row { display: flex; gap: 6px; }
+  .pw-row { display: flex; gap: var(--space-2); }
   .pw-row input { flex: 1; }
   .pw-toggle { flex-shrink: 0; white-space: nowrap; }
   @keyframes scouterRowHighlightFade { from { background: rgba(74,144,226,.35); } to { background: transparent; } }
@@ -1705,7 +1813,7 @@
       </div>
       <div class="card">
         <div class="hint">One QR code gets a scouter device fully set up offline: event info, team list, and the match schedule. Re-show it any time the schedule changes — re-importing replaces it but never touches a scouter's saved entries. Scouter accounts are separate (online, before the event).</div>
-        <button class="btn btn-secondary" id="openScoutersBtn" style="position:relative;margin-top:8px;">Scouters<span id="scoutersPendingBadge" style="display:none;position:absolute;top:-7px;right:-7px;background:var(--red);color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;padding:0 4px;font-weight:700;">0</span></button>
+        <button class="btn btn-secondary" id="openScoutersBtn" style="position:relative;margin-top:8px;">Scouters<span id="scoutersPendingBadge" style="display:none;position:absolute;top:-7px;right:-7px;background:var(--red-dim);color:var(--on-fill);border-radius:var(--radius-pill);min-width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;padding:0 4px;font-weight:700;">0</span></button>
         <button class="btn btn-primary" id="showSetupQrBtn" style="margin-top:8px;">Show Setup QR</button>
       </div>
     </div>
