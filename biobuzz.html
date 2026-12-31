@@ -302,6 +302,13 @@
   /* ── STEPPER ── */
   .stepper-row { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
   .stepper-row:last-child { border-bottom: none; }
+  /* The text block (name + hint) is a flex item with no class of its own
+     — flex items default to min-width:auto, which blocks them from
+     shrinking below their content's natural width, so a long .spoints
+     hint could run right up against (or under) the stepper's − button
+     instead of wrapping. flex:1 + min-width:0 lets it actually shrink
+     and wrap within the space .stepper (flex-shrink:0) leaves it. */
+  .stepper-row > div:first-child { flex: 1 1 auto; min-width: 0; padding-right: var(--space-3); }
   .stepper-row .sname { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
   .stepper-row .spoints { font-size: var(--fs-hint); color: var(--text-dim); display: block; margin-top: 1px; }
   .stepper { display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0; }
@@ -629,6 +636,13 @@
     position: sticky; left: 0; background: var(--surface); font-weight: var(--fw-bold); z-index: 1;
     box-shadow: var(--shadow-sticky);
   }
+  /* Red 1/Red 2/Blue 1/Blue 2 headers (fixed column order from
+     renderCoverage()'s own header row — Match, Red 1, Red 2, Blue 1,
+     Blue 2). Plain --red text on this background fails AA at this small
+     bold size (4.15:1); --red-dim/--blue-dim + white is the same
+     recipe already used safely elsewhere (8.6-9.6:1). */
+  .coverage-table th:nth-child(2), .coverage-table th:nth-child(3) { background: var(--red-dim); color: var(--on-fill); }
+  .coverage-table th:nth-child(4), .coverage-table th:nth-child(5) { background: var(--blue-dim); color: var(--on-fill); }
   .coverage-cell { cursor: pointer; touch-action: manipulation; position: relative; color: var(--text); }
   .coverage-cell:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
   .coverage-cell.cov-gray { background: var(--surface2); color: var(--text-dim); }
@@ -6458,13 +6472,19 @@ function drawFieldArt(c, canvasEl) {
   FIELD_CONFIG.loadingZones.forEach(zoneRect);
 
   // GARDENs — thin strips; label sits just outside the strip (inside the
-  // field) so it never collides with the 2in-tall fill.
+  // field) so it never collides with the 2in-tall fill. GARDEN-R/GARDEN-B
+  // each sit in a corner (strip center only 12in from the 0/144 edge), so
+  // an unclamped centered label this long can run past the canvas edge —
+  // slide it inward just enough to stay fully inside instead.
   FIELD_CONFIG.gardens.forEach(g => {
     const x = fx(g.x), y = fy(g.y), w = px(g.w), h = px(g.h);
     c.fillStyle = g.color; c.fillRect(x, y, w, h);
     c.fillStyle = 'rgba(255,255,255,.85)'; c.font = fz(11) + 'px sans-serif'; c.textAlign = 'center';
     const labelY = g.y < FIELD_CONFIG.center ? (y + h + 10) : (y - 6); // below if on top wall, above if on bottom wall
-    c.fillText(g.id, x + w / 2, labelY);
+    const edgeMargin = fz(3);
+    const halfTextW = c.measureText(g.id).width / 2;
+    const labelX = Math.min(Math.max(x + w / 2, halfTextW + edgeMargin), W - halfTextW - edgeMargin);
+    c.fillText(g.id, labelX, labelY);
   });
 
   // FLOWERs: ~6in-diameter circle, edge touching the wall, at a tile seam
