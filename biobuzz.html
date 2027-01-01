@@ -82,6 +82,12 @@
     --tab-h: 60px;
   }
 
+  /* iOS/iPadOS Safari paints the rubber-band overscroll area (bounce past
+     the top or bottom) with <html>'s background, not <body>'s — with no
+     background set here it falls back to white/black, flashing a
+     mismatched gap above the (position:sticky, so it doesn't move) header
+     on every overscroll. Same color as body, just present on the root too. */
+  html { background: var(--bg); }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     background: var(--bg);
@@ -359,7 +365,10 @@
   .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
   .btn-danger { background: var(--red-dim); color: var(--on-fill); }
   .btn-sm { padding: var(--space-2) var(--space-3); font-size: var(--fs-hint); width: auto; display: inline-block; min-height: 44px; }
-  .btn-row { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+  /* Unwrapped, a row with several action buttons (e.g. a scouter row's
+     Deactivate/Rename/Allow password reset/End session/Delete account)
+     is wider than any card — wrap instead of pushing the page sideways. */
+  .btn-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
   .btn-row .btn { flex: 1; margin-top: 0; }
 
   /* ── EXPORT PAGE SECTIONS ──
@@ -473,6 +482,10 @@
   .toast.show { opacity: 1; }
 
   .hint { font-size: var(--fs-hint); color: var(--text-dim); margin-top: var(--space-2); line-height: var(--lh-normal); }
+  /* An inline <code> sample (e.g. a CSV header) has no spaces to wrap at
+     by default, so on a narrow card it's one long unbreakable run that
+     pushes the page wider — let it break anywhere it has to instead. */
+  .hint code { overflow-wrap: anywhere; }
   .hint a { color: var(--blue); font-weight: var(--fw-bold); text-decoration: underline; }
   h2.section-title { font-size: var(--fs-section-title); font-weight: var(--fw-bold); margin: var(--space-4) 0 var(--space-2); color: var(--yellow); }
   h2.section-title:first-child { margin-top: 0; }
@@ -551,6 +564,7 @@
   .draft-banner button {
     border: none; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); min-height: 44px; font-size: var(--fs-hint); font-weight: var(--fw-bold); cursor: pointer;
   }
+  .draft-banner .db-okay { background: var(--ink); color: var(--yellow); }
   .draft-banner .db-discard { background: rgba(22,24,31,.2); color: var(--ink); }
   .draft-banner button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
@@ -594,8 +608,6 @@
 
   /* ── PIT TEAM PICKER ── */
   .pit-picker-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
-  .pit-picker-hide-done { display: flex; align-items: center; gap: var(--space-2); }
-  .pit-picker-hide-done .tname { font-size: var(--fs-hint); color: var(--text-dim); }
   .pit-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--space-2); }
   /* ~4 rows so the rest of the form stays visible below without scrolling
      past the whole roster first — "Show all" switches to a scrollable,
@@ -613,15 +625,14 @@
     font-size: 10px; font-weight: var(--fw-regular); color: var(--text-dim); white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; max-width: 100%;
   }
-  .pit-pick-team.done { border-color: var(--green); }
-  .pit-pick-team.done .pit-pick-num { color: var(--green); }
-  .pit-pick-team.done .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--green); font-weight: var(--fw-bold); }
-  /* "Done by team" (Phase 3 item 3) — the LEAD has received pit data for
-     this team, from any device, not necessarily this one — kept visually
-     distinct (blue, not green) from "done on THIS device" above. */
-  .pit-pick-team.done-by-lead { border-color: var(--blue); }
-  .pit-pick-team.done-by-lead .pit-pick-num { color: var(--blue); }
-  .pit-pick-team.done-by-lead .pit-pick-check { position: absolute; top: 2px; right: 4px; font-size: 9px; color: var(--blue); font-weight: var(--fw-bold); }
+  /* Item 9: a scouted team is never hidden from the picker — shown
+     greyed out with a "Scouted ✓" label instead, and :disabled (not
+     tappable; only the lead can still edit it, from Data > Pit). Done on
+     this device vs. done by the team (Phase 3 item 3, received via the
+     Setup QR from any device) used to be green vs. blue; both read the
+     same greyed-out way now that neither is tappable. */
+  .pit-pick-team:disabled { opacity: .55; cursor: not-allowed; }
+  .pit-pick-team .pit-pick-check { font-size: 10px; font-weight: var(--fw-bold); color: var(--text-dim); }
   /* Coverage grid (Phase 4 item 1) — sticky first column + horizontal
      scroll keeps an 80+-row table usable on a phone without the match
      number scrolling out of view. Shares the app-wide table header/cell
@@ -648,6 +659,9 @@
   .coverage-cell.cov-gray { background: var(--surface2); color: var(--text-dim); }
   .coverage-cell.cov-green { background: rgba(62,207,142,.25); }
   .coverage-cell.cov-yellow { background: rgba(240,192,64,.3); }
+  /* Item 8: our own robot, not being scouted — neither scouted nor
+     missing, so visually distinct from both. */
+  .coverage-cell.cov-ours { background: var(--surface2); color: var(--blue); font-weight: var(--fw-bold); }
   .coverage-cell .cov-flag { display: block; font-size: 9px; font-weight: var(--fw-bold); color: var(--red); }
 
   /* ── EVENT PICKER (Export > Settings > Event Data) ── */
@@ -670,7 +684,13 @@
   .event-pick-badge.nomatches { background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); font-weight: var(--fw-semibold); }
   /* ── SEGMENTED CONTROL, same chip look as .step-nav/.sort-row buttons ── */
   .seg-row button {
-    flex: 1; min-height: 44px; padding: var(--space-3) var(--space-2); border-radius: var(--radius-sm); border: 2px solid var(--border);
+    /* flex items default to min-width:auto (their unwrapped content
+       width), which blocks them from shrinking below that — same bug as
+       .stepper-row above. Without this, a row with several options (e.g.
+       5 station buttons, or "2 Robots (default)"/"3 Robots (Championship)")
+       pushes the whole row — and its card — wider than the viewport
+       instead of letting each button's label wrap. */
+    flex: 1; min-width: 0; min-height: 44px; padding: var(--space-3) var(--space-2); border-radius: var(--radius-sm); border: 2px solid var(--border);
     background: var(--surface2); color: var(--text-dim); font-weight: var(--fw-bold); font-size: var(--fs-hint); cursor: pointer;
   }
   .seg-row button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -719,7 +739,12 @@
      Stations, confirmations, QR, event picker) reuses this same class. */
   .review-overlay {
     position: fixed; inset: 0; background: var(--bg); z-index: 300;
-    overflow-y: auto; padding: var(--space-4); padding-top: calc(var(--space-4) + env(safe-area-inset-top));
+    /* overflow-x defaults to visible, so content wider than the overlay
+       (e.g. an unwrapped .btn-row) spills past the screen edge instead
+       of scrolling the page — document.scrollWidth never reflects it
+       since this is a fixed box, so it's easy to miss. Only the intended
+       vertical scroll is ever wanted here. */
+    overflow-y: auto; overflow-x: hidden; padding: var(--space-4); padding-top: calc(var(--space-4) + env(safe-area-inset-top));
     padding-bottom: 110px;
   }
   .review-overlay .card-title { color: var(--yellow); }
@@ -909,7 +934,7 @@
 <script type="module">
   import { initializeApp } from './vendor/firebase/firebase-app.js';
   import {
-    getAuth, setPersistence, browserLocalPersistence, browserSessionPersistence, connectAuthEmulator,
+    getAuth, setPersistence, browserLocalPersistence, inMemoryPersistence, connectAuthEmulator,
     createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, deleteUser, onAuthStateChanged,
   } from './vendor/firebase/firebase-auth.js';
   import {
@@ -984,13 +1009,21 @@
   // watchScouterDoc's error handling below) invisible. localStorage has
   // no comparable failure mode on any platform this app targets, and an
   // auth token is tiny — there's no reason to prefer IndexedDB here at
-  // all. A browser tab gets SESSION persistence (sessionStorage-backed) —
-  // closing the tab/window drops it; reloading the same tab keeps it.
+  // all. A browser tab gets IN-MEMORY persistence — gone on a close OR
+  // even a same-tab reload, never written to sessionStorage at all.
+  // browserSessionPersistence used to be the choice here, but Chrome's
+  // own "restore tabs" (crash recovery / reopen closed tab) resurrects
+  // sessionStorage along with the tab, silently signing a closed tab back
+  // in — the opposite of what a browser-tab session is supposed to
+  // guarantee. In-memory has no such loophole: there's nothing on disk
+  // for any browser feature to restore. accountSession's own storage
+  // (sessionStorageBackend(), below) mirrors this exactly for the same
+  // reason — the two must go stale together, not one outlasting the other.
   const isInstalledMode = window.matchMedia('(display-mode: standalone)').matches
     || window.matchMedia('(display-mode: fullscreen)').matches
     || window.matchMedia('(display-mode: minimal-ui)').matches
     || window.navigator.standalone === true;
-  await setPersistence(auth, isInstalledMode ? browserLocalPersistence : browserSessionPersistence);
+  await setPersistence(auth, isInstalledMode ? browserLocalPersistence : inMemoryPersistence);
 
   const FIREBASE_INTERNAL_DOMAIN = 'biobuzz-accounts.internal';
 
@@ -1089,7 +1122,7 @@
     // that can ever flip sessionActive false -> true, and the rules refuse
     // it outright if another session is already active (installed, or a
     // browser session whose lastSeenAt heartbeat is still within the last
-    // 3 minutes). A permission-denied here means "someone else already
+    // 5 minutes). A permission-denied here means "someone else already
     // holds this account" — the caller signs out of Firebase Auth
     // immediately and shows the alert (see signInAccount()).
     // lastSeenAt is ALWAYS serverTimestamp(), never a client clock value —
@@ -1273,6 +1306,7 @@
 <div class="draft-banner" id="draftBanner">
   <span>Restored your unsaved match</span>
   <div class="db-actions">
+    <button class="db-okay" id="draftOkayBtn">Okay</button>
     <button class="db-discard" id="draftDiscardBtn">Discard</button>
   </div>
 </div>
@@ -1280,6 +1314,11 @@
 <div class="pending-signups-banner" id="pendingSignupsBanner">
   <span id="pendingSignupsBannerText"></span>
   <button class="psb-dismiss" id="pendingSignupsDismissBtn">Dismiss</button>
+</div>
+
+<div class="pending-signups-banner" id="passwordResetBanner">
+  <span id="passwordResetBannerText"></span>
+  <button class="psb-dismiss" id="passwordResetDismissBtn">Dismiss</button>
 </div>
 
 <header>
@@ -1348,6 +1387,11 @@
         <div style="margin-top:12px;">
           <a href="#" id="checkpointUnlockBtn" class="manual-entry-link">Unlock with lead PIN (emergency)</a>
         </div>
+      </div>
+      <div class="card" id="scoutOurRobotSkipCard" style="display:none;text-align:center;">
+        <div class="card-title">This is our robot</div>
+        <div class="hint" style="margin:8px 0;">This is our robot — skip this match</div>
+        <button class="btn btn-primary" id="scoutOurRobotSkipBtn" style="font-size:18px;padding:16px;">Skip</button>
       </div>
       <div class="card" id="matchInfoCard" style="display:none;">
         <div class="card-title">Match Info</div>
@@ -1543,10 +1587,6 @@
         <div id="pitTeamPicker" style="display:none;margin-top:8px;">
           <div class="pit-picker-header">
             <span id="pitPickerCounter" class="hint"></span>
-            <div class="pit-picker-hide-done">
-              <span class="tname">Hide done</span>
-              <div class="switch" id="pitHideDoneToggle"></div>
-            </div>
           </div>
           <div class="pit-picker-grid collapsed" id="pitTeamGrid"></div>
           <button type="button" class="btn btn-secondary btn-sm" id="pitPickerShowAllBtn" style="width:100%;margin-top:6px;"></button>
@@ -1795,7 +1835,15 @@
           <label>Our Team Number</label>
           <input type="number" id="ourTeamNumber" inputmode="numeric" placeholder="e.g. 12345" />
         </div>
-        <div class="hint">Used for Picker RP projections and schedule auto-fill.</div>
+        <div class="hint">Used for Picker RP projections and schedule auto-fill. Sent in the Setup QR so every scouter device knows it too.</div>
+        <div class="field" style="margin-top:10px;">
+          <label>Scout our own robot</label>
+          <div class="seg-row" id="scoutOurRobotRow">
+            <button data-scout-our-robot="yes">Yes</button>
+            <button data-scout-our-robot="no">No (default)</button>
+          </div>
+        </div>
+        <div class="hint">When "No", a scouter assigned our own robot can skip that match instead of scouting it. Sent in the Setup QR.</div>
         <div class="field" style="margin-top:10px;">
           <label>Alliance Size</label>
           <div class="seg-row" id="allianceSizeRow">
@@ -2181,20 +2229,6 @@
     <div class="hint" id="wayDeniedMessageEl"></div>
     <button class="btn btn-secondary" id="wayDeniedBackBtn" style="margin-top:10px;">Back to sign in</button>
   </div>
-  <div class="card" id="wayStationCard" style="display:none;">
-    <div class="field">
-      <label>Station</label>
-      <div class="seg-row" id="wayStationRow">
-        <button data-station="Red 1">Red 1</button>
-        <button data-station="Red 2">Red 2</button>
-        <button data-station="Blue 1">Blue 1</button>
-        <button data-station="Blue 2">Blue 2</button>
-      </div>
-    </div>
-  </div>
-  <div class="review-actions" id="wayDoneRow" style="display:none;">
-    <button class="btn btn-primary" id="wayDoneBtn">Done</button>
-  </div>
 </div>
 
 <div class="review-overlay" id="scoutersOverlay" style="display:none;">
@@ -2257,6 +2291,17 @@
   <div class="review-actions" id="resetConfirmActions">
     <button class="btn btn-secondary" id="resetConfirmCancelBtn">Cancel</button>
     <button class="btn btn-danger" id="resetConfirmGoBtn">Reset this device</button>
+  </div>
+</div>
+
+<div class="review-overlay" id="confirmDeleteOverlay" style="display:none;">
+  <h2 class="section-title">Delete</h2>
+  <div class="card">
+    <div class="hint" id="confirmDeleteMessage"></div>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="confirmDeleteCancelBtn">Cancel</button>
+    <button class="btn btn-danger" id="confirmDeleteGoBtn">Delete</button>
   </div>
 </div>
 
@@ -4131,6 +4176,12 @@ function showDraftBanner() {
   const banner = document.getElementById('draftBanner');
   banner.style.display = 'flex';
   window.scrollTo({ top: 0 });
+  document.getElementById('draftOkayBtn').onclick = () => {
+    // Keeps the just-restored draft exactly as applied — just acknowledges
+    // it and gets the banner out of the way, the same as a scouter who
+    // simply never noticed/needed to act on it.
+    banner.style.display = 'none';
+  };
   document.getElementById('draftDiscardBtn').onclick = () => {
     clearDraftAutosave();
     resetScoutForm(); // clears the just-restored draft and runs auto-fill for the next match, same as discarding any other time
@@ -4566,10 +4617,6 @@ function restorePitFieldsUI() {
 // Team-number suggestions from the event's team list (Section C: either an
 // FTCScout fetch on the lead's device, or whatever a Setup QR brought in on
 // a scouter's) — tap a chip instead of typing.
-// Session-only (not persisted, like manualEntryRevealed) — "Hide done"
-// defaults on each fresh load anyway, so there's nothing meaningful lost
-// by not remembering it across reloads.
-let pitHideDone = true;
 let pitPickerExpanded = false;
 function renderPitTeamSuggestions() {
   const wrap = document.getElementById('pitTeamPicker');
@@ -4596,10 +4643,9 @@ function renderPitTeamSuggestions() {
 
   const typed = (pitDraft.teamNumber || '').trim();
   const typedLower = typed.toLowerCase();
-  let filtered = typed
+  const filtered = typed
     ? sorted.filter(t => t.n.startsWith(typed) || (t.nm && t.nm.toLowerCase().includes(typedLower)))
     : sorted;
-  if (pitHideDone) filtered = filtered.filter(t => !doneTeams.has(t.n) && !doneByLeadTeams.has(t.n));
 
   grid.classList.toggle('collapsed', !pitPickerExpanded);
   const showAllBtn = document.getElementById('pitPickerShowAllBtn');
@@ -4610,17 +4656,21 @@ function renderPitTeamSuggestions() {
     grid.innerHTML = '<div class="hint" style="grid-column:1/-1;">No teams match.</div>';
     return;
   }
+  // Item 9: a team already pit-scouted (by you or the team) is never
+  // hidden — shown greyed out with "Scouted", not tappable, so the lead
+  // remains the only way to go back and edit it (Data > Pit).
   grid.innerHTML = filtered.map(t => {
     const isDone = doneTeams.has(t.n);
     const isDoneByLead = !isDone && doneByLeadTeams.has(t.n);
+    const scouted = isDone || isDoneByLead;
     const cls = isDone ? ' done' : (isDoneByLead ? ' done-by-lead' : '');
-    return `<button type="button" class="pit-pick-team${cls}" data-pick-team="${esc(t.n)}">
+    return `<button type="button" class="pit-pick-team${cls}" data-pick-team="${esc(t.n)}"${scouted ? ' disabled' : ''}>
       <span class="pit-pick-num">#${esc(t.n)}</span>
       ${t.nm ? `<span class="pit-pick-name">${esc(t.nm)}</span>` : ''}
-      ${(isDone || isDoneByLead) ? '<span class="pit-pick-check">✓</span>' : ''}
+      ${scouted ? '<span class="pit-pick-check">Scouted ✓</span>' : ''}
     </button>`;
   }).join('');
-  grid.querySelectorAll('[data-pick-team]').forEach(btn => {
+  grid.querySelectorAll('[data-pick-team]:not([disabled])').forEach(btn => {
     btn.addEventListener('click', () => {
       const n = btn.dataset.pickTeam;
       pitDraft.teamNumber = n;
@@ -4631,12 +4681,6 @@ function renderPitTeamSuggestions() {
     });
   });
 }
-document.getElementById('pitHideDoneToggle').classList.toggle('on', pitHideDone);
-document.getElementById('pitHideDoneToggle').addEventListener('click', () => {
-  pitHideDone = !pitHideDone;
-  document.getElementById('pitHideDoneToggle').classList.toggle('on', pitHideDone);
-  renderPitTeamSuggestions();
-});
 document.getElementById('pitPickerShowAllBtn').addEventListener('click', () => {
   pitPickerExpanded = !pitPickerExpanded;
   renderPitTeamSuggestions();
@@ -5454,7 +5498,7 @@ function renderPitList() {
    render (O(entries)), then every one of the up-to-320 cells (80 matches
    x 4 stations) is an O(1) lookup into it — this is what keeps it fast at
    2,000+ entries, instead of filtering the whole array per cell. */
-let coverageOnlyPlayed = false; // session-only, like pitHideDone/manualEntryRevealed
+let coverageOnlyPlayed = false; // session-only, like manualEntryRevealed
 function coverageMaxReceivedMatchNumber() {
   return matches.filter(m => m.matchType === 'Qualification').reduce((mx, m) => Math.max(mx, Number(m.matchNumber) || 0), 0);
 }
@@ -5484,11 +5528,18 @@ function buildCoverageIndex() {
 }
 const COVERAGE_COLS = ['red1', 'red2', 'blue1', 'blue2'];
 const COVERAGE_COL_STATION = { red1: 'Red 1', red2: 'Red 2', blue1: 'Blue 1', blue2: 'Blue 2' };
+// Item 8: "our robot, not being scouted" cells are neither scouted nor
+// missing — excluded from the denominator entirely, same as a blank
+// schedule cell, so 100% coverage stays reachable at an event where the
+// lead doesn't scout their own team.
+function isOursUnscoredCell(team) {
+  return !eventData.scoutOurRobot && ourTeamNumber && normTeam(team) === normTeam(ourTeamNumber);
+}
 function computeCoverageSummary(rows, idx) {
   let total = 0, scouted = 0;
   rows.forEach(r => COVERAGE_COLS.forEach(col => {
     const team = r[col];
-    if (!team) return;
+    if (!team || isOursUnscoredCell(team)) return;
     total++;
     if ((idx.get(r.match + '|' + team) || []).length > 0) scouted++;
   }));
@@ -5497,6 +5548,7 @@ function computeCoverageSummary(rows, idx) {
 function coverageCellHtml(r, col, idx) {
   const team = r[col];
   if (!team) return '<td>—</td>';
+  if (isOursUnscoredCell(team)) return `<td class="coverage-cell cov-ours" data-match="${esc(r.match)}" data-col="${esc(col)}" data-field="${r.field != null ? r.field : ''}" data-team="${esc(team)}">Ours</td>`;
   const entries = idx.get(r.match + '|' + team) || [];
   const cls = entries.length === 0 ? 'cov-gray' : entries.length >= 2 ? 'cov-yellow' : 'cov-green';
   const flagged = entries.some(e => e.status === 'noShow' || e.status === 'didntMove');
@@ -5514,7 +5566,9 @@ function openCoverageCell(match, col, fieldStr, team) {
   const field = fieldStr === '' ? '' : Number(fieldStr);
   document.getElementById('coverageCellTitle').textContent = `Qual ${match} · #${team}`;
   const body = document.getElementById('coverageCellBody');
-  if (entries.length) {
+  if (isOursUnscoredCell(team)) {
+    body.innerHTML = `<div class="hint">This is our own robot — "Scout our own robot" is off, so it's never scored. Change this in Export &gt; 1 · Event if that's wrong.</div>`;
+  } else if (entries.length) {
     body.innerHTML = entries.map(e => {
       const statusLabel = matchStatusLabel(e.status);
       const line2 = statusLabel ? statusLabel : `Leave ${e.leave ? 'Y' : 'N'} · Auto Hive ${e.autoHiveMade || 0} · Teleop Hive ${e.teleopHiveMade || 0} · Flower ${e.teleopFlowerMade || 0}`;
@@ -6126,12 +6180,11 @@ function createDrawSurface(cfg) {
     cfg.setStart(x, y, tileOf(x, y));
     eng.drawField();
     eng.renderWarning();
-    // Turn Set Start off after a placement — otherwise it stayed on
-    // (match surface and pit routines alike), so the NEXT drag just
-    // re-moved the start square instead of drawing a path, with no
-    // visible explanation why nothing was being drawn.
-    eng.settingStart = false;
-    if (eng.setStartButtonEl) eng.setStartButtonEl.classList.remove('active');
+    // Set Start (item 6) is a persistent on/off toggle — it stays on
+    // across any number of placements until explicitly tapped off, each
+    // tap just moving the one start marker (setStart() above always
+    // overwrites the single position, never adds another), not auto-off
+    // after the first placement like before.
     if (cfg.onPlaceStart) cfg.onPlaceStart();
   };
   eng.replayAll = function() {
@@ -6735,6 +6788,24 @@ function renderAllianceSizeUI() {
 }
 renderAllianceSizeUI();
 
+// Item 8: "Scout our own robot" — a lead setting (default No), sent in
+// the Setup QR like fieldCount/checkpoints already are.
+document.querySelectorAll('#scoutOurRobotRow button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    eventData.scoutOurRobot = btn.dataset.scoutOurRobot === 'yes';
+    saveEventData();
+    renderScoutOurRobotUI();
+    renderScoutSetupState(); // a scouter device signed in as lead can flip this and immediately see/lose its own "skip" card
+  });
+});
+// Deliberately NOT called here at top level — eventData isn't declared
+// yet at this point in the script (same TDZ hazard as renderMeFieldUI()
+// below). init() (via the renderFieldCountUI() call right after
+// eventData's own declaration) covers the normal case.
+function renderScoutOurRobotUI() {
+  document.querySelectorAll('#scoutOurRobotRow button').forEach(b => b.classList.toggle('active', (b.dataset.scoutOurRobot === 'yes') === !!eventData.scoutOurRobot));
+}
+
 /* ══════════ SETTINGS: scouter name + station (task 1, Phase 4) ══════════
    Persisted defaults that carry forward between matches. The Setup step's
    own scouter field reads/writes the same localStorage key so editing it
@@ -6790,8 +6861,28 @@ const LS_ROSTER_CACHE = 'biobuzz2026_rosterCache';
 // isStandaloneApp() is a `function` declaration further down this same
 // script, so it's safely hoisted and callable from here despite appearing
 // textually later (unlike a `let`/`const`, which would TDZ).
-function sessionStorageBackend() { return isStandaloneApp() ? localStorage : sessionStorage; }
-let accountSession = (() => { try { return JSON.parse(sessionStorageBackend().getItem(LS_ACCOUNT_SESSION)) || null; } catch (e) { return null; } })();
+// A browser tab's own accountSession/pendingSignup must go stale exactly
+// when Auth's inMemoryPersistence does (see the module script's own
+// comment on this) — sessionStorage would outlive a same-tab reload,
+// undermining that guarantee, so this is a plain in-memory object instead,
+// wrapped to look like Storage so every existing getItem/setItem/
+// removeItem call site needs no change. Installed mode is unaffected —
+// still real localStorage, surviving close/restart as always.
+const _inMemoryBrowserStore = Object.create(null);
+function sessionStorageBackend() {
+  if (isStandaloneApp()) return localStorage;
+  return {
+    getItem: (k) => (k in _inMemoryBrowserStore ? _inMemoryBrowserStore[k] : null),
+    setItem: (k, v) => { _inMemoryBrowserStore[k] = String(v); },
+    removeItem: (k) => { delete _inMemoryBrowserStore[k]; },
+  };
+}
+// Tests seed a fake browser-tab session via window.__e2eFakeSessionData
+// (set in an addInitScript, before this script ever runs) — the in-memory
+// store above starts empty on every load by design, so without this a
+// test's seeded session would never be picked up the way it could be back
+// when this read sessionStorage directly.
+let accountSession = window.__e2eFakeSessionData || (() => { try { return JSON.parse(sessionStorageBackend().getItem(LS_ACCOUNT_SESSION)) || null; } catch (e) { return null; } })();
 function saveAccountSession() { try { const s = sessionStorageBackend(); if (accountSession) s.setItem(LS_ACCOUNT_SESSION, JSON.stringify(accountSession)); else s.removeItem(LS_ACCOUNT_SESSION); } catch (e) {} }
 let pendingSignup = (() => { try { return JSON.parse(sessionStorageBackend().getItem(LS_PENDING_SIGNUP)) || null; } catch (e) { return null; } })();
 function savePendingSignup() { try { const s = sessionStorageBackend(); if (pendingSignup) s.setItem(LS_PENDING_SIGNUP, JSON.stringify(pendingSignup)); else s.removeItem(LS_PENDING_SIGNUP); } catch (e) {} }
@@ -6811,7 +6902,7 @@ function rosterCacheUpsert(data) {
 // wait on this; a failed/offline send just queues for the next retry,
 // which happens on 'online' and on the same periodic timer that already
 // silently refreshes FTCScout data.
-let SIGNUP_NOTIFIER_URL = 'https://script.google.com/macros/s/AKfycbxx17jTH1XhYz2J3pOlV7Z4sbXPmNwQtHKpIlPoqIiCEIwXmEVGFtw_taNzCrFPKfnwiQ/exec'; // let, not const — ?test=1 temporarily overrides this to exercise the real send/retry path without a real network call
+let SIGNUP_NOTIFIER_URL = 'https://script.google.com/macros/s/AKfycbyy290YANlqhhRrMs7vGGuUq02BZX-WTHz3heVeam4s1lIo8hOBaTnOcJzbA0VwvZFbBQ/exec'; // let, not const — ?test=1 temporarily overrides this to exercise the real send/retry path without a real network call
 const LS_PENDING_NOTIFICATIONS = 'biobuzz2026_pendingNotifications';
 function loadPendingNotifications() {
   try { const v = JSON.parse(localStorage.getItem(LS_PENDING_NOTIFICATIONS)); if (Array.isArray(v)) return v; } catch (e) {}
@@ -6835,7 +6926,20 @@ async function sendOneNotification(item) {
 // instead of a separate code path.
 function notifyLeadOfSignup(name, username, scouterId) {
   if (SIGNUP_NOTIFIER_URL === 'REPLACE_ME') return; // not deployed yet — nothing to queue
-  pendingNotifications.push({ name, username, scouterId });
+  pendingNotifications.push({ type: 'signup', name, username, scouterId });
+  savePendingNotifications();
+  retryPendingNotifications();
+}
+// Item 4: password-reset requests notify the lead the same way a signup
+// does — same queue, same retry-on-reconnect, a new message `type` so
+// the Apps Script (see "Mailer - paste into Google Script.txt") can send
+// a differently-worded email. Called right after requestReset()'s write
+// commits, from the REQUESTING (logged-out) device — it only ever has
+// the username it typed, never a display name (scouters/{id} isn't
+// readable while signed out), so the email is username-only.
+function notifyLeadOfPasswordReset(username, scouterId) {
+  if (SIGNUP_NOTIFIER_URL === 'REPLACE_ME') return;
+  pendingNotifications.push({ type: 'passwordReset', username, scouterId });
   savePendingNotifications();
   retryPendingNotifications();
 }
@@ -7084,7 +7188,7 @@ async function maybeUpgradeLegacySession() {
 window.addEventListener('online', maybeUpgradeLegacySession);
 // Best-effort only — browsers give unload handlers no guarantee an async
 // write actually completes before the page is torn down, so this is
-// purely an optimization on top of the real backstop: the 3-minute
+// purely an optimization on top of the real backstop: the 5-minute
 // heartbeat-staleness fallback in sessionCurrentlyActive() (firestore.rules)
 // frees the account regardless of whether this ever lands. Never queued
 // (unlike a real Sign-out) — if it doesn't land, the heartbeat timeout
@@ -7361,8 +7465,7 @@ function resolvePendingUpdate(doc) {
     window.FB.startSession(scouterId, { sessionId, sessionMode: currentSessionMode(), deviceId })
       .then((sessionSecret) => {
         beginAccountSession({ scouterId, uid, sessionId, sessionSecret, name: doc.name, username: doc.username, role: doc.role, isOwner: doc.isOwner });
-        wayMode = 'ready';
-        renderWhoAreYou();
+        finishWhoAreYou();
       })
       // A freshly-approved account should never already have an active
       // session, but if it somehow does (e.g. approved twice, a race),
@@ -7453,6 +7556,7 @@ async function requestPasswordReset(usernameRaw) {
   catch (err) { return 'Needs internet — try again when online.'; }
   if (!unameDoc) return 'Username not found.';
   try { await window.FB.requestReset(uname); } catch (err) { return 'Needs internet — try again when online.'; }
+  notifyLeadOfPasswordReset(uname, unameDoc.scouterId);
   return null;
 }
 // Forgot password, step 2: the student types the 8-digit code their lead
@@ -7560,11 +7664,11 @@ function setStation(st) {
   maybeAutoFillSetup();
   reapplyAutoFillIfTagged();
 }
-document.querySelectorAll('#stationRow button, #meStationRow button, #wayStationRow button').forEach(btn => {
+document.querySelectorAll('#stationRow button, #meStationRow button').forEach(btn => {
   btn.addEventListener('click', () => setStation(btn.dataset.station));
 });
 function renderStationUI() {
-  document.querySelectorAll('#stationRow button, #meStationRow button, #wayStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
+  document.querySelectorAll('#stationRow button, #meStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
 }
 renderStationUI();
 document.querySelectorAll('#meFieldRow button').forEach(btn => {
@@ -7842,6 +7946,28 @@ function openRoleGate() {
   overlay.style.display = 'block';
   if (input.style.display !== 'none') setTimeout(() => input.focus(), 50);
 }
+// Item 11: the single shared "Are you sure you want to delete …?" dialog
+// — Cancel + a red Delete button — replacing the old typed-confirmation
+// pattern (confirm() then a prompt() asking to re-type DELETE/a username)
+// everywhere except "Reset this device", which deliberately keeps its
+// stronger confirmation (it's also the one irreversible action that
+// wipes a scouter's own still-unsent work, not just an account record).
+let _pendingConfirmDeleteAction = null;
+function openConfirmDelete(message, action) {
+  _pendingConfirmDeleteAction = action;
+  document.getElementById('confirmDeleteMessage').textContent = message;
+  document.getElementById('confirmDeleteOverlay').style.display = 'block';
+}
+document.getElementById('confirmDeleteCancelBtn').addEventListener('click', () => {
+  document.getElementById('confirmDeleteOverlay').style.display = 'none';
+  _pendingConfirmDeleteAction = null;
+});
+document.getElementById('confirmDeleteGoBtn').addEventListener('click', async () => {
+  const action = _pendingConfirmDeleteAction;
+  _pendingConfirmDeleteAction = null;
+  document.getElementById('confirmDeleteOverlay').style.display = 'none';
+  if (action) await action();
+});
 function openPinForAction(title, action) {
   pinPurpose = 'action';
   pendingPinAction = action;
@@ -8129,7 +8255,7 @@ function restripeScheduleFields() {
 // (not a separate localStorage key) so it rides along in saveEventData(),
 // buildFullBackup()/restore, and QR-adjacent event sync for free — every
 // one of those already spreads the whole eventData object wholesale.
-function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [], scheduleAvailableNotice: false }; }
+function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [], scheduleAvailableNotice: false, scoutOurRobot: false }; }
 let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
 function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
 // Stamps a fresh draft/pitDraft with whichever event this device currently
@@ -8740,8 +8866,27 @@ function checkpointMatchNumbers() {
     .sort((a, b) => a.match - b.match);
 }
 function activeCheckpointThreshold() {
+  // Field/station-aware "reached": on a multi-field event, a field whose
+  // match numbers skip the checkpoint entirely (e.g. Field 1's odd
+  // matches for a checkpoint after match 8) would otherwise never save
+  // anything >= the threshold until several matches past it — this
+  // device's OWN last scheduled match at or before the threshold is what
+  // actually matters, not the threshold number itself. Needs both a
+  // schedule (to know field-scoped match numbers) and this device's own
+  // station (to know which schedule column is "mine"); without either,
+  // fall back to the simple "any saved match >= threshold" check, which
+  // is still correct for a single-field event with no station sense yet.
+  const slot = stationToSlot(station);
   for (const cp of checkpointMatchNumbers()) {
-    const reached = matches.some(m => m.matchType === 'Qualification' && Number(m.matchNumber) >= cp.match);
+    let reached;
+    if (schedule.length && slot) {
+      const myExpected = schedule.filter(r => r.type === 'Qualification' && Number(r.match) <= cp.match && (r.field == null || !activeField || r.field === activeField) && r[slot.col]);
+      if (!myExpected.length) continue; // nothing assigned to me at/before this checkpoint yet
+      const lastExpectedMatch = Math.max(...myExpected.map(r => Number(r.match)));
+      reached = matches.some(m => m.matchType === 'Qualification' && Number(m.matchNumber) >= lastExpectedMatch);
+    } else {
+      reached = matches.some(m => m.matchType === 'Qualification' && Number(m.matchNumber) >= cp.match);
+    }
     if (!reached) continue;
     const allSent = matches.filter(m => m.matchType === 'Qualification' && Number(m.matchNumber) <= cp.match).every(m => m.sent);
     if (!allSent) return cp.match;
@@ -8896,14 +9041,22 @@ function renderScoutSetupState() {
   // reading it this early correctly says "not editing" either way.
   const isEditing = document.getElementById('editingBar').style.display !== 'none';
   const locked = !isEditing && isCheckpointLocked();
-  const showForm = !locked && (schedule.length > 0 || manualEntryRevealed);
+  // Item 8: "Scout our own robot: No" (the default) means an auto-filled
+  // match assigned to our own team isn't scored at all — skip it instead.
+  // Checked only once a checkpoint isn't already blocking for some OTHER
+  // reason, and never while editing a saved entry (editing always bypasses
+  // both, same precedent as the checkpoint lock above).
+  const isOurRobotUnscored = !isEditing && !locked && !eventData.scoutOurRobot && ourTeamNumber && draft.teamNumber && normTeam(draft.teamNumber) === normTeam(ourTeamNumber);
+  const showForm = !locked && !isOurRobotUnscored && (schedule.length > 0 || manualEntryRevealed);
   const notSetUpCard = document.getElementById('scoutNotSetUpCard');
   const checkpointCard = document.getElementById('scoutCheckpointLockCard');
+  const ourRobotCard = document.getElementById('scoutOurRobotSkipCard');
   const matchInfoCard = document.getElementById('matchInfoCard');
   const noShowCard = document.getElementById('noShowCard');
   const stepNav = document.querySelector('#page-scout .step-nav');
   if (checkpointCard) { checkpointCard.style.display = locked ? '' : 'none'; if (locked) renderCheckpointLockCard(); }
-  const showNotSetUp = !locked && schedule.length === 0 && !manualEntryRevealed;
+  if (ourRobotCard) ourRobotCard.style.display = isOurRobotUnscored ? '' : 'none';
+  const showNotSetUp = !locked && !isOurRobotUnscored && schedule.length === 0 && !manualEntryRevealed;
   if (notSetUpCard) { notSetUpCard.style.display = showNotSetUp ? '' : 'none'; if (showNotSetUp) renderNotSetUpCardText(); }
   if (matchInfoCard) matchInfoCard.style.display = showForm ? '' : 'none';
   if (noShowCard) noShowCard.style.display = showForm ? '' : 'none';
@@ -8913,6 +9066,33 @@ document.getElementById('scoutManualEntryLink').addEventListener('click', (e) =>
   e.preventDefault();
   manualEntryRevealed = true;
   renderScoutSetupState();
+});
+// Item 8: Skip — not a real scouted entry (no scoring data at all), just
+// a marker so nextScheduledEntry()'s "already have this one" check moves
+// auto-fill past it, and so checkpoint/Coverage both see it as handled
+// rather than missing. sent:true from the start — there's nothing to
+// ever send for it.
+document.getElementById('scoutOurRobotSkipBtn').addEventListener('click', async () => {
+  // sent:false (not true) even though there's no scoring data — this
+  // still needs to reach the lead through the normal send/receive
+  // pipeline, same as any other entry, so the LEAD's own checkpoint
+  // status and records agree this match was handled. A checkpoint still
+  // waits on it being sent, same as it would for a real entry — only
+  // REACHING the checkpoint in the first place is what this skip never
+  // blocks (nextScheduledEntry() sees it and moves auto-fill past it).
+  const skipEntry = {
+    id: newEntryId(), schemaVersion: 9, matchType: draft.matchType, matchNumber: draft.matchNumber, teamNumber: draft.teamNumber,
+    alliance: draft.alliance, ourRobotSkipped: true, sent: false,
+    scouter: accountSession ? accountSession.name : draft.scouter, scouterId: accountSession ? accountSession.scouterId : '',
+    deviceId: accountSession ? deviceId : '', sessionId: accountSession ? accountSession.sessionId : '',
+    eventCode: draft.eventCode, season: draft.season, ts: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  const next = [...matches, skipEntry];
+  const ok = await save(LS_MATCHES, next);
+  if (!ok) { showToast('Skip failed — see banner above', true); return; }
+  matches = next;
+  resetScoutForm();
+  renderData();
 });
 function renderSchedulePreview() {
   const wrap = document.getElementById('schedulePreviewWrap');
@@ -9163,6 +9343,11 @@ async function encodeSetupForQr() {
     // Phase 3 item 1: checkpoints (lunch breaks / end of quals) ride the
     // Setup QR the same way everything else here does.
     cp: eventData.checkpoints || [],
+    // Item 8: every device needs to know our own team number (to spot a
+    // scouter assigned our own robot) and whether the lead wants it
+    // scouted anyway.
+    ot: normTeam(ourTeamNumber) || '',
+    sor: !!eventData.scoutOurRobot,
   };
   const json = JSON.stringify(payload);
   let bytes = new TextEncoder().encode(json);
@@ -9195,6 +9380,7 @@ function renderFieldCountUI() {
   document.querySelectorAll('#fieldCountRow button').forEach(b => b.classList.toggle('active', Number(b.dataset.fieldcount) === eventData.fieldCount));
 }
 renderFieldCountUI();
+renderScoutOurRobotUI();
 document.querySelectorAll('#fieldCountRow button').forEach(btn => {
   btn.addEventListener('click', () => {
     eventData.fieldCount = Number(btn.dataset.fieldcount);
@@ -9211,6 +9397,9 @@ document.querySelectorAll('#fieldCountRow button').forEach(btn => {
    whenever online, mirrors into rosterCache for offline use (with a
    "last synced" note), and every button here calls straight through to
    window.FB — never a locally-reimplemented account mutation. */
+function sortScoutersByName(accounts) {
+  return [...accounts].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+}
 let _scoutersUnsub = null, _resetReqUnsub = null, _latestScouters = [], _latestResetRequests = [], _scoutersSyncWanted = false;
 function startScoutersLiveSync() {
   _scoutersSyncWanted = true;
@@ -9218,7 +9407,12 @@ function startScoutersLiveSync() {
   (window.FB ? Promise.resolve() : window.__fbReadyPromise).then(() => {
     if (!_scoutersSyncWanted || _scoutersUnsub) return;
     _scoutersUnsub = window.FB.watchScouters((accounts, fromCache) => {
-      _latestScouters = accounts;
+      // Alphabetical (case-insensitive), sorted once here so every
+      // downstream .filter() by status (pending/active/deactivated,
+      // checked-in, etc.) inherits it within its own group for free —
+      // pending-first is already a separate grouping, not an ordering,
+      // so it's unaffected by sorting the whole list up front.
+      _latestScouters = sortScoutersByName(accounts);
       if (!fromCache) { accounts.forEach(rosterCacheUpsert); rosterCache.fetchedAt = new Date().toISOString(); saveRosterCache(); }
       renderScoutersScreenIfOpen();
       renderScoutersPendingBadge();
@@ -9227,6 +9421,7 @@ function startScoutersLiveSync() {
     _resetReqUnsub = window.FB.watchResetRequests((reqs) => {
       _latestResetRequests = reqs;
       renderScoutersScreenIfOpen();
+      renderPasswordResetBanner();
     });
   });
 }
@@ -9236,6 +9431,7 @@ function stopScoutersLiveSync() {
   if (_resetReqUnsub) { _resetReqUnsub(); _resetReqUnsub = null; }
   renderScoutersPendingBadge();
   renderPendingSignupsBanner();
+  renderPasswordResetBanner();
 }
 // Visible on the Export page's own "Scouters" button, not just inside the
 // overlay's own Pending count — a lead glancing at the page should see
@@ -9296,14 +9492,51 @@ document.getElementById('pendingSignupsBanner').addEventListener('click', (e) =>
   if (e.target.closest('#pendingSignupsDismissBtn')) return;
   reviewNewestPendingSignup();
 });
+// Item 4: password-reset requests — same banner pattern as pending
+// sign-ups (dismiss-by-id, re-asserts on visibilitychange/online), using
+// _latestResetRequests (already kept live by the same Scouters sync) —
+// dismissed by username, since that's resetRequests/{username}'s own id.
+const LS_DISMISSED_PASSWORD_RESETS = 'biobuzz2026_dismissedPasswordResets';
+function loadDismissedPasswordResets() {
+  try { const v = JSON.parse(localStorage.getItem(LS_DISMISSED_PASSWORD_RESETS)); if (Array.isArray(v)) return v; } catch (e) {}
+  return [];
+}
+let dismissedPasswordResets = loadDismissedPasswordResets();
+function saveDismissedPasswordResets() { try { localStorage.setItem(LS_DISMISSED_PASSWORD_RESETS, JSON.stringify(dismissedPasswordResets)); } catch (e) {} }
+function currentUndismissedPasswordResets() {
+  const liveUsernames = new Set(_latestResetRequests.map(r => r.username));
+  const pruned = dismissedPasswordResets.filter(u => liveUsernames.has(u));
+  if (pruned.length !== dismissedPasswordResets.length) { dismissedPasswordResets = pruned; saveDismissedPasswordResets(); }
+  return _latestResetRequests.filter(r => !dismissedPasswordResets.includes(r.username));
+}
+function renderPasswordResetBanner() {
+  const banner = document.getElementById('passwordResetBanner');
+  const accountIsLead = !!(accountSession && accountSession.role === 'lead');
+  if (!accountIsLead || !_scoutersSyncWanted) { banner.style.display = 'none'; return; }
+  const pending = currentUndismissedPasswordResets();
+  if (!pending.length) { banner.style.display = 'none'; return; }
+  document.getElementById('passwordResetBannerText').textContent = `${pending.length} password reset request${pending.length === 1 ? '' : 's'} — Review`;
+  banner.style.display = 'flex';
+}
+document.getElementById('passwordResetBanner').addEventListener('click', (e) => {
+  if (e.target.closest('#passwordResetDismissBtn')) return;
+  document.querySelector('nav button[data-page="export"]').click();
+  document.getElementById('openScoutersBtn').click();
+});
+document.getElementById('passwordResetDismissBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  _latestResetRequests.forEach(r => { if (!dismissedPasswordResets.includes(r.username)) dismissedPasswordResets.push(r.username); });
+  saveDismissedPasswordResets();
+  renderPasswordResetBanner();
+});
 document.getElementById('pendingSignupsDismissBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   _latestScouters.filter(a => a.status === 'pending').forEach(a => { if (!dismissedPendingSignups.includes(a.id)) dismissedPendingSignups.push(a.id); });
   saveDismissedPendingSignups();
   renderPendingSignupsBanner();
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderPendingSignupsBanner(); });
-window.addEventListener('online', renderPendingSignupsBanner);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderPendingSignupsBanner(); renderPasswordResetBanner(); } });
+window.addEventListener('online', () => { renderPendingSignupsBanner(); renderPasswordResetBanner(); });
 function scouterEntriesCountAndLastSync(scouterId) {
   const mine = [...matches, ...pits].filter(e => e.scouterId === scouterId);
   const lastSync = mine.map(e => e.updatedAt || e.ts || '').sort().pop() || null;
@@ -9538,22 +9771,20 @@ function renderScoutersScreen() {
     if (!confirm('Demote this lead back to scouter?')) return;
     await window.FB.leadUpdateScouter(b.dataset.scouterDemote, { role: 'scouter' });
   }));
-  // Permanent deletion — two confirmations, same escalating pattern as
-  // the device-wipe flow (a plain confirm(), then type the exact
-  // username back): the point is to make genuinely accidental deletion
-  // close to impossible, since this one can't be undone the way
-  // Deactivate can.
-  root.querySelectorAll('[data-scouter-delete]').forEach(b => b.addEventListener('click', async () => {
+  // Permanent deletion (item 11: the shared Cancel/red-Delete dialog, not
+  // a typed confirmation — this can't be undone the way Deactivate can,
+  // but doesn't touch a scouter's own still-unsent work the way "Reset
+  // this device" does, so it doesn't need that stronger confirmation).
+  root.querySelectorAll('[data-scouter-delete]').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.scouterDelete;
     const a = _latestScouters.find(x => x.id === id);
     if (!a) return;
-    if (!confirm(`Permanently delete ${a.name} (@${a.username})?\n\nTheir username becomes free to use again. Their scouting data already on devices is kept.`)) return;
-    const typed = prompt(`Type their username (${a.username}) to confirm:`);
-    if (normUsername(typed || '') !== normUsername(a.username)) { showToast('Account deletion cancelled', true); return; }
-    try {
-      await window.FB.deleteAccountPermanently(id, normUsername(a.username));
-      showToast(`${a.name} (@${a.username}) deleted.`);
-    } catch (err) { showToast('Could not delete — check your connection and try again.', true); }
+    openConfirmDelete(`Are you sure you want to delete ${a.name} (@${a.username})'s account? Their username becomes free to use again. Their scouting data already on devices is kept.`, async () => {
+      try {
+        await window.FB.deleteAccountPermanently(id, normUsername(a.username));
+        showToast(`${a.name} (@${a.username}) deleted.`);
+      } catch (err) { showToast('Could not delete — check your connection and try again.', true); }
+    });
   }));
   root.querySelectorAll('[data-checkin-toggle]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.checkinToggle;
@@ -9819,12 +10050,24 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   for (const e of fullEntries) await migrateEntryFull(e);
   const rm = mergeEntriesByUpdatedAt(matches, checkReceivedEntries(fullEntries));
   matches = rm.merged;
+  // "sent" tracks whether an entry has reached the lead — the incoming
+  // payload still carries the SCOUTER's own sent:false (they can't know
+  // it landed until the receipt below gets back to them), so left alone
+  // the lead's own copy shows "unsent" on Data > Matches forever despite
+  // having just received it. Scoped to exactly the ids transferred in
+  // THIS payload (not a blanket pass over the lead's whole collection) —
+  // mergeEntriesByUpdatedAt's shared by backup-restore too, where sent
+  // must stay whatever it actually was on that device.
+  const transferredMatchIds = new Set(fullEntries.map(e => String(e.id)));
+  matches = matches.map(m => transferredMatchIds.has(String(m.id)) ? { ...m, sent: true } : m);
   const okM = await save(LS_MATCHES, matches);
 
   const fullPits = (payload.p || []).map(expandPit);
   for (const p of fullPits) await migratePitEntryFull(p);
   const rp = mergeEntriesByUpdatedAt(pits, checkReceivedEntries(fullPits));
   pits = rp.merged;
+  const transferredPitIds = new Set(fullPits.map(p => String(p.id)));
+  pits = pits.map(p => transferredPitIds.has(String(p.id)) ? { ...p, sent: true } : p);
   const okP = await save(LS_PIT, pits);
 
   renderData();
@@ -9848,8 +10091,6 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   // THIS device's own (newer) id+updatedAt, which simply won't match the
   // sender's current local copy if the two have diverged — exactly right,
   // since the sender's job is to re-send whatever it actually still has.
-  const transferredMatchIds = new Set(fullEntries.map(e => String(e.id)));
-  const transferredPitIds = new Set(fullPits.map(p => String(p.id)));
   const receiptMatches = matches.filter(m => transferredMatchIds.has(String(m.id)));
   const receiptPits = pits.filter(p => transferredPitIds.has(String(p.id)));
   const scouterIds = [...new Set([...receiptMatches, ...receiptPits].map(e => e.scouterId).filter(Boolean))];
@@ -9935,12 +10176,6 @@ function handleReceiptPayload(payload) {
 // change is always safe to re-scan. Scouter accounts are a separate,
 // online-only concern (Firebase) and never ride this QR.
 function applySetupPayload(payload) {
-  // Phase 4 item 2: a re-scan shouldn't reopen Who-Are-You for a scouter
-  // who's already signed in AND already has a station (from a previous
-  // pick OR an earlier assignment) — captured BEFORE applyMyAssignmentIfAny()
-  // below might change it, so "already had one" means exactly that, not
-  // "has one after this scan".
-  const hadStationAlready = !!station;
   eventData.eventName = (payload.ev && payload.ev.name) || '';
   eventData.eventCode = (payload.ev && payload.ev.code) || '';
   eventData.season = (payload.ev && payload.ev.season) || null;
@@ -9953,6 +10188,11 @@ function applySetupPayload(payload) {
   eventData.pitDoneByTeam = Array.isArray(payload.pd) ? payload.pd : [];
   // Old Setup QRs (pre-item-1) have no `cp` at all — no checkpoints.
   eventData.checkpoints = Array.isArray(payload.cp) ? payload.cp : [];
+  // Item 8: our team number + "scout our own robot" — old Setup QRs
+  // (pre-item-8) have neither; default to "unknown team"/off, same as a
+  // device that's never touched either setting.
+  if (payload.ot) { ourTeamNumber = String(payload.ot); try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch (e) {} document.getElementById('ourTeamNumber').value = ourTeamNumber; }
+  eventData.scoutOurRobot = !!payload.sor;
   saveEventData();
   schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2, field: r.f != null ? r.f : null })) : schedule;
   try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
@@ -9969,35 +10209,26 @@ function applySetupPayload(payload) {
   stampCurrentEvent(draft);
   stampCurrentEvent(pitDraft);
   renderFieldCountUI();
+  renderScoutOurRobotUI();
   renderSchedulePreview(); // also calls renderScoutSetupState() — the "not set up"/checkpoint-lock/normal-form visibility toggle, so a schedule that just arrived can show the form at all
   renderPitTeamSuggestions();
-  // Regression fix: finishWhoAreYou() (the #wayDoneBtn handler) used to
-  // be the ONLY place a Setup QR import's new schedule/station actually
-  // got auto-filled into the draft — fine when every import reopened
-  // Who-Are-You, but Phase 4 item 2 above now skips that reopen once the
-  // scouter already has a station, so a re-scan (schedule JUST published,
-  // or a new field/station assignment) left the Scout page blank until
-  // the app was fully closed and reopened. Auto-fill must happen HERE
-  // instead, for every path (first scan, re-scan keeping the station,
-  // re-scan switching station, #import= link) — not just the one
-  // finishWhoAreYou() still covers for a brand-new "no station yet"
-  // device. Same two calls, same order, as finishWhoAreYou() already
-  // used: maybeAutoFillSetup() guards against overwriting a draft with
-  // real scoring progress (and unconditionally clears autoFillTags even
-  // when it bails, which is what makes the very next call a correct
-  // no-op in that case too) before reapplyAutoFillIfTagged() retargets
-  // an untouched, still-tagged draft to a station that just changed.
-  // Harmless no-op right now if there's no station yet (station is still
-  // '' at this point for a first-time device) — finishWhoAreYou() still
-  // runs these again once the user actually picks one.
+  // Auto-fill must happen HERE for every path (first scan, re-scan
+  // keeping the station, re-scan switching station, #import= link), not
+  // just at sign-in — a schedule/assignment that JUST arrived via a
+  // re-scan must reach the Scout page immediately, not wait for the app
+  // to be closed and reopened. maybeAutoFillSetup() guards against
+  // overwriting a draft with real scoring progress (and unconditionally
+  // clears autoFillTags even when it bails, which is what makes the very
+  // next call a correct no-op in that case too) before
+  // reapplyAutoFillIfTagged() retargets an untouched, still-tagged draft
+  // to a station that just changed. Harmless no-op if there's no station
+  // yet (item 5: station stays "None" until Assign Stations sends one —
+  // there's no more station-picker screen to wait on).
   maybeAutoFillSetup();
   reapplyAutoFillIfTagged();
-  // Only the "no station yet" case needs the station-picker screen —
-  // a device that's signed in and already has one (whether it keeps its
-  // own pick or just got switched to a new assignment via
-  // applyMyAssignmentIfAny() above, which shows its own "Your station:
-  // ..." toast) stays exactly where it already was.
-  if (!accountSession || !hadStationAlready) showWhoAreYouScreen();
+  // Not signed in yet — prompt for that (the only thing left to prompt
+  // for; station no longer needs one of its own, see above).
+  if (!accountSession) showWhoAreYouScreen();
   // The caller's own generic "Event setup loaded" toast would otherwise
   // immediately overwrite the more specific "Your station: ..." one
   // applyMyAssignmentIfAny() just showed — tell it to skip that.
@@ -10011,25 +10242,17 @@ function applySetupPayload(payload) {
 let wayMode = 'signin'; // 'signin' | 'signup' | 'forgot' | 'resetpw' | 'pending' | 'denied' | 'offline-new' | 'ready'
 let wayDeniedMessage = '';
 const WAY_CARDS = { 'signin': 'waySignInCard', 'signup': 'waySignUpCard', 'forgot': 'wayForgotCard', 'resetpw': 'wayResetPwCard', 'pending': 'wayPendingCard', 'denied': 'wayDeniedCard', 'offline-new': 'wayOfflineFirstCard' };
-const WAY_TITLES = { 'signin': 'Sign In', 'signup': 'Create Account', 'forgot': 'Forgot Password', 'resetpw': 'Reset Password', 'pending': 'Pending Approval', 'denied': 'Signup Denied', 'offline-new': 'Sign In', 'ready': 'Who Are You?' };
+const WAY_TITLES = { 'signin': 'Sign In', 'signup': 'Create Account', 'forgot': 'Forgot Password', 'resetpw': 'Reset Password', 'pending': 'Pending Approval', 'denied': 'Signup Denied', 'offline-new': 'Sign In' };
 // The ONE exception to "no bypassing the sign-in gate" — a device sitting
 // on unsent entries must always have a way to send them, signed in or not.
 function hasUnsentEntries() { return matches.some(m => !m.sent) || pits.some(p => !p.sent); }
 function renderWhoAreYou() {
   Object.values(WAY_CARDS).forEach(id => document.getElementById(id).style.display = 'none');
-  document.getElementById('wayStationCard').style.display = 'none';
-  document.getElementById('wayDoneRow').style.display = 'none';
   document.getElementById('whoAreYouTitle').textContent = WAY_TITLES[wayMode] || 'Who Are You?';
   document.getElementById('wayBrowserModeNote').style.display = isStandaloneApp() ? 'none' : '';
   const showUnsent = hasUnsentEntries();
   document.getElementById('wayNotNowLink').style.display = showUnsent ? '' : 'none';
   document.getElementById('wayOfflineSendUnsentLink').style.display = showUnsent ? '' : 'none';
-  if (wayMode === 'ready') {
-    document.getElementById('wayStationCard').style.display = '';
-    document.getElementById('wayDoneRow').style.display = 'flex';
-    document.querySelectorAll('#wayStationRow button').forEach(b => b.classList.toggle('active', b.dataset.station === station));
-    return;
-  }
   document.getElementById(WAY_CARDS[wayMode]).style.display = '';
   if (wayMode === 'signin') {
     document.getElementById('waySignInUsername').value = '';
@@ -10073,9 +10296,13 @@ function showWhoAreYouScreen() {
   // the keyboard on a real device. stopQrScanner() is a safe no-op when
   // the scanner was never open.
   stopQrScanner();
-  if (accountSession) {
-    wayMode = 'ready';
-  } else if (pendingSignup) {
+  // Item 5: the post-sign-in station-picker screen is gone — every call
+  // site either clears accountSession first (signing out) or guards
+  // against calling this at all while signed in (maybeShowSignInGate()).
+  // This defensive branch just means "nothing to show, already signed
+  // in" rather than leaving wayMode on some stale mode.
+  if (accountSession) { finishWhoAreYou(); return; }
+  if (pendingSignup) {
     wayMode = 'pending';
   } else if (!navigator.onLine) {
     // Never been signed in on this device AND offline right now — there's
@@ -10095,8 +10322,12 @@ function finishWhoAreYou() {
   document.querySelector('#page-scout .step-nav button[data-step="setup"]').click();
   maybeAutoFillSetup();
   reapplyAutoFillIfTagged();
+  // Item 5 removed the "ready" screen itself (the station picker), but
+  // 'ready' still means exactly what it always did — signed in and past
+  // the gate — so it stays as the terminal wayMode here for anything
+  // (tests included) that reads it as "did sign-in actually finish."
+  wayMode = 'ready';
 }
-document.getElementById('wayDoneBtn').addEventListener('click', finishWhoAreYou);
 document.querySelectorAll('.pw-toggle').forEach(btn => {
   btn.addEventListener('click', () => {
     const input = document.getElementById(btn.dataset.pwToggleFor);
@@ -10135,8 +10366,7 @@ document.getElementById('waySignInBtn').addEventListener('click', async () => {
   const err = await signInAccount(username, password);
   if (err === 'pending') { wayMode = 'pending'; renderWhoAreYou(); return; }
   if (err) { hint.textContent = err; return; }
-  wayMode = 'ready';
-  renderWhoAreYou();
+  finishWhoAreYou();
 });
 document.getElementById('waySignUpBtn').addEventListener('click', async () => {
   const name = document.getElementById('waySignUpName').value;
@@ -10188,8 +10418,7 @@ document.getElementById('wayResetPwSubmitBtn').addEventListener('click', async (
   // succeeds — a reset is often exactly "I lost/can't use my old device."
   const sessionSecret = await window.FB.startSession(result.scouterId, { sessionId, sessionMode: currentSessionMode(), deviceId });
   beginAccountSession({ scouterId: result.scouterId, uid: result.uid, sessionId, sessionSecret, name: scouterDoc.name, username: scouterDoc.username, role: scouterDoc.role, isOwner: scouterDoc.isOwner });
-  wayMode = 'ready';
-  renderWhoAreYou();
+  finishWhoAreYou();
 });
 
 /* ══════════ RESET QR (lead-controlled scouter-device wipe) ══════════ */
@@ -12348,6 +12577,33 @@ async function runSelfTests() {
       matches = matches.filter(m => m.id !== 'ct_qr2');
     } catch (err) { record('QR: round trip without CompressionStream (uncompressed fallback)', false, err.message); }
 
+    // Item 10: the LEAD's own copy of a just-received entry must never
+    // show "unsent" — the scouter's outgoing payload still carries
+    // sent:false (they haven't gotten a receipt back yet at the moment
+    // they send it), but once it's landed in the LEAD's own matches[],
+    // it's been received by definition, so it's marked sent:true here
+    // regardless of what the incoming payload said.
+    try {
+      const savedMatches = matches;
+      matches = [];
+      const incoming = {
+        id: 'ct_item10', schemaVersion: 9, matchType: 'Qualification', matchNumber: '910', teamNumber: '9110', alliance: 'red',
+        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [],
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([incoming], []);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestitem10';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const receivedCopy = matches.find(m => m.id === 'ct_item10');
+      const pass = !!lastResult && lastResult.complete && !!receivedCopy && receivedCopy.sent === true;
+      record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', pass, JSON.stringify({ receivedSent: receivedCopy && receivedCopy.sent }));
+      matches = savedMatches;
+    } catch (err) { record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', false, err.message); }
+
     // QR sender hardening: part size in the ~250-300 char target (smaller,
     // less dense codes scan far more reliably than the old ~600), and
     // renderQrPart() actually uses ECC level M (not the old L) with a
@@ -13410,6 +13666,135 @@ async function runSelfTests() {
         JSON.stringify({ notLockedBeforeThreshold, lockedOnceReached, unlockedOnceSent, secondCheckpointLocksAfterFirstClears }));
     } catch (err) { record('Phase 3 item 1: checkpoint locks once its match is saved, unlocks once sent, and the NEXT checkpoint locks in turn', false, err.message); }
 
+    // Item B: checkpoint locking is field-aware — a checkpoint "after
+    // match 8" must lock Field 1's scouter once they've finished THEIR
+    // last assigned match at or before 8, even when their field's match
+    // numbers skip straight past 8 (e.g. a 2-field event's odd matches
+    // jump 7 -> 9). Tested across 1/2/3/4 fields, Field 1 specifically
+    // (the field the original bug report was about).
+    try {
+      const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData)), savedMatches = JSON.parse(JSON.stringify(matches)),
+        savedStation = station, savedActiveField = activeField;
+      const perFieldCountResults = {};
+      try {
+        station = 'Red 1'; activeField = 1;
+        for (const fieldCount of [1, 2, 3, 4]) {
+          schedule = Array.from({ length: 16 }, (_, i) => {
+            const match = i + 1;
+            return { type: 'Qualification', match: String(match), red1: '101', red2: '102', blue1: '201', blue2: '202', field: matchFieldFor('Qualification', match, fieldCount) };
+          });
+          eventData.checkpoints = [{ id: 'cpB', match: 8 }];
+          // Field 1's own matches at/before the checkpoint — the real
+          // last one they're ever going to see before 8, whatever it is
+          // for this field count (1 -> 8, 2 -> 7, 3 -> 7, 4 -> 5).
+          const myMatchesAtOrBefore8 = schedule.filter(r => (r.field == null || r.field === 1) && Number(r.match) <= 8).map(r => Number(r.match));
+          const lastExpected = Math.max(...myMatchesAtOrBefore8);
+          matches = [];
+          const notLockedBeforeLastExpected = !isCheckpointLocked();
+          matches = myMatchesAtOrBefore8.filter(n => n !== lastExpected).map(n => ({ id: 'cpB_' + fieldCount + '_' + n, matchType: 'Qualification', matchNumber: String(n), teamNumber: '101', sent: false }));
+          const stillNotLockedBeforeLastOne = myMatchesAtOrBefore8.length > 1 ? !isCheckpointLocked() : true;
+          matches = [...matches, { id: 'cpB_' + fieldCount + '_last', matchType: 'Qualification', matchNumber: String(lastExpected), teamNumber: '101', sent: false }];
+          const lockedOnceLastOneSaved = isCheckpointLocked() && activeCheckpointThreshold() === 8;
+          matches = matches.map(m => ({ ...m, sent: true }));
+          const unlockedOnceSent = !isCheckpointLocked();
+          perFieldCountResults[fieldCount] = { lastExpected, notLockedBeforeLastExpected, stillNotLockedBeforeLastOne, lockedOnceLastOneSaved, unlockedOnceSent };
+        }
+      } finally {
+        schedule = savedSchedule; eventData = savedEventData; matches = savedMatches; station = savedStation; activeField = savedActiveField;
+      }
+      const pass = [1, 2, 3, 4].every(fc => {
+        const r = perFieldCountResults[fc];
+        return r.notLockedBeforeLastExpected && r.stillNotLockedBeforeLastOne && r.lockedOnceLastOneSaved && r.unlockedOnceSent;
+      });
+      record('Item B: checkpoint after match 8 correctly locks Field 1 on their own last match at/before it, across 1/2/3/4 fields', pass, JSON.stringify(perFieldCountResults));
+    } catch (err) { record('Item B: checkpoint after match 8 correctly locks Field 1 on their own last match at/before it, across 1/2/3/4 fields', false, err.message); }
+
+    // Item 8: "Scout our own robot: No" — an auto-filled match assigned
+    // to our own team shows the Skip card (not the scoring form); Skip
+    // creates a sent:false marker (no scoring data) that moves auto-fill
+    // to the next real match, counts as "reached" for the checkpoint
+    // (still needs sending, same as a real entry — only REACHING it is
+    // never blocked), and Coverage shows that cell as "Ours", excluded
+    // from the scouted/total denominator.
+    try {
+      const savedOurTeam = ourTeamNumber, savedStation = station, savedActiveField = activeField, savedSchedule = schedule,
+        savedEventData = JSON.parse(JSON.stringify(eventData)), savedMatches = JSON.parse(JSON.stringify(matches)), savedDraft = JSON.parse(JSON.stringify(draft)),
+        savedAutoFillTags = { ...autoFillTags }, savedSession = accountSession;
+      let skipCardShownNotForm, skipCreatesUnscoredMarker, advancesPastOurRobot, coverageShowsOurs, coverageExcludedFromTotal, checkpointReachedButUnsent, checkpointClearsOnceSent;
+      try {
+        ourTeamNumber = '999'; station = 'Red 1'; activeField = null; accountSession = { scouterId: 'sc_self8', name: 'Self', username: 'self8', role: 'scouter' };
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '999', red2: '102', blue1: '201', blue2: '202', field: null },
+          { type: 'Qualification', match: '2', red1: '777', red2: '102', blue1: '201', blue2: '202', field: null },
+        ];
+        eventData.checkpoints = [{ id: 'cp8', match: 1 }];
+        eventData.scoutOurRobot = false;
+        matches = [];
+        draft = blankDraft();
+        autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+        maybeAutoFillSetup();
+        renderScoutSetupState();
+        skipCardShownNotForm = document.getElementById('scoutOurRobotSkipCard').style.display !== 'none' && document.getElementById('matchInfoCard').style.display === 'none';
+
+        document.getElementById('scoutOurRobotSkipBtn').click();
+        await new Promise(r => setTimeout(r, 50));
+        const skipEntry = matches.find(m => m.ourRobotSkipped === true);
+        skipCreatesUnscoredMarker = !!skipEntry && skipEntry.matchNumber === '1' && skipEntry.teamNumber === '999' && skipEntry.sent === false;
+        advancesPastOurRobot = draft.matchNumber === '2' && draft.teamNumber === '777';
+
+        checkpointReachedButUnsent = activeCheckpointThreshold() === 1;
+        matches = matches.map(m => m.ourRobotSkipped ? { ...m, sent: true } : m);
+        checkpointClearsOnceSent = activeCheckpointThreshold() === null;
+
+        const idx = buildCoverageIndex();
+        const row = { match: '1', red1: '999', red2: '102', blue1: '201', blue2: '202', field: null };
+        const cellHtml = coverageCellHtml(row, 'red1', idx);
+        coverageShowsOurs = cellHtml.includes('cov-ours') && cellHtml.includes('>Ours<');
+        const summary = computeCoverageSummary([row], idx);
+        coverageExcludedFromTotal = summary.total === 3; // red1 (ours) excluded; red2/blue1/blue2 counted
+      } finally {
+        ourTeamNumber = savedOurTeam; station = savedStation; activeField = savedActiveField; schedule = savedSchedule;
+        eventData = savedEventData; matches = savedMatches; draft = savedDraft; autoFillTags = savedAutoFillTags; accountSession = savedSession;
+        renderScoutSetupState();
+      }
+      const pass = skipCardShownNotForm && skipCreatesUnscoredMarker && advancesPastOurRobot && checkpointReachedButUnsent && checkpointClearsOnceSent && coverageShowsOurs && coverageExcludedFromTotal;
+      record('Item 8: "Scout our own robot: No" shows Skip (not the form), Skip advances past it without blocking the checkpoint, Coverage shows "Ours"', pass,
+        JSON.stringify({ skipCardShownNotForm, skipCreatesUnscoredMarker, advancesPastOurRobot, checkpointReachedButUnsent, checkpointClearsOnceSent, coverageShowsOurs, coverageExcludedFromTotal }));
+    } catch (err) { record('Item 8: "Scout our own robot: No" shows Skip (not the form), Skip advances past it without blocking the checkpoint, Coverage shows "Ours"', false, err.message); }
+
+    // Item 8: the Setup QR round-trips our team number + "scout our own
+    // robot" (encodeSetupForQr -> applySetupPayload), old-QR fallback
+    // (neither field present) defaults to off/unknown, same as a device
+    // that's never touched either setting.
+    try {
+      const savedOurTeam = ourTeamNumber, savedEventData = JSON.parse(JSON.stringify(eventData));
+      let roundTripsOn, roundTripsTeam, oldQrDefaultsOff;
+      try {
+        ourTeamNumber = '4242'; eventData.scoutOurRobot = true;
+        const { b64url, compressed } = await encodeSetupForQr();
+        let bytes = base64UrlToBytes(b64url);
+        if (compressed) bytes = await gunzipBytes(bytes);
+        const payload = JSON.parse(new TextDecoder().decode(bytes));
+        roundTripsTeam = payload.ot === '4242';
+        roundTripsOn = payload.sor === true;
+
+        ourTeamNumber = ''; eventData.scoutOurRobot = false;
+        applySetupPayload(payload);
+        const appliedCorrectly = ourTeamNumber === '4242' && eventData.scoutOurRobot === true;
+
+        ourTeamNumber = '1111'; eventData.scoutOurRobot = true;
+        const { ot, sor, ...oldPayload } = payload; // simulate a pre-item-8 Setup QR
+        applySetupPayload(oldPayload);
+        oldQrDefaultsOff = eventData.scoutOurRobot === false && ourTeamNumber === '1111'; // no `ot` in the QR -> leaves the device's own value alone
+        roundTripsTeam = roundTripsTeam && appliedCorrectly;
+      } finally {
+        ourTeamNumber = savedOurTeam; eventData = savedEventData;
+      }
+      const pass = roundTripsTeam && roundTripsOn && oldQrDefaultsOff;
+      record('Item 8: Setup QR round-trips our team number + "scout our own robot"; an old (pre-item-8) QR defaults scoutOurRobot off without touching an already-known team number', pass,
+        JSON.stringify({ roundTripsTeam, roundTripsOn, oldQrDefaultsOff }));
+    } catch (err) { record('Item 8: Setup QR round-trips our team number + "scout our own robot"; an old (pre-item-8) QR defaults scoutOurRobot off without touching an already-known team number', false, err.message); }
+
     // Phase 3 item 1: receipt payload handling — exact id+updatedAt match
     // marks sent; a stale receipt (for an edited entry's OLD updatedAt)
     // does NOT mark the current, newer copy sent; a receipt for a
@@ -13462,18 +13847,17 @@ async function runSelfTests() {
     // warning uses the lead-specific wording with no Edit offered (there's
     // nothing on this device to edit).
     try {
-      const savedPits = JSON.parse(JSON.stringify(pits)), savedEventData = JSON.parse(JSON.stringify(eventData)), savedPitDraft = JSON.parse(JSON.stringify(pitDraft)), savedEditingPitId = editingPitId, savedHideDone = pitHideDone;
-      let doneByLeadCounted, doneByLeadHiddenWhenHideDoneOn, dupWarningNoEdit;
+      const savedPits = JSON.parse(JSON.stringify(pits)), savedEventData = JSON.parse(JSON.stringify(eventData)), savedPitDraft = JSON.parse(JSON.stringify(pitDraft)), savedEditingPitId = editingPitId;
+      let doneByLeadCounted, doneByLeadShownGreyedNotTappable, dupWarningNoEdit;
       try {
         pits = [];
         eventData.teams = [{ number: '201', name: '' }, { number: '202', name: '' }];
         eventData.pitDoneByTeam = ['202'];
-        pitHideDone = false;
         renderPitTeamSuggestions();
         doneByLeadCounted = document.getElementById('pitPickerCounter').textContent.startsWith('1 of 2');
-        pitHideDone = true;
-        renderPitTeamSuggestions();
-        doneByLeadHiddenWhenHideDoneOn = !document.querySelector('[data-pick-team="202"]');
+        // Item 9: never hidden — still in the grid, just disabled.
+        const el202 = document.querySelector('[data-pick-team="202"]');
+        doneByLeadShownGreyedNotTappable = !!el202 && el202.disabled && el202.classList.contains('done-by-lead');
 
         editingPitId = null;
         pitDraft.teamNumber = '202';
@@ -13482,14 +13866,14 @@ async function runSelfTests() {
         const editBtnHidden = document.getElementById('pitDupEditBtn').style.display === 'none';
         dupWarningNoEdit = label.includes('per lead') && editBtnHidden;
       } finally {
-        pits = savedPits; eventData = savedEventData; pitDraft = savedPitDraft; editingPitId = savedEditingPitId; pitHideDone = savedHideDone;
+        pits = savedPits; eventData = savedEventData; pitDraft = savedPitDraft; editingPitId = savedEditingPitId;
         renderPitTeamSuggestions();
         document.getElementById('pitDupWarning').style.display = 'none';
       }
-      const pass = doneByLeadCounted && doneByLeadHiddenWhenHideDoneOn && dupWarningNoEdit;
-      record('Phase 3 item 3: pit "done by team" counts/hides via the Setup QR\'s pd list, duplicate warning has no Edit', pass,
-        JSON.stringify({ doneByLeadCounted, doneByLeadHiddenWhenHideDoneOn, dupWarningNoEdit }));
-    } catch (err) { record('Phase 3 item 3: pit "done by team" counts/hides via the Setup QR\'s pd list, duplicate warning has no Edit', false, err.message); }
+      const pass = doneByLeadCounted && doneByLeadShownGreyedNotTappable && dupWarningNoEdit;
+      record('Phase 3 item 3 / item 9: pit "done by team" counts via the Setup QR\'s pd list, shown greyed-out and not tappable (never hidden), duplicate warning has no Edit', pass,
+        JSON.stringify({ doneByLeadCounted, doneByLeadShownGreyedNotTappable, dupWarningNoEdit }));
+    } catch (err) { record('Phase 3 item 3 / item 9: pit "done by team" counts via the Setup QR\'s pd list, shown greyed-out and not tappable (never hidden), duplicate warning has no Edit', false, err.message); }
 
     // FTCScout: an event with no teams/matches yet (a build day, or one
     // that hasn't started), and one with a published roster but no
@@ -13941,13 +14325,17 @@ async function runSelfTests() {
       const savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData));
       schedule = [{ type: 'Q', match: '1', red1: '501', red2: '502', blue1: '601', blue2: '602' }];
       eventData.teams = [];
+      // A controlled starting point regardless of what an earlier test in
+      // this sequential run left the overlay showing — this test's own
+      // job is to check what THIS import does to it, not inherit
+      // whatever state preceded it.
+      document.getElementById('whoAreYouOverlay').style.display = 'none';
 
-      // Phase 4 item 2: a device that's signed in AND already has a
-      // station (this exact self-test suite can run either standalone,
-      // fresh — no station yet — or called from an already-signed-in,
-      // already-stationed page by e2e-event-day.mjs's STEP 11) must NOT
-      // see Who-Are-You reopen; one that doesn't have one yet still must.
-      const hadStationBeforeImport = !!accountSession && !!station;
+      // Item 5: a signed-in device never sees Who-Are-You reopen from a
+      // Setup QR import (station no longer gates this at all — it just
+      // stays "None" until Assign Stations sends one); a signed-out one
+      // still sees the sign-in gate.
+      const signedInBeforeImport = !!accountSession;
       const { b64url, compressed } = await encodeSetupForQr();
       const sessionId = (compressed ? 'g' : 'r') + 'selftestsetup';
       const urls = buildQrUrls(sessionId, b64url);
@@ -13959,7 +14347,7 @@ async function runSelfTests() {
       const importedCorrectly = !!lastResult && lastResult.complete && lastResult.setup === true &&
         schedule.length === 1 && schedule[0].red1 === '501' && getEventTeamList().some(t => t.n === '501');
       const whoAreYouShown = document.getElementById('whoAreYouOverlay').style.display !== 'none';
-      const whoAreYouShownCorrectly = hadStationBeforeImport ? !whoAreYouShown : whoAreYouShown;
+      const whoAreYouShownCorrectly = signedInBeforeImport ? !whoAreYouShown : whoAreYouShown;
 
       matches.push({ id: 'ct_setupqr_entry', matchType: 'Qualification', matchNumber: '1', teamNumber: '501', alliance: 'red', schemaVersion: 6, updatedAt: new Date().toISOString(), ts: new Date().toISOString() });
       const matchCountBeforeReimport = matches.length;
@@ -13977,7 +14365,7 @@ async function runSelfTests() {
 
       const pass = importedCorrectly && whoAreYouShownCorrectly && reimportReplacedSchedule && matchesUntouched;
       record('Setup QR round trip via #import= parts: schedule/teams import, Who-Are-You shown, re-import replaces schedule without touching saved entries', pass,
-        JSON.stringify({ importedCorrectly, whoAreYouShown, hadStationBeforeImport, reimportReplacedSchedule, matchesUntouched }));
+        JSON.stringify({ importedCorrectly, whoAreYouShown, signedInBeforeImport, reimportReplacedSchedule, matchesUntouched }));
 
       matches = matches.filter(m => m.id !== 'ct_setupqr_entry');
       schedule = savedSchedule;
@@ -14316,11 +14704,12 @@ async function runSelfTests() {
     } catch (err) { record('Reset QR: lead data untouched by showing the code; 0-unsent shows confirm; unsent blocks without marking used (re-scannable after sending); re-confirming the same id is rejected as used; an old timestamp is rejected as expired', false, err.message); }
 
     // Pit team picker: full roster (no 12-cap), done counter/marking,
-    // filter by number AND by name, and Hide done actually hiding them.
+    // filter by number AND by name, and item 9 — done teams stay in the
+    // grid (never hidden), just greyed out/disabled.
     try {
       const savedPits = pits, savedEventData = JSON.parse(JSON.stringify(eventData));
       const savedPitDraft = JSON.parse(JSON.stringify(pitDraft));
-      const savedHideDone = pitHideDone, savedExpanded = pitPickerExpanded;
+      const savedExpanded = pitPickerExpanded;
 
       eventData.teams = [];
       for (let i = 1; i <= 20; i++) eventData.teams.push({ number: String(9000 + i), name: `Fixture ${i}` });
@@ -14331,15 +14720,17 @@ async function runSelfTests() {
       }
 
       pitDraft.teamNumber = '';
-      pitHideDone = false;
       pitPickerExpanded = true;
       renderPitTeamSuggestions();
 
       const gridItems = () => [...document.querySelectorAll('#pitTeamGrid .pit-pick-team')];
-      const allTeamsListed = gridItems().length === 20; // no 12-cap, all 20 fixture teams render
+      const allTeamsListed = gridItems().length === 20; // no 12-cap, all 20 fixture teams render, done or not
       const counterText = document.getElementById('pitPickerCounter').textContent;
       const counterCorrect = counterText === '5 of 20 done (5 by you, 0 by team)';
-      const doneMarked = gridItems().filter(el => el.classList.contains('done')).length === 5;
+      const doneItems = gridItems().filter(el => el.classList.contains('done'));
+      const doneMarked = doneItems.length === 5;
+      const doneGreyedNotTappable = doneItems.every(el => el.disabled && el.textContent.includes('Scouted'));
+      const notDoneStillTappable = gridItems().filter(el => !el.classList.contains('done')).every(el => !el.disabled);
 
       pitDraft.teamNumber = '900';
       renderPitTeamSuggestions();
@@ -14351,19 +14742,13 @@ async function runSelfTests() {
       const nameResults = gridItems();
       const filterByNameWorks = nameResults.length === 1 && nameResults[0].dataset.pickTeam === '9017';
 
-      pitDraft.teamNumber = '';
-      pitHideDone = true;
-      renderPitTeamSuggestions();
-      const afterHideDone = gridItems();
-      const hideDoneWorks = afterHideDone.length === 15 && afterHideDone.every(el => !el.classList.contains('done'));
+      const pass = allTeamsListed && counterCorrect && doneMarked && doneGreyedNotTappable && notDoneStillTappable && filterByNumberWorks && filterByNameWorks;
+      record('Item 9 / Pit team picker: lists ALL fixture teams including done ones (no 12-cap, never hidden), done teams greyed out/disabled with "Scouted", correct counter, filters by number and by name', pass,
+        JSON.stringify({ allTeamsListed, counterText, counterCorrect, doneMarked, doneGreyedNotTappable, notDoneStillTappable, filterByNumberWorks, filterByNameWorks }));
 
-      const pass = allTeamsListed && counterCorrect && doneMarked && filterByNumberWorks && filterByNameWorks && hideDoneWorks;
-      record('Pit team picker: lists ALL fixture teams (no 12 cap), correct done counter/marking, filters by number and by name, Hide done toggle actually hides them', pass,
-        JSON.stringify({ allTeamsListed, counterText, counterCorrect, doneMarked, filterByNumberWorks, filterByNameWorks, hideDoneWorks }));
-
-      pits = savedPits; eventData = savedEventData; pitDraft = savedPitDraft; pitHideDone = savedHideDone; pitPickerExpanded = savedExpanded;
+      pits = savedPits; eventData = savedEventData; pitDraft = savedPitDraft; pitPickerExpanded = savedExpanded;
       renderPitTeamSuggestions();
-    } catch (err) { record('Pit team picker: lists ALL fixture teams (no 12 cap), correct done counter/marking, filters by number and by name, Hide done toggle actually hides them', false, err.message); }
+    } catch (err) { record('Item 9 / Pit team picker: lists ALL fixture teams including done ones (no 12-cap, never hidden), done teams greyed out/disabled with "Scouted", correct counter, filters by number and by name', false, err.message); }
 
     // Pit routine drawing: draw/undo/clear on a routine's full-field canvas,
     // via the SAME createDrawSurface() engine match Auto Path uses (root-
@@ -14403,20 +14788,28 @@ async function runSelfTests() {
       eng.toggleSettingStart();
       eng.placeStartAt(20, 40);
       const startSet = pitDraft.routines[0].startX !== null && pitDraft.routines[0].startTile !== '';
-      // Regression: Set Start used to stay ON after a placement, so the
-      // very next drag just re-moved the start square instead of drawing
-      // — placeStartAt() now turns it off automatically.
-      const settingStartAutoOff = eng.settingStart === false && !eng.setStartButtonEl.classList.contains('active');
-      // ...and confirms a drag right after placing the start draws a
-      // stroke again instead of moving the start square a second time.
+      // Item 6: Set Start is now a persistent toggle — it stays ON across
+      // any number of placements until explicitly tapped off, unlike the
+      // old behavior where placeStartAt() turned it off automatically.
+      const settingStartStaysOn = eng.settingStart === true;
+      // ...and confirms a drag right after placing the start MOVES the
+      // start square again (still just one marker, not a second one)
+      // rather than drawing a stroke, since the toggle is still on.
       cv.dispatchEvent(new MouseEvent('mousedown', { clientX: rect.left + 25, clientY: rect.top + 25, bubbles: true }));
       cv.dispatchEvent(new MouseEvent('mousemove', { clientX: rect.left + 65, clientY: rect.top + 65, bubbles: true }));
       cv.dispatchEvent(new MouseEvent('mouseup', { clientX: rect.left + 65, clientY: rect.top + 65, bubbles: true }));
-      const drawsAfterSetStart = pitDraft.routines[0].strokes.length === 1;
+      const secondTapMovesStartNotDraw = pitDraft.routines[0].strokes.length === 0 && pitDraft.routines[0].startX !== null;
+      // Tapping the button off is the only thing that turns it off.
+      eng.toggleSettingStart();
+      const settingStartTurnsOffOnTap = eng.settingStart === false;
+      cv.dispatchEvent(new MouseEvent('mousedown', { clientX: rect.left + 25, clientY: rect.top + 25, bubbles: true }));
+      cv.dispatchEvent(new MouseEvent('mousemove', { clientX: rect.left + 65, clientY: rect.top + 65, bubbles: true }));
+      cv.dispatchEvent(new MouseEvent('mouseup', { clientX: rect.left + 65, clientY: rect.top + 65, bubbles: true }));
+      const drawsAfterTogglingOff = pitDraft.routines[0].strokes.length === 1;
 
-      const pass = engineReady && strokesAfterDraw === 1 && strokesAfterUndo === 0 && strokesAfterClear === 0 && startSet && settingStartAutoOff && drawsAfterSetStart;
-      record('Pit routine: draw/undo/clear/set-start all work through the shared drawing engine, and Set Start turns off automatically after placement', pass,
-        JSON.stringify({ engineReady, strokesAfterDraw, strokesAfterUndo, strokesAfterClear, startSet, settingStartAutoOff, drawsAfterSetStart, startTile: pitDraft.routines[0].startTile }));
+      const pass = engineReady && strokesAfterDraw === 1 && strokesAfterUndo === 0 && strokesAfterClear === 0 && startSet && settingStartStaysOn && secondTapMovesStartNotDraw && settingStartTurnsOffOnTap && drawsAfterTogglingOff;
+      record('Pit routine: draw/undo/clear/set-start all work through the shared drawing engine, and Set Start stays on as a persistent toggle until tapped off', pass,
+        JSON.stringify({ engineReady, strokesAfterDraw, strokesAfterUndo, strokesAfterClear, startSet, settingStartStaysOn, secondTapMovesStartNotDraw, settingStartTurnsOffOnTap, drawsAfterTogglingOff, startTile: pitDraft.routines[0].startTile }));
 
       pitDraft = savedPitDraft;
       renderPitRoutines();
@@ -14808,6 +15201,24 @@ async function runSelfTests() {
       } catch (err) { record('Notifier: a successful signup sends exactly one notification with the right payload', false, err.message); }
       finally { notifierRestore(); }
 
+      // Item 4: password-reset requests notify the lead through the
+      // same queue/retry pipeline, tagged with type:'passwordReset' so
+      // the Apps Script sends a differently-worded (username-only) email.
+      try {
+        SIGNUP_NOTIFIER_URL = 'https://mock.test/notify';
+        pendingNotifications = [];
+        const calls = [];
+        window.fetch = async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return { ok: true }; };
+        notifyLeadOfPasswordReset('resetkid', 'sc_reset123');
+        await new Promise(r => setTimeout(r, 50));
+        const pass = calls.length === 1 && calls[0].url === 'https://mock.test/notify'
+          && calls[0].body.type === 'passwordReset' && calls[0].body.username === 'resetkid' && calls[0].body.scouterId === 'sc_reset123'
+          && calls[0].body.name === undefined // never has a display name available (see notifyLeadOfPasswordReset's own comment)
+          && pendingNotifications.length === 0;
+        record('Item 4: a password-reset request sends exactly one type:\'passwordReset\' notification (username only, no name)', pass, { calls, pendingNotifications });
+      } catch (err) { record('Item 4: a password-reset request sends exactly one type:\'passwordReset\' notification (username only, no name)', false, err.message); }
+      finally { notifierRestore(); }
+
       try {
         SIGNUP_NOTIFIER_URL = 'https://mock.test/notify';
         let fetchCalled = false;
@@ -15137,6 +15548,7 @@ async function runSelfTests() {
   if (!isTestRun) {
     maybeShowSignInGate();
     renderPendingSignupsBanner(); // a restored lead session may already have a live snapshot (rosterCache-backed) by now
+    renderPasswordResetBanner();
     retryPendingNotifications();
     setInterval(retryPendingNotifications, 5 * 60 * 1000);
     retryPendingSessionEnd();
@@ -15146,7 +15558,10 @@ async function runSelfTests() {
     // Browser-mode liveness ping — installed sessions never expire, so
     // never need this (and the function itself is a no-op for them, via
     // currentSessionMode()). A closed/crashed tab just stops heartbeating,
-    // freeing the account ~3 minutes later with no action from anyone.
+    // freeing the account ~5 minutes later with no action from anyone —
+    // the pagehide handler below is the fast path for an orderly close;
+    // this staleness fallback (firestore.rules' sessionCurrentlyActive())
+    // is what covers a crash or a pagehide that never landed.
     setInterval(() => {
       if (accountSession && currentSessionMode() === 'browser' && navigator.onLine) {
         window.FB.heartbeatSession(accountSession.scouterId, accountSession.sessionSecret).catch(() => {});
