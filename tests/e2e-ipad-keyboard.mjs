@@ -699,6 +699,24 @@ async function runWebkitSuite(profile, iPadLabel, shotSuffix) {
       { strokeCount4f, startTile4f, strokesAfterUndo4f });
     record(`${iPadLabel}: pit routine drawing step — no page errors`, pageErrors4f.length === 0, pageErrors4f);
     await ctx4f.close();
+
+    // ══════════ TEST 4G: ?test=1 self-tests on this WebKit profile — the
+    // QR-buffer-under-full-storage bug was reported from real WebKit
+    // devices specifically, so this confirms the fix (and everything
+    // else) on the actual engine it broke on, not just Chromium. ══════════
+    const ctx4g = await browser.newContext({ ...profile });
+    const page4g = await ctx4g.newPage();
+    await page4g.goto(LIVE_URL + '?test=1', { waitUntil: 'load' });
+    // ?test=1 auto-runs runSelfTests() once on load; wait that out before
+    // the manual run below, same reasoning as e2e-event-day.mjs's own
+    // STEP 11 — both runs touching shared state (qrBufferMemory, the auto-
+    // advance timer, IndexedDB) at once races rather than just being slow.
+    await page4g.waitForTimeout(16000);
+    const selfTestResults4g = await page4g.evaluate(async () => await runSelfTests());
+    const selfTestFails4g = selfTestResults4g.filter(r => !r.pass);
+    record(`${iPadLabel}: ?test=1 self-tests pass`, selfTestFails4g.length === 0,
+      { total: selfTestResults4g.length, pass: selfTestResults4g.length - selfTestFails4g.length, fails: selfTestFails4g.map(f => f.name) });
+    await ctx4g.close();
 }
 
 try {
@@ -721,6 +739,20 @@ try {
   await page5.waitForTimeout(400);
   await checkTitleLongPress(page5, 'Chromium Android');
   await ctx5.close();
+
+  // ?test=1 self-tests on Chromium Android too — the four-profile rule
+  // (project memory) wants every fix verified on WebKit iPhone, WebKit
+  // iPad, Chromium Android, AND Chromium desktop; desktop is already
+  // covered by e2e-event-day.mjs's own STEP 11.
+  const ctx5b = await androidBrowser.newContext({ ...pixel5 });
+  const page5b = await ctx5b.newPage();
+  await page5b.goto(LIVE_URL + '?test=1', { waitUntil: 'load' });
+  await page5b.waitForTimeout(16000); // let the auto-run on load finish before the manual run below — see TEST 4G's own comment
+  const selfTestResults5b = await page5b.evaluate(async () => await runSelfTests());
+  const selfTestFails5b = selfTestResults5b.filter(r => !r.pass);
+  record('Chromium Android: ?test=1 self-tests pass', selfTestFails5b.length === 0,
+    { total: selfTestResults5b.length, pass: selfTestResults5b.length - selfTestFails5b.length, fails: selfTestFails5b.map(f => f.name) });
+  await ctx5b.close();
 } finally {
   await new Promise(r => setTimeout(r, 200)); // let any fire-and-forget notification settle before checking
   assertMailerNeverReal(record);
