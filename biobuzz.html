@@ -793,7 +793,11 @@
     font-size: var(--fs-hint); font-weight: var(--fw-bold); padding: 3px var(--space-2); border-radius: var(--radius-pill);
     background: rgba(0,0,0,.6); color: var(--text-dim); border: 1px solid rgba(255,255,255,.3);
   }
-  #scannerOverlay #scannerProgressList .part-chip.done { background: var(--green); color: var(--ink); border-color: var(--green); }
+  #scannerOverlay #scannerProgressList .part-chip.done { background: var(--green); color: var(--ink); border-color: var(--green); transition: background .5s, border-color .5s; }
+  /* The part just scanned, briefly, before settling into the same green
+     as every other received chip — done chips all look identical once
+     it fades, so nothing is lost by not tracking this past the moment. */
+  #scannerOverlay #scannerProgressList .part-chip.done.just-scanned { background: var(--yellow); color: var(--ink); border-color: var(--yellow); transition: none; }
   #scannerOverlay #scannerStatus {
     position: absolute; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 2;
     margin: 0; background: rgba(0,0,0,.6); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
@@ -6005,6 +6009,7 @@ async function wipeDeviceCompletely() {
   try { await idbClearStore(IDB_PITS_STORE); } catch (err) { console.error('Failed to clear pits store', err); }
   _idbMatchesSynced = new Map();
   _idbPitsSynced = new Map();
+  qrBufferMemory = {}; // the prefix sweep above already removed the localStorage backup — this is its in-memory counterpart
   // "Reset this device signs out... but never deletes the online account" —
   // the scouter/scouters doc itself is untouched; this only clears the
   // Firebase Auth SDK's OWN local session (separate from the
@@ -8257,7 +8262,7 @@ function restripeScheduleFields() {
 // one of those already spreads the whole eventData object wholesale.
 function blankEventData() { return { eventName: '', eventCode: '', season: null, teams: [], teamStats: {}, lastUpdated: null, lastError: null, pickMarks: {}, fieldCount: 1, pitDoneByTeam: [], checkpoints: [], scheduleAvailableNotice: false, scoutOurRobot: false }; }
 let eventData = (() => { try { return { ...blankEventData(), ...JSON.parse(localStorage.getItem(LS_EVENTDATA)) }; } catch(e) { return blankEventData(); } })();
-function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch(e) {} }
+function saveEventData() { try { localStorage.setItem(LS_EVENTDATA, JSON.stringify(eventData)); } catch (err) { console.error('Failed to persist eventData (continuing from memory)', err); } }
 // Stamps a fresh draft/pitDraft with whichever event this device currently
 // has selected ('' = Unassigned, same bucket legacy pre-tagging entries
 // migrate into). Only called when creating a brand-new draft — editing an
@@ -9985,8 +9990,46 @@ document.getElementById('postSaveQrBtn').addEventListener('click', () => {
    localStorage until all of them are in, then merge via the same
    updatedAt-wins rule as backup restore (task 6). */
 const LS_QR_BUFFER = 'biobuzz2026_qrbuffer';
-function loadQrBuffer() { try { return JSON.parse(localStorage.getItem(LS_QR_BUFFER)) || {}; } catch(e) { return {}; } }
-function saveQrBuffer(buf) { try { localStorage.setItem(LS_QR_BUFFER, JSON.stringify(buf)); } catch(e) {} }
+// qrBufferMemory (NOT localStorage) is the single source of truth for a
+// transfer IN PROGRESS. Real-device bug: every read used to go straight
+// back to localStorage, and saveQrBuffer() swallowed write failures —
+// once a save silently failed (a full quota, or just enough clutter from
+// never-pruned abandoned sessions), the NEXT part's read saw the stale,
+// pre-failure buffer, re-initialized that session from scratch, and the
+// scanner was stuck re-announcing "1 of N received" forever, with the
+// chip list showing only whichever single part had just arrived. Storage
+// is now only a best-effort BACKUP (to resume across a reload) — never
+// required for a transfer already running to keep accumulating.
+function loadQrBufferFromStorage() { try { return JSON.parse(localStorage.getItem(LS_QR_BUFFER)) || {}; } catch (e) { return {}; } }
+const QR_BUFFER_STALE_MS = 30 * 60 * 1000; // 30 minutes
+const QR_BUFFER_MAX_SESSIONS = 3;
+// Drops any session (started but never finished — the sender gave up,
+// or this device never got all the parts) older than the stale window,
+// then caps however many are left to the most recent few — an old,
+// never-pruned buffer silently bloating toward a full quota is exactly
+// what caused the stuck-at-"1 of N" bug above.
+function pruneQrBuffer() {
+  const now = Date.now();
+  for (const id of Object.keys(qrBufferMemory)) {
+    const session = qrBufferMemory[id];
+    if (!session.startedAt || now - session.startedAt > QR_BUFFER_STALE_MS) delete qrBufferMemory[id];
+  }
+  const remaining = Object.keys(qrBufferMemory);
+  if (remaining.length > QR_BUFFER_MAX_SESSIONS) {
+    remaining.sort((a, b) => (qrBufferMemory[a].startedAt || 0) - (qrBufferMemory[b].startedAt || 0));
+    for (const id of remaining.slice(0, remaining.length - QR_BUFFER_MAX_SESSIONS)) delete qrBufferMemory[id];
+  }
+}
+let qrBufferMemory = loadQrBufferFromStorage();
+pruneQrBuffer(); // clean up whatever stale buffers already exist on startup
+// Never silent — a failed write here no longer breaks anything (memory
+// already has the real state and keeps going regardless), but a failure
+// here is still a real signal (storage genuinely full/unavailable) worth
+// seeing rather than burying, unlike the old version of this function.
+function saveQrBuffer() {
+  try { localStorage.setItem(LS_QR_BUFFER, JSON.stringify(qrBufferMemory)); return true; }
+  catch (err) { console.error('QR buffer backup save failed (continuing from memory):', err); return false; }
+}
 
 // Reset QR (lead-controlled device wipe, Section "Reset QR"): a tiny
 // {k:'reset', id, ts} payload riding the same encode/URL/overlay
@@ -10001,32 +10044,40 @@ function saveQrBuffer(buf) { try { localStorage.setItem(LS_QR_BUFFER, JSON.strin
 // MANY different scouter devices in turn, not a single-use-ever token.
 const LS_SEEN_RESET_IDS = 'biobuzz2026_seenresetids';
 const RESET_EXPIRY_MS = 15 * 60 * 1000;
-function loadSeenResetIds() {
+// In-memory is the source of truth here too (same reasoning as
+// qrBufferMemory above) — re-reading straight from storage every time,
+// with a silently-swallowed write failure, would let a reset id's
+// "already used" mark get lost and the SAME code accepted twice.
+let seenResetIdsMemory = (() => {
   try {
     const list = JSON.parse(localStorage.getItem(LS_SEEN_RESET_IDS)) || [];
-    const fresh = list.filter(e => Date.now() - e.seenAt < RESET_EXPIRY_MS);
-    return fresh;
+    return list.filter(e => Date.now() - e.seenAt < RESET_EXPIRY_MS);
   } catch (e) { return []; }
+})();
+function loadSeenResetIds() {
+  seenResetIdsMemory = seenResetIdsMemory.filter(e => Date.now() - e.seenAt < RESET_EXPIRY_MS);
+  return seenResetIdsMemory;
 }
 function markResetIdSeen(id) {
   const fresh = loadSeenResetIds();
   fresh.push({ id, seenAt: Date.now() });
-  try { localStorage.setItem(LS_SEEN_RESET_IDS, JSON.stringify(fresh)); } catch (e) {}
+  seenResetIdsMemory = fresh;
+  try { localStorage.setItem(LS_SEEN_RESET_IDS, JSON.stringify(fresh)); } catch (err) { console.error('Failed to persist seen reset ids (continuing from memory)', err); }
 }
 
 async function handleImportPart(sessionId, partNum, total, dataChunk) {
-  const buf = loadQrBuffer();
-  if (!buf[sessionId]) buf[sessionId] = { total, parts: {} };
-  buf[sessionId].parts[partNum] = dataChunk;
-  const receivedCount = Object.keys(buf[sessionId].parts).length;
-  if (receivedCount < buf[sessionId].total) {
-    saveQrBuffer(buf);
-    return { complete: false, received: receivedCount, total: buf[sessionId].total };
+  pruneQrBuffer();
+  if (!qrBufferMemory[sessionId]) qrBufferMemory[sessionId] = { total, parts: {}, startedAt: Date.now() };
+  qrBufferMemory[sessionId].parts[partNum] = dataChunk;
+  const receivedCount = Object.keys(qrBufferMemory[sessionId].parts).length;
+  saveQrBuffer(); // best-effort backup only — memory already has the real state either way
+  if (receivedCount < qrBufferMemory[sessionId].total) {
+    return { complete: false, received: receivedCount, total: qrBufferMemory[sessionId].total };
   }
   let full = '';
-  for (let i = 1; i <= buf[sessionId].total; i++) full += buf[sessionId].parts[i] || '';
-  delete buf[sessionId];
-  saveQrBuffer(buf);
+  for (let i = 1; i <= qrBufferMemory[sessionId].total; i++) full += qrBufferMemory[sessionId].parts[i] || '';
+  delete qrBufferMemory[sessionId];
+  saveQrBuffer();
   const compressed = sessionId.startsWith('g');
   let bytes = base64UrlToBytes(full);
   if (compressed) { try { bytes = await gunzipBytes(bytes); } catch (err) { return { complete: true, error: 'Decompression failed' }; } }
@@ -10191,11 +10242,21 @@ function applySetupPayload(payload) {
   // Item 8: our team number + "scout our own robot" — old Setup QRs
   // (pre-item-8) have neither; default to "unknown team"/off, same as a
   // device that's never touched either setting.
-  if (payload.ot) { ourTeamNumber = String(payload.ot); try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch (e) {} document.getElementById('ourTeamNumber').value = ourTeamNumber; }
+  // Every write below updates the in-memory variable FIRST — the thing
+  // every other function actually reads — so a storage failure (full
+  // quota, private-browsing restrictions, whatever) never loses THIS
+  // import: only the NEXT reload would, which is why the failure is
+  // logged rather than swallowed, instead of silently leaving no trace
+  // of why a schedule/setting reverted after a restart.
+  if (payload.ot) {
+    ourTeamNumber = String(payload.ot);
+    try { localStorage.setItem(LS_OUR_TEAM, ourTeamNumber); } catch (err) { console.error('Setup import: failed to persist our team number (continuing from memory)', err); }
+    document.getElementById('ourTeamNumber').value = ourTeamNumber;
+  }
   eventData.scoutOurRobot = !!payload.sor;
   saveEventData();
   schedule = Array.isArray(payload.sc) ? payload.sc.map(r => ({ type: r.t, match: r.m, red1: r.r1, red2: r.r2, blue1: r.b1, blue2: r.b2, field: r.f != null ? r.f : null })) : schedule;
-  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch(e) {}
+  try { localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule)); } catch (err) { console.error('Setup import: failed to persist schedule (continuing from memory)', err); }
   // Old Setup QRs (pre-assignments) have no `as` at all — nothing to apply.
   pendingSetupAssignments = (payload.as && Object.keys(payload.as).length) ? payload.as : null;
   savePendingSetupAssignments();
@@ -10752,19 +10813,26 @@ function playScanBeep() {
 // part the scanner already has is harmless but not exactly progress.
 // With no sessionId (scanner just (re)opened, nothing scanned yet) this
 // clears the list instead of rendering one.
-function renderScannerProgress(sessionId, total) {
+function renderScannerProgress(sessionId, total, justScannedPartNum) {
   const el = document.getElementById('scannerProgressList');
   if (!el) return;
   if (!sessionId || !total) { el.innerHTML = ''; return; }
-  const buf = loadQrBuffer();
-  const entry = buf[sessionId];
+  const entry = qrBufferMemory[sessionId];
   // A missing buffer entry means handleImportPart() just completed and
   // deleted it — that only happens when every part arrived, so treat it
   // as "everything done" rather than "everything missing".
   const receivedSet = entry ? new Set(Object.keys(entry.parts).map(Number)) : null;
   el.innerHTML = Array.from({ length: total }, (_, i) => i + 1)
-    .map(n => `<span class="part-chip${!receivedSet || receivedSet.has(n) ? ' done' : ''}">${n}</span>`)
+    .map(n => `<span class="part-chip${!receivedSet || receivedSet.has(n) ? ' done' : ''}${n === justScannedPartNum ? ' just-scanned' : ''}">${n}</span>`)
     .join('');
+  // Brief highlight only — the chip then settles into the same green as
+  // every other received part (its own CSS transition fades it there).
+  if (justScannedPartNum) {
+    setTimeout(() => {
+      const chip = el.children[justScannedPartNum - 1];
+      if (chip) chip.classList.remove('just-scanned');
+    }, 500);
+  }
 }
 async function handleScannedUrl(text) {
   if (text === lastScannedText) return; // same code still in frame — don't reprocess every tick
@@ -10777,15 +10845,29 @@ async function handleScannedUrl(text) {
   if (bits.length < 4) return;
   const sessionId = bits[0], partNum = Number(bits[1]), total = Number(bits[2]), data = bits.slice(3).join('.');
   if (!sessionId || !partNum || !total) return;
-  const bufBefore = loadQrBuffer();
-  const isNewPart = !(bufBefore[sessionId] && bufBefore[sessionId].parts && bufBefore[sessionId].parts[partNum] !== undefined);
+  const existingSession = qrBufferMemory[sessionId];
+  const isNewPart = !(existingSession && existingSession.parts && existingSession.parts[partNum] !== undefined);
+  // A different, genuinely-new session replacing one already in
+  // progress means the sender re-opened/regenerated the QR — surface
+  // that explicitly instead of silently resetting with no explanation
+  // for where the old progress went. Going BACK to an earlier session
+  // that still has buffered progress (interleaved scanning) is not
+  // this — qrBufferMemory still having that session is what tells them apart.
+  const isNewSessionReplacingOld = !!scannerCurrentSession && scannerCurrentSession !== sessionId && !existingSession;
   scannerCurrentSession = sessionId;
   const result = await handleImportPart(sessionId, partNum, total, data);
   if (isNewPart) scannerPartFeedback();
-  renderScannerProgress(sessionId, total);
-  document.getElementById('scannerStatus').textContent = result.complete
-    ? (result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`))
-    : `${result.received} of ${result.total} received — keep scanning`;
+  renderScannerProgress(sessionId, total, partNum);
+  const statusEl = document.getElementById('scannerStatus');
+  if (result.complete) {
+    statusEl.textContent = result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `Done: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`);
+  } else if (isNewSessionReplacingOld) {
+    statusEl.textContent = `New QR detected — starting over (${result.received} of ${result.total} received)`;
+  } else if (!isNewPart) {
+    statusEl.textContent = `Already have part ${partNum} — ${result.received} of ${result.total} received, keep scanning`;
+  } else {
+    statusEl.textContent = `${result.received} of ${result.total} received — keep scanning`;
+  }
   // A save failure stays on screen (no auto-close) so the lead can
   // immediately retry by re-scanning, instead of the scanner closing as
   // if it had actually finished.
@@ -11859,6 +11941,7 @@ async function runSelfTests() {
     editingPitId,
     lsSchedule: (() => { try { return localStorage.getItem(LS_SCHEDULE); } catch(e) { return null; } })(),
     lsQrBuffer: (() => { try { return localStorage.getItem(LS_QR_BUFFER); } catch(e) { return null; } })(),
+    qrBufferMemory: JSON.parse(JSON.stringify(qrBufferMemory)),
     editingBarDisplay: document.getElementById('editingBar').style.display,
     postSaveQrBannerDisplay: document.getElementById('postSaveQrBanner').style.display,
     deviceRole,
@@ -12603,6 +12686,189 @@ async function runSelfTests() {
       record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', pass, JSON.stringify({ receivedSent: receivedCopy && receivedCopy.sent }));
       matches = savedMatches;
     } catch (err) { record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', false, err.message); }
+
+    // Real-device bug: the scanner was stuck announcing "1 of N received"
+    // forever. Root cause, confirmed here: handleImportPart() used to
+    // re-read the WHOLE buffer from localStorage on every call, and
+    // saveQrBuffer() swallowed write failures — once a save silently
+    // failed (a full quota, or just clutter from never-pruned abandoned
+    // sessions), the next part's read saw the stale, pre-failure buffer,
+    // re-initialized that session from scratch, and every later part
+    // repeated the same thing. qrBufferMemory is now the source of truth
+    // DURING a transfer — storage is only a best-effort backup — so this
+    // simulates storage being permanently broken (setItem always throws)
+    // for an entire multi-part transfer and confirms it still completes,
+    // with every part correctly counted, purely from memory.
+    try {
+      const savedQrBufferMemory = qrBufferMemory, savedMatches = JSON.parse(JSON.stringify(matches)), realSetItem = Storage.prototype.setItem;
+      let receivedCounts, finalComplete, addedCount, loggedFailure;
+      try {
+        qrBufferMemory = {};
+        const original = {
+          id: 'ct_fullstorage1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '950', teamNumber: '9150', alliance: 'red',
+          ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false,
+          // Padded well past a single QR part (~250-300 chars each) with
+          // incompressible data (repeated characters would gzip down to
+          // almost nothing) so this genuinely exercises multi-part
+          // accumulation, not a one-scan transfer with no second part to lose.
+          notes: Array.from({ length: 1200 }, () => Math.random().toString(36)[2] || '0').join(''), autoPathStrokes: [],
+        };
+        const { b64url, compressed } = await encodeEntriesForQr([original], []);
+        const sessionId = (compressed ? 'g' : 'r') + 'selftestfullstorage';
+        const urls = buildQrUrls(sessionId, b64url);
+        Storage.prototype.setItem = function (...args) {
+          if (args[0] === LS_QR_BUFFER) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          return realSetItem.apply(this, args);
+        };
+        const savedConsoleError = console.error;
+        let errorLogged = false;
+        console.error = (...args) => { if (String(args[0] || '').includes('QR buffer')) errorLogged = true; };
+        receivedCounts = [];
+        let lastResult;
+        for (const u of urls) {
+          const bits = u.split('#import=')[1].split('.');
+          lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+          receivedCounts.push(lastResult.received);
+        }
+        console.error = savedConsoleError;
+        loggedFailure = errorLogged;
+        finalComplete = lastResult.complete;
+        addedCount = lastResult.added;
+      } finally {
+        Storage.prototype.setItem = realSetItem;
+        qrBufferMemory = savedQrBufferMemory;
+        matches = savedMatches;
+      }
+      // Every part correctly counted 1, 2, 3, ... N (never stuck re-announcing 1) despite every single save failing.
+      // The last part's result is {complete:true, ...} with no `received`
+      // field at all (matching handleImportPart()'s normal API) — every
+      // part BEFORE it must show the correctly accumulating count.
+      const countsAccumulatedCorrectly = receivedCounts.slice(0, -1).every((n, i) => n === i + 1);
+      const pass = countsAccumulatedCorrectly && finalComplete === true && addedCount === 1 && loggedFailure;
+      record('QR buffer: a transfer completes correctly from memory alone when EVERY storage write fails, and the failure is logged (not silent)', pass,
+        JSON.stringify({ receivedCounts, finalComplete, addedCount, loggedFailure }));
+    } catch (err) { record('QR buffer: a transfer completes correctly from memory alone when EVERY storage write fails, and the failure is logged (not silent)', false, err.message); }
+
+    // Same real-device symptom, the chip-rendering half: with storage
+    // failing throughout, every previously-received chip must still show
+    // "done" (stay green) after each new part — not reset to only the
+    // part just scanned, which is what the stale-buffer re-read used to
+    // do once a save silently failed.
+    try {
+      const savedQrBufferMemory = qrBufferMemory, realSetItem = Storage.prototype.setItem;
+      let doneAfterEachPart;
+      try {
+        qrBufferMemory = {};
+        Storage.prototype.setItem = function (...args) {
+          if (args[0] === LS_QR_BUFFER) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          return realSetItem.apply(this, args);
+        };
+        const sessionId = 'rselftestchips';
+        doneAfterEachPart = [];
+        for (let part = 1; part <= 4; part++) {
+          await handleImportPart(sessionId, part, 5, 'x'.repeat(10));
+          renderScannerProgress(sessionId, 5, part);
+          const doneCount = document.querySelectorAll('#scannerProgressList .part-chip.done').length;
+          doneAfterEachPart.push(doneCount);
+        }
+      } finally {
+        Storage.prototype.setItem = realSetItem;
+        qrBufferMemory = savedQrBufferMemory;
+        renderScannerProgress(); // clears the chip list back out
+      }
+      // After scanning parts 1,2,3,4 in turn: 1 done chip, then 2, then 3, then 4 — accumulating, never resetting to 1.
+      const pass = JSON.stringify(doneAfterEachPart) === JSON.stringify([1, 2, 3, 4]);
+      record('QR scanner chips: received parts accumulate (stay green) across multiple scans even while every storage write fails', pass, { doneAfterEachPart });
+    } catch (err) { record('QR scanner chips: received parts accumulate (stay green) across multiple scans even while every storage write fails', false, err.message); }
+
+    // Stale/abandoned QR sessions (sender gave up, or this device never
+    // got the rest) must not sit in the buffer forever, and a burst of
+    // distinct never-finished sessions must not grow it without bound.
+    try {
+      const savedQrBufferMemory = qrBufferMemory;
+      let staleDropped, freshKept, cappedToMax;
+      try {
+        const now = Date.now();
+        qrBufferMemory = {
+          stale1: { total: 5, parts: { 1: 'x' }, startedAt: now - (31 * 60 * 1000) }, // 31 min old -> past the 30-min window
+          fresh1: { total: 5, parts: { 1: 'x' }, startedAt: now },
+        };
+        pruneQrBuffer();
+        staleDropped = !qrBufferMemory.stale1;
+        freshKept = !!qrBufferMemory.fresh1;
+
+        qrBufferMemory = {};
+        for (let i = 0; i < QR_BUFFER_MAX_SESSIONS + 3; i++) {
+          qrBufferMemory['sess' + i] = { total: 5, parts: { 1: 'x' }, startedAt: now + i }; // each one step fresher than the last
+        }
+        pruneQrBuffer();
+        const remainingIds = Object.keys(qrBufferMemory);
+        // Only the MOST RECENT QR_BUFFER_MAX_SESSIONS survive — the oldest ones (sess0, sess1, sess2, ...) are dropped first.
+        cappedToMax = remainingIds.length === QR_BUFFER_MAX_SESSIONS && remainingIds.every(id => Number(id.slice(4)) >= (QR_BUFFER_MAX_SESSIONS + 3 - QR_BUFFER_MAX_SESSIONS));
+      } finally {
+        qrBufferMemory = savedQrBufferMemory;
+      }
+      const pass = staleDropped && freshKept && cappedToMax;
+      record('QR buffer pruning: a session older than 30 minutes is dropped, a fresh one is kept, and more than a few sessions is capped to the most recent ones', pass,
+        JSON.stringify({ staleDropped, freshKept, cappedToMax }));
+    } catch (err) { record('QR buffer pruning: a session older than 30 minutes is dropped, a fresh one is kept, and more than a few sessions is capped to the most recent ones', false, err.message); }
+
+    // Same root-cause pattern, the OTHER place it existed: a Reset QR
+    // code's "already used" mark must survive a storage failure too, or
+    // the same code could be accepted twice.
+    try {
+      const savedSeenResetIdsMemory = seenResetIdsMemory, savedPendingResetId = pendingResetId, savedMatches = matches, savedPits = pits, realSetItem = Storage.prototype.setItem;
+      let firstScanConfirms, secondScanRejectedAsUsedDespiteFailedSave;
+      try {
+        seenResetIdsMemory = [];
+        matches = []; pits = [];
+        Storage.prototype.setItem = function (...args) {
+          if (args[0] === LS_SEEN_RESET_IDS) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          return realSetItem.apply(this, args);
+        };
+        const payload = { k: 'reset', id: 'ct_resetstorage1', ts: new Date().toISOString() };
+        const first = handleResetPayload(payload);
+        firstScanConfirms = first.confirmShown === true;
+        document.getElementById('resetConfirmOverlay').style.display = 'none';
+        const second = handleResetPayload(payload); // same id again — the mark from the (failed-to-save) first scan must still apply, from memory
+        secondScanRejectedAsUsedDespiteFailedSave = second.rejected === 'used';
+        document.getElementById('resetConfirmOverlay').style.display = 'none';
+      } finally {
+        Storage.prototype.setItem = realSetItem;
+        seenResetIdsMemory = savedSeenResetIdsMemory; pendingResetId = savedPendingResetId; matches = savedMatches; pits = savedPits;
+      }
+      const pass = firstScanConfirms && secondScanRejectedAsUsedDespiteFailedSave;
+      record('Reset QR: a code is still correctly rejected as already-used on a re-scan, even when persisting that mark failed entirely', pass,
+        { firstScanConfirms, secondScanRejectedAsUsedDespiteFailedSave });
+    } catch (err) { record('Reset QR: a code is still correctly rejected as already-used on a re-scan, even when persisting that mark failed entirely', false, err.message); }
+
+    // Item 4 (chip UI): a re-scanned part says so explicitly instead of
+    // looking like ordinary progress, and a genuinely different session
+    // replacing one already in progress says "New QR detected" instead
+    // of silently resetting with no explanation for the lost progress.
+    try {
+      const savedQrBufferMemory = qrBufferMemory, savedScannerCurrentSession = scannerCurrentSession, savedLastScannedText = lastScannedText;
+      let rescanMessage, newSessionMessage;
+      try {
+        qrBufferMemory = {}; scannerCurrentSession = null; lastScannedText = null;
+        // total=3 (not 2) so session A is still mid-transfer, not
+        // completed-and-deleted, by the time part 1 is re-scanned below.
+        const sessA1 = `${HOSTED_APP_URL}#import=selftestA.1.3.aaaa`;
+        const sessA2 = `${HOSTED_APP_URL}#import=selftestA.2.3.bbbb`;
+        const sessB1 = `${HOSTED_APP_URL}#import=selftestB.1.3.cccc`;
+        await handleScannedUrl(sessA1);
+        await handleScannedUrl(sessA2); // changes lastScannedText so the re-scan below isn't just ignored as "same code still in frame"
+        await handleScannedUrl(sessA1); // re-scanning a part already received this session
+        rescanMessage = document.getElementById('scannerStatus').textContent;
+        await handleScannedUrl(sessB1); // a different, brand-new session while A was still in progress
+        newSessionMessage = document.getElementById('scannerStatus').textContent;
+      } finally {
+        qrBufferMemory = savedQrBufferMemory; scannerCurrentSession = savedScannerCurrentSession; lastScannedText = savedLastScannedText;
+      }
+      const pass = /already have part 1/i.test(rescanMessage) && /new qr detected/i.test(newSessionMessage);
+      record('QR scanner status: a re-scanned part says "Already have part N", a replacing session says "New QR detected — starting over"', pass,
+        { rescanMessage, newSessionMessage });
+    } catch (err) { record('QR scanner status: a re-scanned part says "Already have part N", a replacing session says "New QR detected — starting over"', false, err.message); }
 
     // QR sender hardening: part size in the ~250-300 char target (smaller,
     // less dense codes scan far more reliably than the old ~600), and
@@ -14655,6 +14921,7 @@ async function runSelfTests() {
     try {
       const savedMatches = matches, savedPits = pits, savedSchedule = schedule, savedEventData = JSON.parse(JSON.stringify(eventData));
       const savedSeenResetIds = localStorage.getItem(LS_SEEN_RESET_IDS);
+      const savedSeenResetIdsMemory = seenResetIdsMemory;
       const savedPendingResetId = pendingResetId;
 
       matches = [{ id: 'ct_reset_lead_m1', matchNumber: '1', teamNumber: '1', alliance: 'red', schemaVersion: 7, sent: true }];
@@ -14699,6 +14966,7 @@ async function runSelfTests() {
 
       matches = savedMatches; pits = savedPits; schedule = savedSchedule; eventData = savedEventData;
       try { if (savedSeenResetIds !== null) localStorage.setItem(LS_SEEN_RESET_IDS, savedSeenResetIds); else localStorage.removeItem(LS_SEEN_RESET_IDS); } catch (e) {}
+      seenResetIdsMemory = savedSeenResetIdsMemory;
       pendingResetId = savedPendingResetId;
       document.getElementById('resetConfirmOverlay').style.display = 'none';
     } catch (err) { record('Reset QR: lead data untouched by showing the code; 0-unsent shows confirm; unsent blocks without marking used (re-scannable after sending); re-confirming the same id is rejected as used; an old timestamp is rejected as expired', false, err.message); }
@@ -15463,6 +15731,7 @@ async function runSelfTests() {
     editingPitId = snapshot.editingPitId;
     try { if (snapshot.lsSchedule !== null) localStorage.setItem(LS_SCHEDULE, snapshot.lsSchedule); else localStorage.removeItem(LS_SCHEDULE); } catch(e) {}
     try { if (snapshot.lsQrBuffer !== null) localStorage.setItem(LS_QR_BUFFER, snapshot.lsQrBuffer); else localStorage.removeItem(LS_QR_BUFFER); } catch(e) {}
+    qrBufferMemory = snapshot.qrBufferMemory;
     renderStationUI();
     renderSchedulePreview();
     restoreDraftFieldsUI();
