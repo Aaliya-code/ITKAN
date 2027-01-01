@@ -30,6 +30,14 @@ export async function clearAutoSignIn(context) {
   await context.addInitScript(({ key }) => {
     try { localStorage.removeItem(key); } catch (e) {}
     try { sessionStorage.removeItem(key); } catch (e) {}
+    // installAutoSignIn's own addInitScript (registered first, so it runs
+    // before this one) sets these directly on window — clearing the
+    // storage keys alone no longer helps once accountSession's initial
+    // read checks __e2eFakeSessionData first (item A's in-memory browser
+    // mode), so this would otherwise still seed a session despite the
+    // test explicitly asking for none.
+    delete window.__e2eFakeSessionData;
+    delete window.__e2eFakeSession;
   }, { key: LS_ACCOUNT_SESSION });
 }
 
@@ -42,8 +50,16 @@ export function installAutoSignIn(browser, { role = 'scouter', name = 'E2E Auto'
         || window.matchMedia('(display-mode: fullscreen)').matches
         || window.matchMedia('(display-mode: minimal-ui)').matches
         || window.navigator.standalone === true;
-      const store = isInstalled ? window.localStorage : window.sessionStorage;
-      try { store.setItem(key, JSON.stringify(session)); } catch (e) {}
+      // Installed mode still reads real localStorage on load, unchanged —
+      // only seeded here for completeness/parity. Browser-tab mode's own
+      // accountSession is pure in-memory now (item A, matching Auth's
+      // inMemoryPersistence — see the module script's and
+      // sessionStorageBackend()'s own comments), starting empty on every
+      // load by design, so a sessionStorage write here would never be
+      // picked up — __e2eFakeSessionData is what the app's initial
+      // accountSession read actually checks first.
+      if (isInstalled) { try { window.localStorage.setItem(key, JSON.stringify(session)); } catch (e) {} }
+      window.__e2eFakeSessionData = session;
       // This session is never backed by a real Firebase Auth sign-in at
       // all (that's the whole point — speed, and no emulator needed for
       // UI-only tests) — biobuzz.html's verifyAccountWithServer() checks

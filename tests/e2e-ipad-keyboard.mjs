@@ -80,7 +80,13 @@ function isBenignFirestoreAbort(msg) {
 }
 async function setStart(page, alliance) {
   await page.waitForTimeout(150);
-  await page.click('#set-start-btn');
+  // Item 6: Set Start is a persistent toggle — stays on across any
+  // number of placements until explicitly tapped off, so only turn it
+  // ON when it isn't already (a blind click on an already-on toggle
+  // would turn it OFF, turning the next "place" tap into a stray ink
+  // stroke instead of moving the start marker).
+  const alreadyOn = await page.evaluate(() => document.getElementById('set-start-btn').classList.contains('active'));
+  if (!alreadyOn) await page.click('#set-start-btn');
   const box = await page.locator('#auto-path-canvas').boundingBox();
   const fieldX = alliance === 'red' ? 30 : 114;
   const fieldY = 20;
@@ -88,9 +94,6 @@ async function setStart(page, alliance) {
   const py = box.y + (fieldY / 144) * box.height;
   await page.mouse.click(px, py);
   await page.waitForTimeout(100);
-  // placeStartAt() now turns Set Start off automatically after a
-  // placement — no manual toggle-back-off needed (and doing one would
-  // just toggle it back on, reintroducing the bug this fixed).
 }
 async function drawPath(page, alliance = 'red') {
   // On a short viewport (e.g. the iPhone 13 preset's 664px height) the Auto
@@ -100,6 +103,11 @@ async function drawPath(page, alliance = 'red') {
   // because clicking #set-start-btn auto-scrolls; do the same here
   // explicitly since this function has no click of its own first.
   await page.locator('#auto-path-canvas').scrollIntoViewIfNeeded();
+  // Item 6: Set Start is a persistent toggle now — callers drawing right
+  // after setStart() need it explicitly tapped off first, or this drag
+  // would just move the start marker again instead of drawing a stroke.
+  const settingStartOn = await page.evaluate(() => document.getElementById('set-start-btn').classList.contains('active'));
+  if (settingStartOn) await page.click('#set-start-btn');
   const box = await page.locator('#auto-path-canvas').boundingBox();
   const cy = box.y + box.height / 2;
   const baseX = alliance === 'red' ? box.x + box.width * 0.18 : box.x + box.width * 0.82;

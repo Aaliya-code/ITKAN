@@ -163,9 +163,9 @@ async function signIn(page, { username, password }) {
 // via the one real button inside that specific row, same as a lead would
 // actually tap.
 async function leadRowAction(leadPage, username, attr) {
-  // finishWhoAreYou() (behind #wayDoneBtn) always lands on the Scout
-  // page regardless of role, so the lead needs an explicit nav back to
-  // Export before #openScoutersBtn is reachable.
+  // finishWhoAreYou() (now automatic right after sign-in, item 5) always
+  // lands on the Scout page regardless of role, so the lead needs an
+  // explicit nav back to Export before #openScoutersBtn is reachable.
   await leadPage.click('nav button[data-page="export"]');
   await leadPage.waitForTimeout(100);
   await leadPage.click('#openScoutersBtn');
@@ -203,21 +203,19 @@ async function leadAllowResetAndGetCode(leadPage, username) {
   if (!match) throw new Error('Could not find an 8-digit code in any dialog: ' + captured);
   return match[1];
 }
-// Two dialogs in sequence: confirm() (the warning), then prompt() (type
-// the username back). typedConfirmation defaults to the real username
-// (the "this actually works" path) — pass a wrong value to exercise
-// cancellation instead.
-async function leadDeleteAccount(leadPage, username, typedConfirmation = username) {
+// Item 11: the shared Cancel/red-Delete dialog (#confirmDeleteOverlay),
+// not a native confirm()/prompt() pair anymore. confirmIt=true (default)
+// taps Delete, the "this actually works" path — false taps Cancel
+// instead, exercising cancellation.
+async function leadDeleteAccount(leadPage, username, confirmIt = true) {
   await leadPage.click('nav button[data-page="export"]');
   await leadPage.waitForTimeout(100);
   await leadPage.click('#openScoutersBtn');
   await leadPage.waitForTimeout(200);
-  leadPage.removeAllListeners('dialog');
-  leadPage.on('dialog', d => { if (d.type() === 'prompt') d.accept(typedConfirmation); else d.accept(); });
   await leadPage.locator('#scoutersOverlay .review-row', { hasText: `@${username}` }).locator('[data-scouter-delete]').click();
+  await leadPage.waitForTimeout(200);
+  await leadPage.click(confirmIt ? '#confirmDeleteGoBtn' : '#confirmDeleteCancelBtn');
   await leadPage.waitForTimeout(400);
-  leadPage.removeAllListeners('dialog');
-  leadPage.on('dialog', d => d.accept());
   await leadPage.click('#scoutersCloseBtn');
 }
 
@@ -230,7 +228,6 @@ try {
   // purely device-local deviceRole toggle) only happens after.
   const { page: lead, pageErrors: leadErrors } = await newPage();
   await signIn(lead, { username: 'owner1', password: 'OwnerPass123' });
-  await lead.click('#wayDoneBtn');
   await lead.waitForTimeout(200);
   await (async () => {
     const box = await lead.locator('#headerTitle').boundingBox();
@@ -244,7 +241,6 @@ try {
   await lead.waitForTimeout(200);
   const leadSignedIn = await lead.evaluate(() => ({ role: deviceRole, mode: wayMode, acctRole: accountSession && accountSession.role }));
   record('setup', 'Lead device: PIN unlock + Firebase sign-in as the seeded owner', leadSignedIn.role === 'lead' && leadSignedIn.mode === 'ready' && leadSignedIn.acctRole === 'lead', leadSignedIn);
-  await lead.click('#wayDoneBtn').catch(() => {});
 
   // ══════════ Sign up -> pending -> lead approves -> sign in -> main page ══════════
   const { page: mia, pageErrors: miaErrors } = await newPage();
@@ -258,7 +254,6 @@ try {
   await mia.waitForTimeout(600);
   const miaAfterApproval = await mia.evaluate(() => ({ mode: wayMode, name: accountSession && accountSession.name }));
   record('signup', 'Lead approves -> scouter\'s own device auto-advances to sign-in (live listener)', miaAfterApproval.mode === 'ready' && miaAfterApproval.name === 'Mia Student', miaAfterApproval);
-  await mia.click('#wayDoneBtn').catch(() => {});
 
   // ══════════ Taken username ══════════
   const { page: dupe } = await newPage();
@@ -280,7 +275,6 @@ try {
   await leadApprove(lead, 'finn_f');
   await finn.waitForTimeout(600);
   // Sign out so "forgot password" is tested from the logged-out state it's actually meant for.
-  await finn.click('#wayDoneBtn').catch(() => {});
   await finn.click('#meBtn');
   await finn.waitForTimeout(100);
   await finn.click('#meSwitchScouterBtn');
@@ -301,7 +295,6 @@ try {
   if (finnAfterReset.mode !== 'ready') {
     await finn.evaluate(async () => { try { await window.FB.signOutNow(); } catch (e) {} document.getElementById('whoAreYouOverlay').style.display = 'none'; });
   }
-  await finn.click('#wayDoneBtn').catch(() => {});
   await finn.click('#meBtn');
   await finn.waitForTimeout(100);
   await finn.click('#meSwitchScouterBtn');
@@ -313,14 +306,12 @@ try {
   await signIn(finn, { username: 'finn_f', password: 'NewPass456' });
   const newPwWorks = await finn.evaluate(() => wayMode);
   record('reset', 'New password works', newPwWorks === 'ready');
-  await finn.click('#wayDoneBtn').catch(() => {});
 
   // ══════════ Wrong reset code is rejected through the real UI (not just the rules-level test) ══════════
   const { page: gwen } = await newPage();
   await signUp(gwen, { name: 'Gwen WrongCode', username: 'gwen_wc', password: 'GwenPass123' });
   await leadApprove(lead, 'gwen_wc');
   await gwen.waitForTimeout(600);
-  await gwen.click('#wayDoneBtn').catch(() => {});
   await gwen.click('#meBtn');
   await gwen.waitForTimeout(100);
   await gwen.click('#meSwitchScouterBtn');
@@ -351,27 +342,54 @@ try {
   record('persist', 'Installed: sign in -> close -> reopen OFFLINE -> still signed in', pamBeforeClose === 'ready' && pamAfterOfflineReopen.hasSession && pamAfterOfflineReopen.name === 'Pam Persisted' && !pamAfterOfflineReopen.online, pamAfterOfflineReopen);
   await pamCtx.setOffline(false);
 
-  // ══════════ Browser-tab persistence: same-tab reload keeps it, a new context (closed tab/window) shows the gate ══════════
+  // ══════════ Browser-tab persistence: in-memory — a reload OR closing the tab both require signing in again ══════════
+  // inMemoryPersistence (item A): unlike the old browserSessionPersistence,
+  // nothing survives even a same-tab reload — Chrome's own tab-restore
+  // resurrecting sessionStorage (and silently signing a closed tab back
+  // in) was exactly the bug this replaced it to fix, so a reload must
+  // show the gate too, not just a closed-then-reopened tab.
   const { page: bea, ctx: beaCtx } = await newPage();
   await signUp(bea, { name: 'Bea Browser', username: 'bea_browser', password: 'BeaPass123' });
   await leadApprove(lead, 'bea_browser');
   await bea.waitForTimeout(600);
-  await bea.click('#wayDoneBtn').catch(() => {});
   await bea.reload({ waitUntil: 'load' });
   await bea.waitForTimeout(500);
-  const beaAfterReload = await bea.evaluate(() => ({ hasSession: !!accountSession, name: accountSession && accountSession.name }));
-  record('persist', 'Browser tab: reloading the SAME tab stays signed in', beaAfterReload.hasSession && beaAfterReload.name === 'Bea Browser', beaAfterReload);
-  await beaCtx.close(); // "closing the tab/window" — sessionStorage is gone with it
+  const beaAfterReload = await bea.evaluate(() => ({ hasSession: !!accountSession, overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none', wayMode }));
+  record('persist', 'Browser tab: reloading the SAME tab requires signing in again (in-memory persistence)', !beaAfterReload.hasSession && beaAfterReload.overlayShown && beaAfterReload.wayMode === 'signin', beaAfterReload);
+  await beaCtx.close(); // "closing the tab/window"
   const { page: bea2 } = await newPage(); // a fresh context = "opening the link again"
   const beaFreshGate = await bea2.evaluate(() => ({ hasSession: !!accountSession, overlayShown: document.getElementById('whoAreYouOverlay').style.display !== 'none', wayMode }));
   record('persist', "Browser tab: closing the tab/window and opening the link again shows the gate (no session restored)", !beaFreshGate.hasSession && beaFreshGate.overlayShown && beaFreshGate.wayMode === 'signin', beaFreshGate);
+
+  // ══════════ Item A: pagehide's best-effort release actually frees the slot for an immediate sign-in elsewhere ══════════
+  // Real tab-close timing through Playwright's context.close() is itself
+  // unreliable (no guarantee a pending Firestore write's network request
+  // is even flushed before CDP tears the renderer down — the exact
+  // "browsers give unload handlers no guarantee" caveat the app's own
+  // pagehide comment already calls out) — that's a fact about this test
+  // harness's close timing, not about whether the release mechanism
+  // itself works. So this fires the SAME handler pagehide calls directly
+  // via evaluate() and awaits it, then closes — deterministically testing
+  // "does best-effort release work when it gets a chance to run" instead
+  // of racing Playwright's teardown.
+  const { page: cam, ctx: camCtx } = await newPage();
+  await signUp(cam, { name: 'Cam Closer', username: 'cam_closer', password: 'CamPass123' });
+  await leadApprove(lead, 'cam_closer');
+  await cam.waitForTimeout(600);
+  await cam.evaluate(() => window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId, accountSession.sessionSecret));
+  await camCtx.close();
+  const { page: cam2 } = await newPage();
+  const camImmediateSignIn = await (async () => {
+    await signIn(cam2, { username: 'cam_closer', password: 'CamPass123' });
+    return await cam2.evaluate(() => ({ mode: wayMode, hasSession: !!accountSession }));
+  })();
+  record('persist', 'Item A: the pagehide handler\'s release (endSessionSelf) frees the slot for an immediate sign-in elsewhere', camImmediateSignIn.mode === 'ready' && camImmediateSignIn.hasSession, camImmediateSignIn);
 
   // ══════════ ONE SESSION PER ACCOUNT, FIRST SESSION WINS: a second sign-in is refused, not a kick ══════════
   const { page: dev1 } = await newPage();
   await signUp(dev1, { name: 'Sam Shared', username: 'sam_shared', password: 'SamPass123' });
   await leadApprove(lead, 'sam_shared');
   await dev1.waitForTimeout(600);
-  await dev1.click('#wayDoneBtn').catch(() => {});
   // Give dev1 an unsent entry before the second sign-in attempt, to confirm it's kept regardless.
   await dev1.evaluate(() => { matches.push({ id: 'e2e_fb_unsent_1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false, scouterId: accountSession.scouterId, deviceId, sessionId: accountSession.sessionId }); save(LS_MATCHES, matches); });
 
@@ -483,7 +501,6 @@ try {
   await signUp(polly, { name: 'Polly Promote', username: 'polly_promote', password: 'PollyPass123' });
   await leadApprove(lead, 'polly_promote');
   await polly.waitForTimeout(600);
-  await polly.click('#wayDoneBtn').catch(() => {});
   const pollyBeforePromote = await polly.evaluate(() => accountSession.role);
   record('role-sync', 'Before promotion: a freshly-approved scouter has accountSession.role \'scouter\'', pollyBeforePromote === 'scouter', { pollyBeforePromote });
   await leadPromote(lead, 'polly_promote');
@@ -538,7 +555,6 @@ try {
   await signUp(shared, { name: 'Xavier First', username: 'xavier_first', password: 'XavierPass1' });
   await leadApprove(lead, 'xavier_first');
   await shared.waitForTimeout(600);
-  await shared.click('#wayDoneBtn').catch(() => {});
   const xavierScouterId = await shared.evaluate(() => accountSession.scouterId);
   await shared.evaluate((xavierScouterId) => {
     matches.push({ id: 'e2e_fb_xavier_unsent', schemaVersion: 9, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'blue', ts: new Date().toISOString(), updatedAt: new Date().toISOString(), sent: false, scouterId: xavierScouterId, deviceId, sessionId: accountSession.sessionId });
@@ -560,7 +576,6 @@ try {
   await signUp(lost, { name: 'Leo Lost', username: 'leo_lost', password: 'LeoPass123' });
   await leadApprove(lead, 'leo_lost');
   await lost.waitForTimeout(600);
-  await lost.click('#wayDoneBtn').catch(() => {});
   await lead.click('nav button[data-page="export"]');
   await lead.waitForTimeout(100);
   await lead.click('#openScoutersBtn');
@@ -597,7 +612,6 @@ try {
     // otherwise refuse this exact sign-in (correctly — that's the feature
     // working, not a bug in this test).
     await signIn(reviewer, { username: 'review_lead', password: 'ReviewLeadPass1' });
-    await reviewer.click('#wayDoneBtn').catch(() => {});
     await reviewer.waitForTimeout(200);
     const box = await reviewer.locator('#headerTitle').boundingBox();
     await reviewer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -640,7 +654,6 @@ try {
   await signUp(scouterCheck, { name: 'Sam Scouter', username: 'sam_scouter_banner', password: 'SamBannerPass1' });
   await leadApprove(lead, 'sam_scouter_banner');
   await scouterCheck.waitForTimeout(500);
-  await scouterCheck.click('#wayDoneBtn').catch(() => {});
   const { page: pendingPerson } = await newPage();
   await signUp(pendingPerson, { name: 'Penny Pending', username: 'penny_pending', password: 'PennyPass123' });
   await scouterCheck.waitForTimeout(400);
@@ -653,7 +666,6 @@ try {
   // isn't instant and varies under load.
   const { page: freshLead } = await newPage();
   await signIn(freshLead, { username: 'banner_lead', password: 'BannerLeadPass1' });
-  await freshLead.click('#wayDoneBtn').catch(() => {});
   // Deliberately NO PIN unlock here — deviceRole stays 'scouter' through
   // this whole check and the next, proving the banner needs only the
   // signed-in ACCOUNT to be a lead, not the device's local PIN mode.
@@ -730,6 +742,40 @@ try {
   const afterDismissThenNew = await freshLead.evaluate(() => document.getElementById('pendingSignupsBanner').style.display !== 'none');
   record('banner', 'Dismiss hides the banner, but a NEW sign-up afterward still brings it back', !afterDismiss && afterDismissThenNew, { afterDismiss, afterDismissThenNew });
 
+  // ══════════ Item 4: password-reset request banner (lead-only, like pending sign-ups) + the email notification ══════════
+  const { page: riley } = await newPage();
+  await signUp(riley, { name: 'Riley Reset', username: 'riley_reset', password: 'RileyPass123' });
+  await leadApprove(freshLead, 'riley_reset');
+  await riley.waitForTimeout(600);
+  await riley.click('#meBtn');
+  await riley.waitForTimeout(100);
+  await riley.click('#meSwitchScouterBtn');
+  await riley.waitForTimeout(300);
+  await riley.evaluate(() => { wayMode = 'forgot'; renderWhoAreYou(); });
+  await riley.fill('#wayForgotUsername', 'riley_reset');
+  await riley.click('#wayForgotSubmitBtn');
+  await riley.waitForTimeout(600);
+  await freshLead.waitForFunction(() => document.getElementById('passwordResetBanner').style.display !== 'none', { timeout: 5000 }).catch(() => {});
+  const resetBanner = await freshLead.evaluate(() => ({
+    shown: document.getElementById('passwordResetBanner').style.display !== 'none',
+    text: document.getElementById('passwordResetBannerText').textContent,
+  }));
+  record('banner', 'A lead sees the password-reset banner once a scouter requests one (like pending sign-ups)', resetBanner.shown && /1 password reset request/.test(resetBanner.text), resetBanner);
+  await freshLead.click('#passwordResetBanner');
+  await freshLead.waitForTimeout(400);
+  const resetTapResult = await freshLead.evaluate(() => ({ onExport: document.getElementById('page-export').classList.contains('active'), scoutersOpen: document.getElementById('scoutersOverlay').style.display !== 'none' }));
+  record('banner', 'Tapping the password-reset banner opens Scouters (where "Allow reset" lives)', resetTapResult.onExport && resetTapResult.scoutersOpen, resetTapResult);
+  // Close Scouters first — it's a full-screen overlay sitting on top of
+  // the banner underneath it, so the dismiss button isn't reachable
+  // while it's still open.
+  await freshLead.click('#scoutersCloseBtn');
+  await freshLead.waitForTimeout(150);
+  await freshLead.click('#passwordResetDismissBtn');
+  await freshLead.waitForTimeout(200);
+  const resetBannerAfterDismiss = await freshLead.evaluate(() => document.getElementById('passwordResetBanner').style.display !== 'none');
+  record('banner', 'Dismissing the password-reset banner hides it', !resetBannerAfterDismiss, { resetBannerAfterDismiss });
+  await freshLead.click('#scoutersCloseBtn').catch(() => {});
+
   // ══════════ Check-in order fix: the INTENDED, normal order is sign in
   // -> check in -> THEN scan the lead's Setup QR (an event hasn't been
   // picked yet at check-in time) — this is the whole scenario the fix
@@ -745,7 +791,6 @@ try {
     await signUp(cho, { name: 'Casey CheckinOrder', username: 'casey_checkin', password: 'CaseyPass123' });
     await leadApprove(lead, 'casey_checkin');
     await cho.waitForTimeout(600);
-    await cho.click('#wayDoneBtn').catch(() => {});
 
     // Step 1: sign in -> check in, with NO event known on this device yet.
     const eventCodeBeforeCheckIn = await cho.evaluate(() => eventData.eventCode);
@@ -918,19 +963,19 @@ try {
   const delTarget1ReusedMode = await delTarget1Reused.evaluate(() => wayMode);
   record('delete-account', 'A freed username can be signed up again (exercising the automatic email-suffix retry)', delTarget1ReusedMode === 'pending', { delTarget1ReusedMode });
 
-  // Cancelled deletion (wrong typed confirmation) leaves the account
-  // completely intact.
+  // Cancelled deletion (tapping Cancel on the confirm dialog) leaves the
+  // account completely intact.
   const { page: delTarget2 } = await newPage();
   await signUp(delTarget2, { name: 'Del Target Two', username: 'del_target2', password: 'DelPass123' });
   await leadApprove(lead, 'del_target2');
   await delTarget2.waitForTimeout(600);
-  await leadDeleteAccount(lead, 'del_target2', 'not_the_right_username');
+  await leadDeleteAccount(lead, 'del_target2', false);
   let delTarget2StillExists;
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const unameSnap = await ctx.firestore().collection('usernames').doc('del_target2').get();
     delTarget2StillExists = unameSnap.exists;
   });
-  record('delete-account', 'A wrong typed confirmation cancels the deletion — the account is untouched', delTarget2StillExists, { delTarget2StillExists });
+  record('delete-account', 'Tapping Cancel on the delete-account dialog cancels it — the account is untouched', delTarget2StillExists, { delTarget2StillExists });
 
   // A regular (non-owner) lead cannot even SEE the delete button on
   // another lead's row (UI matches what the rules actually allow), but
@@ -939,7 +984,6 @@ try {
   await adminSeedFirestore(delNonOwnerLeadUid, 'sc_del_nonowner_lead', { username: 'del_nonowner_lead', name: 'Non Owner Lead', role: 'lead', isOwner: false });
   const { page: nonOwnerLead } = await newPage();
   await signIn(nonOwnerLead, { username: 'del_nonowner_lead', password: 'NonOwnerPass1' });
-  await nonOwnerLead.click('#wayDoneBtn').catch(() => {});
   await nonOwnerLead.waitForTimeout(200);
   // Signing into a LEAD account doesn't unlock this DEVICE's own
   // deviceRole (a separate, local-only PIN gate) — without this, the

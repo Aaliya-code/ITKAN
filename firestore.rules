@@ -219,7 +219,7 @@ service cloud.firestore {
       return ('sessionActive' in doc) && doc.sessionActive == true
         && (
           (('sessionMode' in doc) && doc.sessionMode == 'installed')
-          || (('lastSeenAt' in doc) && doc.lastSeenAt is timestamp && doc.lastSeenAt > request.time - duration.value(3, 'm'))
+          || (('lastSeenAt' in doc) && doc.lastSeenAt is timestamp && doc.lastSeenAt > request.time - duration.value(5, 'm'))
         );
     }
     // Session-hijack hardening: isOwnScouterId() alone used to be enough

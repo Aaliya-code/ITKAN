@@ -74,9 +74,11 @@ async function clearAll() { await testEnv.clearFirestore(); knownSecrets.clear()
 function minutesFromNow(mins) { return Timestamp.fromMillis(Date.now() + mins * 60 * 1000); }
 // For session-liveness tests — a fake clock via an explicit past/future
 // Timestamp, never a real wait. sessionCurrentlyActive() compares
-// lastSeenAt against request.time - 3min, so secondsAgo(200) simulates a
-// browser session whose heartbeat went stale 3min20s ago (just past the
-// boundary) without the test ever actually waiting 3 minutes.
+// lastSeenAt against request.time - 5min (item A: was 3min, widened to
+// give a comfortable margin over the client's 60s heartbeat interval),
+// so secondsAgo(320) simulates a browser session whose heartbeat went
+// stale 5min20s ago (just past the boundary) without the test ever
+// actually waiting 5 minutes.
 function secondsAgo(secs) { return Timestamp.fromMillis(Date.now() - secs * 1000); }
 // Mirrors the real app's startSession() — the self-service write that
 // claims a session. code param omitted; this is NOT a reset.
@@ -599,7 +601,7 @@ await seedScouter('kay_uid', 'sc_kay', { username: 'kay', sessionActive: true, s
 }
 
 // 20. Starting a session is refused while a BROWSER session's heartbeat is
-// still fresh (well within the 3-minute window) — same uid, simulating a
+// still fresh (well within the 5-minute window) — same uid, simulating a
 // second tab/device signing in with the same credentials.
 await clearAll();
 await seedScouter('lee_uid', 'sc_lee', { username: 'lee', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(60), sessionId: 's_old' });
@@ -609,13 +611,13 @@ await seedScouter('lee_uid', 'sc_lee', { username: 'lee', sessionActive: true, s
 }
 
 // 21. Fake-clock, not a real wait: once that browser session's heartbeat
-// is more than 3 minutes stale (a closed/crashed tab), a new sign-in is
+// is more than 5 minutes stale (a closed/crashed tab), a new sign-in is
 // allowed through automatically.
 await clearAll();
-await seedScouter('mo_uid', 'sc_mo', { username: 'mo', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(200), sessionId: 's_old' });
+await seedScouter('mo_uid', 'sc_mo', { username: 'mo', sessionActive: true, sessionMode: 'browser', lastSeenAt: secondsAgo(320), sessionId: 's_old' });
 {
   await assertSucceeds(attemptStartSession('mo_uid', 'sc_mo', { sessionId: 's_new', sessionMode: 'browser' }));
-  record('A browser session whose heartbeat has gone stale (>3 min, fake clock) frees the slot for a new sign-in automatically', true);
+  record('A browser session whose heartbeat has gone stale (>5 min, fake clock) frees the slot for a new sign-in automatically', true);
 }
 
 // 22. Signing out properly (sessionActive -> false) frees the slot right away.

@@ -143,17 +143,32 @@ async function signInLocally(page, name, username, role = 'scouter') {
   await page.evaluate(() => window.__fbReadyPromise);
   await page.evaluate(({ name, username, role }) => {
     beginAccountSession({ scouterId: 'e2e_' + username, uid: 'e2e_uid_' + username, sessionId: 'e2e_session_' + username, name, username, role, isOwner: role === 'lead' });
-    wayMode = 'ready';
-    renderWhoAreYou();
-    // Deliberately does NOT force the overlay closed — renderWhoAreYou()
-    // only updates which CARD is visible inside it, never the overlay's
-    // own display. The Setup-QR-triggered flow (STEP 3) relies on this:
-    // it opens the overlay itself, then calls this to flip it to the
-    // station-picker card, which must stay open and clickable. Every
-    // OTHER caller never has the overlay open in the first place —
-    // installAutoSignIn() seeds a session before the page's own init()
-    // ever runs, so the sign-in gate never triggers for these contexts.
+    // Item 5: no more station-picker card to leave the overlay open for —
+    // sign-in finishes immediately now, same as the real UI.
+    finishWhoAreYou();
   }, { name, username, role });
+}
+// Item 5: station is no longer picked from the Who-Are-You overlay. A
+// plain scouter device (no Lead PIN unlocked) can't reach Export at all
+// (nav hides Data/Export — applyRoleUI()), so the manual override these
+// test steps actually need is the Me sheet's own station row, not
+// Export's — Export > 5 This device (also kept, see
+// setStationViaExportSection5 below) only becomes reachable once Lead
+// mode is unlocked, which a real scouter wouldn't do just to set their
+// own station. Ends back on Scout > Setup either way.
+async function setStationViaExport(page, stationLabel) {
+  await page.click('#meBtn');
+  await page.click(`#meStationRow button[data-station="${stationLabel}"]`);
+  await page.click('#meCloseBtn');
+  // Direct DOM clicks (not Playwright's visibility-waiting page.click()) —
+  // the Setup step-nav button is legitimately hidden whenever there's no
+  // schedule yet (the "Not set up" card shows instead), same as
+  // finishWhoAreYou() itself navigates with plain .click() calls.
+  await page.evaluate(() => {
+    document.querySelector('nav button[data-page="scout"]').click();
+    const setupBtn = document.querySelector('#page-scout .step-nav button[data-step="setup"]');
+    if (setupBtn) setupBtn.click();
+  });
 }
 async function longPressTitle(page) {
   const box = await page.locator('#headerTitle').boundingBox();
@@ -190,7 +205,13 @@ async function clickStepper(page, name, n) {
 }
 async function setStart(page, alliance) {
   await page.waitForTimeout(150); // let the step transition's layout settle before measuring the canvas
-  await page.click('#set-start-btn');
+  // Item 6: Set Start is a persistent toggle now — it stays on across
+  // any number of placements until explicitly tapped off, so this only
+  // turns it ON when it isn't already (a blind click would toggle an
+  // already-on one OFF instead, turning the next "place" tap into a
+  // stray ink stroke).
+  const alreadyOn = await page.evaluate(() => document.getElementById('set-start-btn').classList.contains('active'));
+  if (!alreadyOn) await page.click('#set-start-btn');
   const box = await page.locator('#auto-path-canvas').boundingBox();
   const fieldX = alliance === 'red' ? 30 : 114;
   const fieldY = 20;
@@ -198,12 +219,6 @@ async function setStart(page, alliance) {
   const py = box.y + (fieldY / 144) * box.height;
   await page.mouse.click(px, py);
   await page.waitForTimeout(100);
-  // placeStartAt() now turns Set Start off automatically right after a
-  // placement (bug fix — it used to stay on, misreading the next canvas
-  // interaction as repositioning the start instead of drawing a stroke).
-  // This used to manually toggle it back off here; doing that NOW would
-  // just toggle it back ON again (double-toggle), reintroducing the
-  // exact bug this fixed.
 }
 // Draws entirely on the caller's own alliance half of the field (left
 // quarter for red, right quarter for blue), not through the shared
@@ -212,6 +227,12 @@ async function setStart(page, alliance) {
 // from computeCompatConflicts() given paths that actually do converge,
 // not a stale/bugged warning.
 async function drawPath(page, alliance = 'red') {
+  // Item 6: Set Start is a persistent toggle now — a caller drawing
+  // right after setStart() needs it explicitly tapped off first, or
+  // this drag would just move the start marker again instead of
+  // drawing a stroke.
+  const settingStartOn = await page.evaluate(() => document.getElementById('set-start-btn').classList.contains('active'));
+  if (settingStartOn) await page.click('#set-start-btn');
   const box = await page.locator('#auto-path-canvas').boundingBox();
   const cy = box.y + box.height / 2;
   const baseX = alliance === 'red' ? box.x + box.width * 0.18 : box.x + box.width * 0.82;
@@ -478,12 +499,14 @@ try {
   const setupPartsForA = await renderAndDecodeQr(lead, a);
   await receiveViaInAppScan(a, setupPartsForA);
   record('3', 'Scouter A: Setup QR decoded via jsQR and imported (in-app scan path)', setupPartsForA.every(Boolean), { parts: setupPartsForA.length });
+  // Item 5: installAutoSignIn() already seeds a generic fake session
+  // before this page ever loaded, so accountSession was never null —
+  // the old station-picker gate this used to open is gone regardless.
   const wayVisibleA = await a.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
-  record('3', 'Scouter A: Who-Are-You appears after Setup QR import', wayVisibleA);
+  record('3', 'Scouter A: Who-Are-You does not reopen after Setup QR import (already signed in, no station-picker gate)', !wayVisibleA, wayVisibleA);
   await shot(a, '03_scouterA_who_are_you');
   await signInLocally(a, 'Scouter A', 'scoutera');
-  await a.click('#wayStationRow button[data-station="Red 1"]');
-  await a.click('#wayDoneBtn');
+  await setStationViaExport(a, 'Red 1');
   await a.waitForTimeout(200);
   const aSetup = await a.evaluate(() => ({ station, team: draft.teamNumber, alliance: draft.alliance, matchNum: draft.matchNumber }));
   record('3', 'Scouter A: Red 1 station, match 1 pre-fills team 101/red', aSetup.station === 'Red 1' && aSetup.alliance === 'red' && aSetup.team === '101' && aSetup.matchNum === '1', aSetup);
@@ -503,11 +526,10 @@ try {
   await receiveViaImportLink(b, setupPartsForB);
   record('3', 'Scouter B: Setup QR decoded via jsQR and imported (#import= link path)', setupPartsForB.every(Boolean), { parts: setupPartsForB.length });
   const wayVisibleB = await b.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
-  record('3', 'Scouter B: Who-Are-You appears after Setup QR import', wayVisibleB);
+  record('3', 'Scouter B: Who-Are-You does not reopen after Setup QR import (already signed in, no station-picker gate)', !wayVisibleB, wayVisibleB);
   await shot(b, '03_scouterB_who_are_you');
   await signInLocally(b, 'Scouter B', 'scouterb');
-  await b.click('#wayStationRow button[data-station="Blue 1"]');
-  await b.click('#wayDoneBtn');
+  await setStationViaExport(b, 'Blue 1');
   await b.waitForTimeout(200);
   const bSetup = await b.evaluate(() => ({ station, team: draft.teamNumber, alliance: draft.alliance, matchNum: draft.matchNumber }));
   record('3', 'Scouter B: Blue 1 station, match 1 pre-fills team 201/blue', bSetup.station === 'Blue 1' && bSetup.alliance === 'blue' && bSetup.team === '201' && bSetup.matchNum === '1', bSetup);
@@ -616,8 +638,8 @@ try {
   const autoHiveVal = await cov.evaluate(() => draft.autoHiveMade);
   record('4B', 'Auto Hive stepper ("Launched into Hive") increments draft.autoHiveMade', autoHiveVal === 2, { autoHiveVal });
 
-  // Illegal start: tap a spot that snaps into the RED loading zone.
-  // placeStartAt() turns Set Start off automatically after this placement.
+  // Illegal start: tap a spot that snaps into the RED loading zone. Set
+  // Start stays on (item 6) until explicitly tapped off again below.
   const pathBox = await cov.locator('#auto-path-canvas').boundingBox();
   await cov.click('#set-start-btn');
   await cov.mouse.click(pathBox.x + (18 / 144) * pathBox.width, pathBox.y + (36 / 144) * pathBox.height);
@@ -1119,8 +1141,7 @@ try {
       await scout3.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
     }
     await signInLocally(scout3, 'E4E Scout', 'e4escout');
-    await scout3.click('#wayStationRow button[data-station="Red 1"]');
-    await scout3.click('#wayDoneBtn');
+    await setStationViaExport(scout3, 'Red 1');
     await scout3.waitForTimeout(200);
     const checkpointCarried = await scout3.evaluate(() => (eventData.checkpoints || []).some(cp => Number(cp.match) === 1));
     record('4E', "The Setup QR carries the lead's checkpoint to the scouter's device", checkpointCarried, checkpointCarried);
@@ -1278,11 +1299,8 @@ try {
     // this same flow) — no gate to dismiss here anymore.
     await scout3.click('nav button[data-page="pit"]');
     await scout3.waitForTimeout(150);
-    // Hide Done defaults on — it would hide a done-by-lead chip out of
-    // the grid entirely, same as it already does for this device's own
-    // done chips; turn it off to actually see the marker.
-    await scout3.click('#pitHideDoneToggle');
-    await scout3.waitForTimeout(100);
+    // Item 9: a done-by-lead team is never hidden from the grid — it's
+    // always there, greyed out/disabled.
     const pitDoneByLeadMark = await scout3.evaluate(() => ({
       carried: (eventData.pitDoneByTeam || []).includes('9801'),
       markedInGrid: !!document.querySelector('[data-pick-team="9801"].done-by-lead'),
@@ -1419,11 +1437,13 @@ try {
       await scout4f.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
     }
     await signInLocally(scout4f, 'F4 Scout', 'f4escout');
-    const wayVisibleFirstTime = await scout4f.evaluate(() => document.getElementById('whoAreYouOverlay').style.display !== 'none');
-    record('4F', 'A scouter with no station yet still sees the station-picker screen after a Setup QR scan', wayVisibleFirstTime, wayVisibleFirstTime);
-    await scout4f.click('#wayStationRow button[data-station="Red 1"]');
-    await scout4f.click('#wayDoneBtn');
-    await scout4f.waitForTimeout(200);
+    // Item 5: no station-picker screen anymore — a scouter with no
+    // station yet just proceeds straight through, station staying "None"
+    // (sent via Assign Stations on a future Setup QR, or set manually in
+    // Export > 5 This device, exercised next).
+    const noStationYetState = await scout4f.evaluate(() => ({ wayVisible: document.getElementById('whoAreYouOverlay').style.display !== 'none', station }));
+    record('4F', 'Item 5: a scouter with no station yet sees no picker — Who-Are-You stays closed, station is "None"', !noStationYetState.wayVisible && noStationYetState.station === '', noStationYetState);
+    await setStationViaExport(scout4f, 'Red 1');
 
     // Re-scan the SAME Setup QR (no assignment at all for this scouter) — keeps the station, no gate.
     for (const url of setupUrls4f1) {
@@ -1503,8 +1523,7 @@ try {
       await scout4g.evaluate(async (h) => { location.hash = h; await checkImportHash(); }, hash);
     }
     await signInLocally(scout4g, 'G4 Scout', 'g4escout');
-    await scout4g.click('#wayStationRow button[data-station="Red 1"]');
-    await scout4g.click('#wayDoneBtn');
+    await setStationViaExport(scout4g, 'Red 1');
     await scout4g.waitForTimeout(200);
     const beforeScheduleExists = await scout4g.evaluate(() => ({
       scheduleLen: schedule.length,
@@ -1624,12 +1643,11 @@ try {
   await shot(a, '05_scouterA_pits_done');
 
   // Real tap-through of the pit team picker (the underlying logic — counter,
-  // filtering, Hide Done — is already thoroughly exercised directly by
-  // ?test=1; this is the actual tap path a scouter uses). A has 12 scheduled
-  // teams with 101/102 now done. Hide Done defaults to true, which would
-  // filter 103 straight out of the grid once it's done — turn it off first
-  // so the chip stays visible/clickable for the done-marking check below.
-  await a.evaluate(() => { resetPitForm(); pitHideDone = false; renderPitTeamSuggestions(); });
+  // filtering, done-but-never-hidden — is already thoroughly exercised
+  // directly by ?test=1; this is the actual tap path a scouter uses). A
+  // has 12 scheduled teams with 101/102 now done — item 9: done teams
+  // stay in the grid, greyed out and disabled, never filtered out.
+  await a.evaluate(() => { resetPitForm(); renderPitTeamSuggestions(); });
   await a.click('#pitPickerShowAllBtn').catch(() => {});
   await a.waitForTimeout(100);
   const pickerBefore = await a.evaluate(() => ({
@@ -1651,25 +1669,27 @@ try {
   }));
   record('5', 'Scouter A: after saving, the picker marks team 103 done and the counter updates to "3 of 12"', after103.counter === '3 of 12 done (3 by you, 0 by team)' && after103.team103Done === true, after103);
 
-  // Hide Done toggle, via a real tap (pitHideDone is currently false from the setup above).
-  const beforeHideDone = await a.evaluate(() => document.querySelectorAll('#pitTeamGrid .pit-pick-team.done').length);
-  await a.click('#pitHideDoneToggle');
+  // Item 9: team 103 is now done — it must still be in the grid (never
+  // hidden), just greyed out/disabled with a "Scouted" label, and a real
+  // tap on it must do nothing (no re-fill, no save).
+  await a.evaluate(() => { pitDraft.teamNumber = ''; document.getElementById('p-teamNumber').value = ''; renderPitTeamSuggestions(); });
+  const team103El = await a.evaluate(() => {
+    const el = document.querySelector('[data-pick-team="103"]');
+    return el ? { present: true, disabled: el.disabled, text: el.textContent } : { present: false };
+  });
+  await a.click('[data-pick-team="103"]', { force: true }).catch(() => {});
   await a.waitForTimeout(100);
-  const afterHideDone = await a.evaluate(() => ({
-    on: document.getElementById('pitHideDoneToggle').classList.contains('on'),
-    doneVisible: document.querySelectorAll('#pitTeamGrid .pit-pick-team.done').length,
-  }));
-  record('5', 'Scouter A: tapping Hide Done removes the done teams from the grid', beforeHideDone > 0 && afterHideDone.on && afterHideDone.doneVisible === 0, { beforeHideDone, afterHideDone });
+  const afterTapOnDone = await a.evaluate(() => pitDraft.teamNumber);
+  record('9', 'Scouter A: a done pit team stays in the grid greyed out/disabled with "Scouted", and tapping it does nothing', team103El.present && team103El.disabled && team103El.text.includes('Scouted') && afterTapOnDone !== '103', { team103El, afterTapOnDone });
   await shot(a, '05_scouterA_pit_picker');
 
   // Clean up: this was a real save (team 103 now has a genuine pit entry),
-  // but STEP 6 onward hardcodes A's pit count at 2 — remove it and restore
-  // Hide Done's default so the rest of the suite sees exactly what it
-  // expects, same as before this block ran.
+  // but STEP 6 onward hardcodes A's pit count at 2 — remove it so the
+  // rest of the suite sees exactly what it expects, same as before this
+  // block ran.
   await a.evaluate(() => {
     pits = pits.filter(p => normTeam(p.teamNumber) !== '103');
     save(LS_PIT, pits);
-    pitHideDone = true;
     resetPitForm();
   });
 
@@ -1966,8 +1986,7 @@ try {
     await tagLead.click('#qrCloseBtn'); // must close before tagLead is ever used as a receiver later (openScanner() for a lead navigates via nav, blocked by qrOverlay still open)
     await receiveViaInAppScan(tagScout, tagSetupParts);
     await signInLocally(tagScout, 'Tag Scout', 'tagscout');
-    await tagScout.click('#wayStationRow button[data-station="Red 1"]');
-    await tagScout.click('#wayDoneBtn');
+    await setStationViaExport(tagScout, 'Red 1');
     await tagScout.waitForTimeout(200);
     const scoutEventCode = await tagScout.evaluate(() => draft.eventCode);
     record('7B', 'Scouter: the imported Setup QR carries the real event code into the draft', scoutEventCode === 'QRTAGTEST', { scoutEventCode });
@@ -2068,13 +2087,11 @@ try {
     // tab, same as a fresh load with no in-progress pit draft) — this
     // matches the existing test suite's own convention (STEP 5) of
     // calling resetPitForm() directly to get a clean, rendered picker.
-    // "Hide done" also defaults back to true every fresh load (session-
-    // only, by design) and team 501 IS done, so it has to come off first
-    // or the chip we're checking is hidden rather than missing/wrong.
+    // Item 9: team 501 being done doesn't hide its chip — it's always in
+    // the grid, just greyed out/disabled.
     await af.click('nav button[data-page="pit"]');
     await af.waitForTimeout(150);
     await af.evaluate(() => resetPitForm());
-    await af.click('#pitHideDoneToggle');
     await af.click('#pitPickerShowAllBtn').catch(() => {});
     await af.waitForTimeout(100);
     const pitAndUnsentAfterReopen = await af.evaluate(() => ({
@@ -2322,7 +2339,6 @@ try {
   const updatedSetupParts = await renderAndDecodeQr(lead, a);
   await receiveViaInAppScan(a, updatedSetupParts);
   await a.waitForTimeout(300);
-  await a.click('#wayDoneBtn').catch(() => {}); // Phase 4 item 2: no longer reopens now that A already has a station — harmless no-op either way
   const aAfterReimport = await a.evaluate(() => ({ scheduleLen: schedule.length, hasMatch7: schedule.some(r => r.match === '7'), matchesLen: matches.length }));
   record('10', 'Scouter A: re-imported Setup QR replaces the schedule (now has match 7)', aAfterReimport.scheduleLen === 7 && aAfterReimport.hasMatch7, aAfterReimport);
   record('10', 'Scouter A: saved match entries untouched by the schedule re-import', aAfterReimport.matchesLen === aMatchesBeforeReimport, { aMatchesBeforeReimport, matchesLen: aAfterReimport.matchesLen });

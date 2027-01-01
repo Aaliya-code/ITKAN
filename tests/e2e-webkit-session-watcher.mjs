@@ -125,7 +125,6 @@ async function runProfile(browser, device, profileLabel) {
   await page.waitForTimeout(100);
   await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
   await signIn(page, { username: slug, password: 'TestPass123' });
-  await page.click('#wayDoneBtn').catch(() => {});
   const afterSignIn = await page.evaluate(() => ({ mode: wayMode, hasSession: !!accountSession, mySessionId: accountSession && accountSession.sessionId }));
   record(profileLabel, 'Installed-mode sign-in succeeds', afterSignIn.mode === 'ready' && afterSignIn.hasSession, afterSignIn);
 
@@ -158,7 +157,6 @@ async function runProfile(browser, device, profileLabel) {
   // live-or-cold-restart detection. ──
   await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
   await signIn(page, { username: slug, password: 'TestPass123' });
-  await page.click('#wayDoneBtn').catch(() => {});
   await testEnv.withSecurityRulesDisabled(async (ctx2) => {
     await ctx2.firestore().collection('scouters').doc(`sc_${slug}`).update({ sessionActive: false });
   });
@@ -181,7 +179,6 @@ async function runProfile(browser, device, profileLabel) {
   });
   await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
   await signIn(page, { username: slug, password: 'TestPass123' });
-  await page.click('#wayDoneBtn').catch(() => {});
   await testEnv.withSecurityRulesDisabled(async (ctx2) => {
     await ctx2.firestore().collection('scouters').doc(`sc_${slug}`).update({ status: 'deactivated' });
   });
@@ -210,7 +207,6 @@ async function runProfile(browser, device, profileLabel) {
   });
   await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
   await signIn(page, { username: slug, password: 'TestPass123' });
-  await page.click('#wayDoneBtn').catch(() => {});
   await page.evaluate(() => stopSessionWatcher());
   await testEnv.withSecurityRulesDisabled(async (ctx2) => {
     await ctx2.firestore().collection('scouters').doc(`sc_${slug}`).update({ status: 'deactivated' });
@@ -233,7 +229,6 @@ async function runProfile(browser, device, profileLabel) {
   });
   await page.evaluate(() => { document.getElementById('meSheet').style.display = 'none'; showWhoAreYouScreen(); });
   await signIn(page, { username: slug, password: 'TestPass123' });
-  await page.click('#wayDoneBtn').catch(() => {});
   await page.click('#meBtn');
   await page.waitForTimeout(150);
   await page.click('#meSheet [data-checkin-btn]');
