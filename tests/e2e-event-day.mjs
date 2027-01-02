@@ -30,6 +30,7 @@ import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installAutoSignIn } from './auto-signin.mjs';
 import { installGotoRetry } from './goto-retry.mjs';
+import { installImportReviewAutoAccept } from './import-review-autoclick.mjs';
 import { openExportSection5 } from './open-export-section5.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -323,7 +324,7 @@ const DUMMY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
 const DUMMY_PNG_PATH = path.join(__dirname, 'dummy.png');
 fs.writeFileSync(DUMMY_PNG_PATH, DUMMY_PNG);
 
-const browser = installGotoRetry(installAutoSignIn(installMailerGuard(await chromium.launch())));
+const browser = installGotoRetry(installImportReviewAutoAccept(installAutoSignIn(installMailerGuard(await chromium.launch()))));
 const leadCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
 const aCtx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
 const bCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6 });

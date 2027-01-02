@@ -2309,6 +2309,17 @@
   </div>
 </div>
 
+<div class="review-overlay" id="importReviewOverlay" style="display:none;">
+  <h2 class="section-title">Review Import</h2>
+  <div class="card">
+    <div class="hint" id="importReviewMessage"></div>
+  </div>
+  <div class="review-actions">
+    <button class="btn btn-secondary" id="importReviewDontImportBtn">Don't import</button>
+    <button class="btn btn-primary" id="importReviewImportAnywayBtn">Import anyway</button>
+  </div>
+</div>
+
 <div class="review-overlay" id="confirmSaveFirstOverlay" style="display:none;">
   <h2 class="section-title">Confirm &amp; Save This Match First</h2>
   <div class="card">
@@ -3213,6 +3224,7 @@ function allianceIndexFor(allMatches) {
   if (_allianceIndexCache && _allianceIndexCache.forArray === allMatches) return _allianceIndexCache.map;
   const map = new Map();
   for (const e of allMatches) {
+    if (e.ourRobotSkipped) continue; // not real scoring data — never a source for an alliance partner's tip/estimate reconciliation either
     const key = matchKeyOf(e) + '|' + e.alliance;
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(e);
@@ -3383,9 +3395,12 @@ let lastBackupAt = (() => { try { return localStorage.getItem(LS_LAST_BACKUP_AT)
 // Entries with no backup yet all count as "changed" — a brand-new device
 // with >10 entries and no backup should still get the reminder banner.
 function countChangedSinceBackup() {
-  if (!lastBackupAt) return matches.length + pits.length;
+  // Skip entries aren't scored data — they shouldn't inflate the backup
+  // urgency count, same reasoning as rankableMatches() excluding them.
+  const scoredMatches = matches.filter(m => !m.ourRobotSkipped);
+  if (!lastBackupAt) return scoredMatches.length + pits.length;
   const isNew = (e) => (e.updatedAt || e.ts || '') > lastBackupAt;
-  return matches.filter(isNew).length + pits.filter(isNew).length;
+  return scoredMatches.filter(isNew).length + pits.filter(isNew).length;
 }
 function renderBackupStatus() {
   const hint = document.getElementById('lastBackupHint');
@@ -3401,7 +3416,13 @@ function renderBackupStatus() {
   }
 }
 function rankableMatches() {
-  const pool = includePractice ? matches : matches.filter(m => m.matchType !== 'Practice');
+  // "Scout our own robot: No" skip entries (item 8) are a deliberate
+  // marker, not scoring data — all scoring fields are genuinely absent,
+  // not zero — so they're excluded here, the one shared source every
+  // stats/ranking/picker/compatibility view reads from. They stay in the
+  // raw `matches` array itself (Data > Matches, Coverage, checkpoints,
+  // sent/receipt tracking all read that directly, unaffected by this).
+  const pool = (includePractice ? matches : matches.filter(m => m.matchType !== 'Practice')).filter(m => !m.ourRobotSkipped);
   if (viewEventFilter === 'all') return pool;
   const cur = eventData.eventCode || '';
   return pool.filter(m => (m.eventCode || '') === cur);
@@ -4887,6 +4908,26 @@ function renderMatchList() {
     // combines these into one match behind the scenes
     // (combineDuplicateMatches()). This count is informational only.
     const scouterCount = dupKeys.has(key) ? matches.filter(e => matchKeyOf(e) + '|' + normTeam(e.teamNumber) === key).length : 1;
+    // Item 8 skip entries carry none of the scoring fields computeEstimate
+    // reads — not real scoring data, shown as its own plain marker instead
+    // of a (misleadingly all-zero) scored match. See rankableMatches()/
+    // allianceIndexFor() for why these never reach any stat either.
+    if (m.ourRobotSkipped) {
+      return `
+      <div class="entry">
+        <div class="entry-top">
+          <span class="team ${esc(m.alliance)}">#${esc(m.teamNumber)}</span>
+          <span class="entry-meta">${esc(matchLabelOf(m))} · ${esc(String(m.alliance).toUpperCase())}${m.sent ? ' · sent ✓' : ' · <span style="color:var(--yellow)">unsent</span>'}</span>
+        </div>
+        <div class="entry-meta" style="color:var(--yellow)">Skipped (our robot) — not counted in any stat</div>
+        <div class="entry-actions">
+          <button class="btn btn-secondary btn-sm" data-editmatch="${esc(m.id)}">Edit</button>
+          <button class="btn btn-secondary btn-sm" data-qrmatch="${esc(m.id)}">Show QR</button>
+          <button class="btn btn-danger btn-sm" data-delmatch="${esc(m.id)}">Delete</button>
+        </div>
+      </div>
+    `;
+    }
     const est = computeEstimate(matches, m);
     return `
     <div class="entry">
@@ -5350,6 +5391,16 @@ function renderTeamDetail() {
     </div>
     <h2 class="section-title">Match History</h2>
     ${sortByMatchOrder(allEntries).map(m => {
+      // Same reasoning as renderMatchList()'s skip-entry branch — no real
+      // scoring data to compute an estimate from.
+      if (m.ourRobotSkipped) {
+        return `
+        <div class="entry">
+          <div class="entry-top"><span class="team ${esc(m.alliance)}">${esc(matchLabelOf(m))}</span><span class="entry-meta">${esc(String(m.alliance).toUpperCase())}</span></div>
+          <div class="entry-meta" style="color:var(--yellow)">Skipped (our robot) — not counted in any stat</div>
+        </div>
+      `;
+      }
       const est = computeEstimate(matches, m);
       const scouterCount = allEntries.filter(e => matchKeyOf(e) === matchKeyOf(m) && normTeam(e.teamNumber) === normTeam(m.teamNumber)).length;
       const ratingsText = [
@@ -5647,7 +5698,7 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
   if (!matches.length) return showToast('No match data to export', true);
   const headers = [
     'matchType','matchNumber','eventCode','teamNumber','alliance','scouter','scouterId',
-    'status',
+    'status','ourRobotSkipped',
     'leave','autoPark','teleopPark',
     'startTile','startX','startY',
     'autoHiveMade','teleopHiveMade','teleopFlowerMade','ownGarden',
@@ -5658,10 +5709,15 @@ document.getElementById('exportMatchCsv').addEventListener('click', () => {
     'est_auto','est_teleop','est_endgame','est_total',
   ];
   const rows = matches.map(m => {
+    // computeEstimate() still runs for a skip entry (no scoring fields at
+    // all, so it naturally comes out ~0) — the ourRobotSkipped column is
+    // what actually marks the row as not real scoring data, rather than
+    // hiding the row or faking a different estimate for it.
     const est = computeEstimate(matches, m);
     return {
       ...m,
       teamNumber: normTeam(m.teamNumber),
+      ourRobotSkipped: m.ourRobotSkipped ? 'Y' : 'N',
       est_auto: est.auto.toFixed(2), est_teleop: est.teleop.toFixed(2),
       est_endgame: est.endgame.toFixed(2), est_total: est.total.toFixed(2),
     };
@@ -5824,14 +5880,15 @@ document.getElementById('backupNowBtn').addEventListener('click', async () => {
 // one whose sessionId doesn't match what the lead's cache has on record
 // (meaning someone else has since signed in, or the lead signed them out
 // everywhere) is grouped by scouterId+reason and asked about ONCE per
-// batch ("Import anyway" / Skip, via confirm()), not once per entry —
-// unless the entry's own timestamp predates the relevant change
-// (deactivatedAt, or sessionChangedAt for a session mismatch), meaning it
-// was scouted BEFORE that happened and is just arriving late, which
-// always passes silently. A same-batch entry carrying TWO different
-// sessionIds for one account is a separate, non-blocking warning.
+// batch ("Import anyway" / "Don't import", via confirmImportAnyway()),
+// not once per entry — unless the entry's own timestamp predates the
+// relevant change (deactivatedAt, or sessionChangedAt for a session
+// mismatch), meaning it was scouted BEFORE that happened and is just
+// arriving late, which always passes silently. A same-batch entry
+// carrying TWO different sessionIds for one account is a separate,
+// non-blocking warning.
 function findCachedAccount(scouterId) { return rosterCache.accounts.find(a => a.id === scouterId) || null; }
-function checkReceivedEntries(incoming) {
+async function checkReceivedEntries(incoming) {
   const allowed = [];
   const flagged = new Map(); // "scouterId|reason" -> entries[]
   for (const e of incoming) {
@@ -5860,9 +5917,9 @@ function checkReceivedEntries(incoming) {
     const name = (acct && acct.name) || entries[0].scouter || scouterId;
     const n = entries.length;
     const prompt = reason === 'deactivated'
-      ? `${n} ${n === 1 ? 'entry' : 'entries'} from deactivated/unknown scouter ${name} — Import anyway?`
-      : `${n} ${n === 1 ? 'entry' : 'entries'} for ${name} from a session that's no longer current — Import anyway?`;
-    if (confirm(prompt)) allowed.push(...entries);
+      ? `${n} ${n === 1 ? 'entry' : 'entries'} from deactivated/unknown scouter ${name}.`
+      : `${n} ${n === 1 ? 'entry' : 'entries'} for ${name} from a session that's no longer current.`;
+    if (await confirmImportAnyway(prompt)) allowed.push(...entries);
   }
   const sessionsSeen = new Map();
   incoming.forEach(e => {
@@ -5917,13 +5974,13 @@ async function mergeImportedData(data) {
 
   if (Array.isArray(data.matches)) {
     for (const m of data.matches) await migrateEntryFull(m); // handles legacy (v1-v4) backups too, and stamps updatedAt
-    const r = mergeEntriesByUpdatedAt(matches, checkReceivedEntries(data.matches));
+    const r = mergeEntriesByUpdatedAt(matches, await checkReceivedEntries(data.matches));
     matches = r.merged;
     newM = r.added; updM = r.updated; dupM = r.skipped;
   }
   if (Array.isArray(data.pits)) {
     for (const p of data.pits) await migratePitEntryFull(p);
-    const r = mergeEntriesByUpdatedAt(pits, checkReceivedEntries(data.pits));
+    const r = mergeEntriesByUpdatedAt(pits, await checkReceivedEntries(data.pits));
     pits = r.merged;
     newP = r.added; updP = r.updated; dupP = r.skipped;
   }
@@ -6762,7 +6819,7 @@ function renderAllianceDetail() {
   const key = sel.value;
   const el = document.getElementById('allianceDetail');
   if (!key) { el.innerHTML = ''; return; }
-  const entries = matches.filter(m => matchKeyOf(m) === key);
+  const entries = matches.filter(m => matchKeyOf(m) === key && !m.ourRobotSkipped);
   const red = entries.filter(m => m.alliance === 'red');
   const blue = entries.filter(m => m.alliance === 'blue');
   if (!red.length && !blue.length) { el.innerHTML = '<div class="empty-state">No scouted entries for this match yet.</div>'; return; }
@@ -8011,6 +8068,31 @@ document.getElementById('confirmDeleteGoBtn').addEventListener('click', async ()
   document.getElementById('confirmDeleteOverlay').style.display = 'none';
   if (action) await action();
 });
+
+// Independent review: replaces checkReceivedEntries()'s old native
+// confirm() for "entries from a deactivated/unknown scouter — Import
+// anyway?" — a native popup is easy to mis-tap on a phone, and gives no
+// room for clearly labeled buttons. A `let` (not a function declaration)
+// so ?test=1 can swap in an instant decision instead of waiting on a
+// real tap, same precedent as FIRESTORE_WRITE_TIMEOUT_MS/SIGNUP_NOTIFIER_URL.
+let _pendingImportReviewResolve = null;
+let confirmImportAnyway = function(message) {
+  return new Promise(resolve => {
+    document.getElementById('importReviewMessage').textContent = message;
+    document.getElementById('importReviewOverlay').style.display = 'block';
+    _pendingImportReviewResolve = resolve;
+  });
+};
+document.getElementById('importReviewDontImportBtn').addEventListener('click', () => {
+  document.getElementById('importReviewOverlay').style.display = 'none';
+  const resolve = _pendingImportReviewResolve; _pendingImportReviewResolve = null;
+  if (resolve) resolve(false);
+});
+document.getElementById('importReviewImportAnywayBtn').addEventListener('click', () => {
+  document.getElementById('importReviewOverlay').style.display = 'none';
+  const resolve = _pendingImportReviewResolve; _pendingImportReviewResolve = null;
+  if (resolve) resolve(true);
+});
 function openPinForAction(title, action) {
   pinPurpose = 'action';
   pendingPinAction = action;
@@ -9209,6 +9291,7 @@ const QR_KEY_MAP = [
   ['ratingDriver','rd'], ['ratingDefense','rdf'],
   ['notes','no'],
   ['status','sta'],
+  ['ourRobotSkipped','ors'],
 ];
 const QR_STROKE_KEY_MAP = [['color','c'], ['width','w'], ['erase','e'], ['pts','p']];
 function shortenEntry(m) {
@@ -10145,7 +10228,7 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
 
   const fullEntries = (payload.m || []).map(expandEntry);
   for (const e of fullEntries) await migrateEntryFull(e);
-  const rm = mergeEntriesByUpdatedAt(matches, checkReceivedEntries(fullEntries));
+  const rm = mergeEntriesByUpdatedAt(matches, await checkReceivedEntries(fullEntries));
   matches = rm.merged;
   // "sent" tracks whether an entry has reached the LEAD specifically —
   // the incoming payload still carries the SENDER's own sent:false (they
@@ -10170,7 +10253,7 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
 
   const fullPits = (payload.p || []).map(expandPit);
   for (const p of fullPits) await migratePitEntryFull(p);
-  const rp = mergeEntriesByUpdatedAt(pits, checkReceivedEntries(fullPits));
+  const rp = mergeEntriesByUpdatedAt(pits, await checkReceivedEntries(fullPits));
   pits = rp.merged;
   const transferredPitIds = new Set(fullPits.map(p => String(p.id)));
   if (deviceRole === 'lead') pits = pits.map(p => transferredPitIds.has(String(p.id)) ? { ...p, sent: true } : p);
@@ -14168,6 +14251,119 @@ async function runSelfTests() {
         JSON.stringify({ skipCardShownNotForm, skipCreatesUnscoredMarker, advancesPastOurRobot, checkpointReachedButUnsent, checkpointClearsOnceSent, coverageShowsOurs, coverageExcludedFromTotal }));
     } catch (err) { record('Item 8: "Scout our own robot: No" shows Skip (not the form), Skip advances past it without blocking the checkpoint, Coverage shows "Ours"', false, err.message); }
 
+    // Independent review (full offline sim): ourRobotSkipped wasn't in
+    // QR_KEY_MAP — a skip entry arrived at the lead as a real team-105
+    // match with all-zero scoring. Fixed by adding it to QR_KEY_MAP;
+    // this confirms the flag itself now survives the real multi-part
+    // encode -> split -> handleImportPart pipeline, not just a plain
+    // object copy.
+    try {
+      const savedMatches = matches, savedDeviceRole = deviceRole;
+      matches = []; deviceRole = 'lead';
+      const skip = {
+        id: 'ct_skipqr1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '5', teamNumber: '105', alliance: 'red',
+        ourRobotSkipped: true, sent: false, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([skip], []);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestskipqr';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const received = matches.find(m => m.id === 'ct_skipqr1');
+      const pass = !!lastResult && lastResult.complete && !!received && received.ourRobotSkipped === true;
+      record('Independent review: ourRobotSkipped survives the real QR encode -> split -> handleImportPart pipeline', pass,
+        JSON.stringify({ found: !!received, ourRobotSkipped: received && received.ourRobotSkipped }));
+      matches = savedMatches; deviceRole = savedDeviceRole;
+    } catch (err) { record('Independent review: ourRobotSkipped survives the real QR encode -> split -> handleImportPart pipeline', false, err.message); }
+
+    // Independent review: the same flag through a full-backup restore
+    // (buildFullBackup -> JSON -> mergeImportedData), the other real
+    // device-to-device path a skip entry travels.
+    try {
+      const savedMatches = matches;
+      matches = [{
+        id: 'ct_skipbak1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '6', teamNumber: '106', alliance: 'blue',
+        ourRobotSkipped: true, sent: true, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }];
+      const backup = JSON.parse(JSON.stringify(await buildFullBackup()));
+      matches = [];
+      await mergeImportedData(backup);
+      const restored = matches.find(m => m.id === 'ct_skipbak1');
+      const pass = !!restored && restored.ourRobotSkipped === true;
+      record('Independent review: ourRobotSkipped survives a full backup/restore round trip', pass,
+        JSON.stringify({ found: !!restored, ourRobotSkipped: restored && restored.ourRobotSkipped }));
+      matches = savedMatches;
+    } catch (err) { record('Independent review: ourRobotSkipped survives a full backup/restore round trip', false, err.message); }
+
+    // Independent review: a skip entry must never be counted as a real
+    // scored match anywhere stats are computed from — it has none of the
+    // scoring fields at all, not zeroes, so leaving it in would have
+    // silently faked 0-point matches for our own team (the exact bug
+    // report: "4 fake 0-point matches... in the sim"). Checks the real
+    // shared choke points (rankableMatches/teamAverages/computeTeamStats/
+    // allianceIndexFor/countChangedSinceBackup) alongside a genuine
+    // scored entry for the SAME team+event, so this also proves the real
+    // entry is NOT collaterally dropped.
+    try {
+      const savedMatches = matches, savedPits = pits, savedEventData = JSON.parse(JSON.stringify(eventData)), savedIncludePractice = includePractice,
+        savedViewEventFilter = viewEventFilter, savedLastBackupAt = lastBackupAt;
+      let rankableExcludesSkip, rankableKeepsReal, teamAveragesExcludesSkip, allianceIndexExcludesSkip, backupCountExcludesSkip;
+      try {
+        eventData.eventCode = 'SKIPSTATEVT'; includePractice = true; viewEventFilter = 'current'; lastBackupAt = null;
+        pits = []; // countChangedSinceBackup() also counts pits — isolate it same as matches, not just assert against whatever's already on this device
+        const skip = {
+          id: 'ct_statskip', schemaVersion: 9, matchType: 'Qualification', matchNumber: '7', teamNumber: '107', alliance: 'red',
+          ourRobotSkipped: true, sent: false, eventCode: 'SKIPSTATEVT', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        };
+        const real = {
+          id: 'ct_statreal', schemaVersion: 9, matchType: 'Qualification', matchNumber: '8', teamNumber: '107', alliance: 'blue',
+          sent: false, eventCode: 'SKIPSTATEVT', ts: '2026-01-01T00:01:00.000Z', updatedAt: '2026-01-01T00:01:00.000Z',
+          leave: true, autoPark: false, teleopPark: true, autoHiveMade: 2, teleopHiveMade: 3, teleopFlowerMade: 1, ownGarden: 0,
+          autoTips: 0, teleopTips: 0, card: '', defense: false, brokeDown: false, ratingDriver: '', ratingDefense: '', autoPathStrokes: [],
+        };
+        matches = [skip, real];
+
+        const pool = rankableMatches();
+        rankableExcludesSkip = !pool.some(m => m.id === 'ct_statskip');
+        rankableKeepsReal = pool.some(m => m.id === 'ct_statreal');
+
+        const teamRow = teamAverages().find(r => r.matches > 0);
+        teamAveragesExcludesSkip = !!teamRow && teamRow.matches === 1; // only the real entry counted, not 2
+
+        const idx = allianceIndexFor(matches);
+        allianceIndexExcludesSkip = !(idx.get(matchKeyOf(skip) + '|' + skip.alliance) || []).length;
+
+        backupCountExcludesSkip = countChangedSinceBackup() === 1; // only the real entry, not 2
+      } finally {
+        matches = savedMatches; pits = savedPits; eventData = savedEventData; includePractice = savedIncludePractice;
+        viewEventFilter = savedViewEventFilter; lastBackupAt = savedLastBackupAt;
+        _teamAveragesCache = null; _allianceIndexCache = null;
+      }
+      const pass = rankableExcludesSkip && rankableKeepsReal && teamAveragesExcludesSkip && allianceIndexExcludesSkip && backupCountExcludesSkip;
+      record('Independent review: ourRobotSkipped entries never appear in rankableMatches/teamAverages/allianceIndex/backup-reminder counts, real entries unaffected', pass,
+        JSON.stringify({ rankableExcludesSkip, rankableKeepsReal, teamAveragesExcludesSkip, allianceIndexExcludesSkip, backupCountExcludesSkip }));
+    } catch (err) { record('Independent review: ourRobotSkipped entries never appear in rankableMatches/teamAverages/allianceIndex/backup-reminder counts, real entries unaffected', false, err.message); }
+
+    // Independent review: Data > Matches shows a skip entry as a plain
+    // "Skipped (our robot)" marker, not a scored match with fake Leave/
+    // Park/estimate numbers.
+    try {
+      const savedMatches = matches;
+      matches = [{
+        id: 'ct_skiplist1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '9', teamNumber: '109', alliance: 'red',
+        ourRobotSkipped: true, sent: false, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      }];
+      renderMatchList();
+      const html = document.getElementById('matchList').innerHTML;
+      const pass = html.includes('Skipped (our robot)') && !html.includes('Leave:') && !html.includes('Park:');
+      record('Independent review: Data > Matches shows a skip entry as "Skipped (our robot)", not a scored-match card', pass, { htmlSnippet: html.slice(0, 400) });
+      matches = savedMatches;
+      renderMatchList();
+    } catch (err) { record('Independent review: Data > Matches shows a skip entry as "Skipped (our robot)", not a scored-match card', false, err.message); }
+
     // Item 8: the Setup QR round-trips our team number + "scout our own
     // robot" (encodeSetupForQr -> applySetupPayload), old-QR fallback
     // (neither field present) defaults to off/unknown, same as a device
@@ -15587,12 +15783,12 @@ async function runSelfTests() {
         const beforeEntry = { id: 'e1', scouterId: 'deact1', sessionId: 's1', updatedAt: '2026-05-01T00:00:00Z' }; // scouted BEFORE deactivation
         const afterEntry = { id: 'e2', scouterId: 'deact1', sessionId: 's1', updatedAt: '2026-07-01T00:00:00Z' }; // AFTER deactivation
         const unknownEntry = { id: 'e3', scouterId: 'nobody', sessionId: 'x', updatedAt: '2026-07-01T00:00:00Z' };
-        const savedConfirm = window.confirm;
-        window.confirm = () => false;
-        const skippedAllowed = checkReceivedEntries([beforeEntry, afterEntry, unknownEntry]);
-        window.confirm = () => true;
-        const importedAllowed = checkReceivedEntries([afterEntry, unknownEntry]);
-        window.confirm = savedConfirm;
+        const savedConfirm = confirmImportAnyway;
+        confirmImportAnyway = async () => false;
+        const skippedAllowed = await checkReceivedEntries([beforeEntry, afterEntry, unknownEntry]);
+        confirmImportAnyway = async () => true;
+        const importedAllowed = await checkReceivedEntries([afterEntry, unknownEntry]);
+        confirmImportAnyway = savedConfirm;
         const pass = skippedAllowed.length === 1 && skippedAllowed[0].id === 'e1'
           && importedAllowed.length === 2 && importedAllowed.some(e => e.id === 'e2') && importedAllowed.some(e => e.id === 'e3');
         record('Accounts: deactivated/unknown-scouter entries are held for Import anyway/Skip, except ones scouted before deactivation', pass,
@@ -15607,25 +15803,48 @@ async function runSelfTests() {
         const fromOldBeforeChange = { id: 'e1', scouterId: 'moved1', sessionId: 'oldsession', updatedAt: '2026-05-01T00:00:00Z' }; // scouted under the OLD session, BEFORE it changed
         const fromOldAfterChange = { id: 'e2', scouterId: 'moved1', sessionId: 'oldsession', updatedAt: '2026-07-01T00:00:00Z' }; // old session, AFTER it changed -- suspicious
         const fromCurrentSession = { id: 'e3', scouterId: 'moved1', sessionId: 'newsession', updatedAt: '2026-07-01T00:00:00Z' }; // the current session -- always fine
-        const savedConfirm = window.confirm;
-        window.confirm = () => false;
-        const skippedAllowed = checkReceivedEntries([fromOldBeforeChange, fromOldAfterChange, fromCurrentSession]);
-        window.confirm = savedConfirm;
+        const savedConfirm = confirmImportAnyway;
+        confirmImportAnyway = async () => false;
+        const skippedAllowed = await checkReceivedEntries([fromOldBeforeChange, fromOldAfterChange, fromCurrentSession]);
+        confirmImportAnyway = savedConfirm;
         const pass = skippedAllowed.length === 2 && skippedAllowed.some(e => e.id === 'e1') && skippedAllowed.some(e => e.id === 'e3') && !skippedAllowed.some(e => e.id === 'e2');
         record('Accounts: entries from a session that\'s no longer current are held, except ones from the OLD session scouted before it changed', pass,
           { allowedIds: skippedAllowed.map(e => e.id) });
       } catch (err) { record('Accounts: entries from a session that\'s no longer current are held, except ones from the OLD session scouted before it changed', false, err.message); }
       finally { acctRestore(); }
 
+      // Independent review, item 3: the real confirmImportAnyway() dialog
+      // itself (not the stubbed version the tests above use) — opens the
+      // overlay with the message, and a real click on either button
+      // resolves the Promise the right way and closes the overlay.
+      try {
+        const overlay = document.getElementById('importReviewOverlay');
+        const p1 = confirmImportAnyway('Test message one');
+        const shownForImport = overlay.style.display === 'block';
+        const messageShown = document.getElementById('importReviewMessage').textContent === 'Test message one';
+        document.getElementById('importReviewImportAnywayBtn').click();
+        const resolvedTrue = await p1;
+        const hiddenAfterImport = overlay.style.display === 'none';
+
+        const p2 = confirmImportAnyway('Test message two');
+        document.getElementById('importReviewDontImportBtn').click();
+        const resolvedFalse = await p2;
+        const hiddenAfterDontImport = overlay.style.display === 'none';
+
+        const pass = shownForImport && messageShown && resolvedTrue === true && hiddenAfterImport && resolvedFalse === false && hiddenAfterDontImport;
+        record('Independent review item 3: the real import-review dialog (not a native confirm()) shows the message and resolves correctly on either button', pass,
+          { shownForImport, messageShown, resolvedTrue, hiddenAfterImport, resolvedFalse, hiddenAfterDontImport });
+      } catch (err) { record('Independent review item 3: the real import-review dialog (not a native confirm()) shows the message and resolves correctly on either button', false, err.message); }
+
       try {
         const oldMatch = { id: 'm1', teamNumber: '1', schemaVersion: 8 };
         const v9Changed = migrateV8ToV9(oldMatch);
         const oldPit = { id: 'p1', teamNumber: '1', schemaVersion: 6 };
         const v7Changed = migratePitEntryV7(oldPit);
-        const savedConfirm = window.confirm;
-        window.confirm = () => { throw new Error('confirm() should never be called for a legacy entry with no scouterId'); };
-        const legacyAllowed = checkReceivedEntries([{ id: 'legacy1', scouterId: oldMatch.scouterId, updatedAt: '2026-01-01T00:00:00Z' }]);
-        window.confirm = savedConfirm;
+        const savedConfirm = confirmImportAnyway;
+        confirmImportAnyway = async () => { throw new Error('confirmImportAnyway() should never be called for a legacy entry with no scouterId'); };
+        const legacyAllowed = await checkReceivedEntries([{ id: 'legacy1', scouterId: oldMatch.scouterId, updatedAt: '2026-01-01T00:00:00Z' }]);
+        confirmImportAnyway = savedConfirm;
         const pass = v9Changed && oldMatch.sessionId === '' && oldMatch.schemaVersion === 9
           && v7Changed && oldPit.sessionId === '' && oldPit.schemaVersion === 7
           && legacyAllowed.length === 1;

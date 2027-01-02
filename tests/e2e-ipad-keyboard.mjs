@@ -33,6 +33,7 @@ import { fileURLToPath } from 'url';
 import { installMailerGuard, assertMailerNeverReal } from './mailer-guard.mjs';
 import { installAutoSignIn, clearAutoSignIn } from './auto-signin.mjs';
 import { installGotoRetry } from './goto-retry.mjs';
+import { installImportReviewAutoAccept } from './import-review-autoclick.mjs';
 import { openExportSection5 } from './open-export-section5.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -187,7 +188,7 @@ async function tapTypeCheck(page, label, selector, text) {
 
 const iPad = devices['iPad (gen 7)'];
 const iPhone = devices['iPhone 13']; // 390px width, DPR 3, hasTouch, isMobile
-const browser = installGotoRetry(installAutoSignIn(installMailerGuard(await webkit.launch())));
+const browser = installGotoRetry(installImportReviewAutoAccept(installAutoSignIn(installMailerGuard(await webkit.launch()))));
 
 // Runs the full WebKit regression suite once per device profile — iPad and
 // iPhone are different enough (viewport, DPR, touch target sizing) that a fix
@@ -730,7 +731,7 @@ try {
 // A second, separate real-device-emulation pass — WebKit-on-macOS and
 // Chromium-on-Android are different enough (different touch/selection
 // stacks) that a fix verified only in one isn't verified for the other.
-const androidBrowser = installGotoRetry(installAutoSignIn(installMailerGuard(await chromium.launch())));
+const androidBrowser = installGotoRetry(installImportReviewAutoAccept(installAutoSignIn(installMailerGuard(await chromium.launch()))));
 try {
   const pixel5 = devices['Pixel 5'];
   const ctx5 = await androidBrowser.newContext({ ...pixel5 });
