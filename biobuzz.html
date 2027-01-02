@@ -1394,8 +1394,9 @@
       </div>
       <div class="card" id="scoutOurRobotSkipCard" style="display:none;text-align:center;">
         <div class="card-title">This is our robot</div>
-        <div class="hint" style="margin:8px 0;">This is our robot — skip this match</div>
+        <div class="hint" style="margin:8px 0;">This is our robot — skip it, or scout it anyway.</div>
         <button class="btn btn-primary" id="scoutOurRobotSkipBtn" style="font-size:18px;padding:16px;">Skip</button>
+        <button class="btn btn-secondary" id="scoutOurRobotAnywayBtn" style="font-size:18px;padding:16px;margin-top:8px;">Scout anyway</button>
       </div>
       <div class="card" id="matchInfoCard" style="display:none;">
         <div class="card-title">Match Info</div>
@@ -3787,6 +3788,7 @@ document.getElementById('f-notes').addEventListener('input', e => { draft.notes 
 
 function resetScoutForm() {
   document.getElementById('postSaveQrBanner').style.display = 'none';
+  scoutAnywayRevealed = false; // leaving this draft without saving brings the "This is our robot" card back, never a silent skip
   draft = blankDraft();
   draft.scouter = persistedScouter;
   stampCurrentEvent(draft);
@@ -5583,30 +5585,39 @@ function buildCoverageIndex() {
 }
 const COVERAGE_COLS = ['red1', 'red2', 'blue1', 'blue2'];
 const COVERAGE_COL_STATION = { red1: 'Red 1', red2: 'Red 2', blue1: 'Blue 1', blue2: 'Blue 2' };
-// Item 8: "our robot, not being scouted" cells are neither scouted nor
-// missing — excluded from the denominator entirely, same as a blank
-// schedule cell, so 100% coverage stays reachable at an event where the
-// lead doesn't scout their own team.
-function isOursUnscoredCell(team) {
-  return !eventData.scoutOurRobot && ourTeamNumber && normTeam(team) === normTeam(ourTeamNumber);
+// Item 8, updated for "Scout anyway": a scouted own-robot match is
+// counted exactly like any other team's (green/yellow, in the
+// denominator) — only a cell with NO real (non-skip) entry for our own
+// robot is "Ours", neither scouted nor missing, excluded from the
+// denominator entirely, same as a blank schedule cell, so 100% coverage
+// stays reachable at an event where the lead doesn't score their own
+// team. realEntries is ALREADY filtered to exclude ourRobotSkipped
+// markers by every caller below, so a lingering skip entry (e.g. one
+// match was skipped, a later one scouted anyway) never counts toward
+// "scouted" or inflates the yellow (2+ scouters) indicator.
+function isOursUnscoredCell(team, realEntries) {
+  if (eventData.scoutOurRobot || !ourTeamNumber || normTeam(team) !== normTeam(ourTeamNumber)) return false;
+  return !(realEntries || []).length;
 }
 function computeCoverageSummary(rows, idx) {
   let total = 0, scouted = 0;
   rows.forEach(r => COVERAGE_COLS.forEach(col => {
     const team = r[col];
-    if (!team || isOursUnscoredCell(team)) return;
+    if (!team) return;
+    const realEntries = (idx.get(r.match + '|' + team) || []).filter(e => !e.ourRobotSkipped);
+    if (isOursUnscoredCell(team, realEntries)) return;
     total++;
-    if ((idx.get(r.match + '|' + team) || []).length > 0) scouted++;
+    if (realEntries.length > 0) scouted++;
   }));
   return { scouted, total };
 }
 function coverageCellHtml(r, col, idx) {
   const team = r[col];
   if (!team) return '<td>—</td>';
-  if (isOursUnscoredCell(team)) return `<td class="coverage-cell cov-ours" data-match="${esc(r.match)}" data-col="${esc(col)}" data-field="${r.field != null ? r.field : ''}" data-team="${esc(team)}">Ours</td>`;
-  const entries = idx.get(r.match + '|' + team) || [];
-  const cls = entries.length === 0 ? 'cov-gray' : entries.length >= 2 ? 'cov-yellow' : 'cov-green';
-  const flagged = entries.some(e => e.status === 'noShow' || e.status === 'didntMove');
+  const realEntries = (idx.get(r.match + '|' + team) || []).filter(e => !e.ourRobotSkipped);
+  if (isOursUnscoredCell(team, realEntries)) return `<td class="coverage-cell cov-ours" data-match="${esc(r.match)}" data-col="${esc(col)}" data-field="${r.field != null ? r.field : ''}" data-team="${esc(team)}">Ours</td>`;
+  const cls = realEntries.length === 0 ? 'cov-gray' : realEntries.length >= 2 ? 'cov-yellow' : 'cov-green';
+  const flagged = realEntries.some(e => e.status === 'noShow' || e.status === 'didntMove');
   return `<td class="coverage-cell ${cls}" data-match="${esc(r.match)}" data-col="${esc(col)}" data-field="${r.field != null ? r.field : ''}" data-team="${esc(team)}">${esc(team)}${flagged ? '<span class="cov-flag">NS</span>' : ''}</td>`;
 }
 function assignedScoutersFor(field, station) {
@@ -5616,12 +5627,12 @@ function assignedScoutersFor(field, station) {
 }
 function openCoverageCell(match, col, fieldStr, team) {
   const idx = buildCoverageIndex();
-  const entries = (idx.get(match + '|' + team) || []).slice().sort((a, b) => (a.scouter || '').localeCompare(b.scouter || ''));
+  const entries = (idx.get(match + '|' + team) || []).filter(e => !e.ourRobotSkipped).sort((a, b) => (a.scouter || '').localeCompare(b.scouter || ''));
   const station = COVERAGE_COL_STATION[col];
   const field = fieldStr === '' ? '' : Number(fieldStr);
   document.getElementById('coverageCellTitle').textContent = `Qual ${match} · #${team}`;
   const body = document.getElementById('coverageCellBody');
-  if (isOursUnscoredCell(team)) {
+  if (isOursUnscoredCell(team, entries)) {
     body.innerHTML = `<div class="hint">This is our own robot — "Scout our own robot" is off, so it's never scored. Change this in Export &gt; 1 · Event if that's wrong.</div>`;
   } else if (entries.length) {
     body.innerHTML = entries.map(e => {
@@ -9133,6 +9144,13 @@ function renderCheckpointStatus() {
 // for the rest of this page load even if the schedule later empties out
 // again (e.g. Clear Schedule), rather than re-nagging mid-session.
 let manualEntryRevealed = false;
+// "Scout anyway" on the "This is our robot" card — a session-only
+// override, reset by resetScoutForm() (called after every save/discard)
+// so it never silently outlives the draft it was chosen for: leaving
+// this match without saving (discard, or a reload — scoutAnywayRevealed
+// isn't persisted either) brings the card back next time auto-fill
+// returns to this same match, per the explicit "no silent skip" rule.
+let scoutAnywayRevealed = false;
 // Phase 3 item 2: the SAME "schedule missing" condition gets a different,
 // more specific message once an event has actually been picked — "ask
 // your lead to show the Setup QR again" is a much more useful next step
@@ -9167,12 +9185,16 @@ function renderScoutSetupState() {
   const isEditing = document.getElementById('editingBar').style.display !== 'none';
   const locked = !isEditing && isCheckpointLocked();
   // Item 8: "Scout our own robot: No" (the default) means an auto-filled
-  // match assigned to our own team isn't scored at all — skip it instead.
-  // Checked only once a checkpoint isn't already blocking for some OTHER
-  // reason, and never while editing a saved entry (editing always bypasses
-  // both, same precedent as the checkpoint lock above).
+  // match assigned to our own team gets offered a choice — Skip (no
+  // scoring data, current default) or "Scout anyway" (scoutAnywayRevealed,
+  // session-only, reveals the normal form for THIS draft instead of
+  // forcing the skip). Checked only once a checkpoint isn't already
+  // blocking for some OTHER reason, and never while editing a saved entry
+  // (editing always bypasses both, same precedent as the checkpoint lock
+  // above).
   const isOurRobotUnscored = !isEditing && !locked && !eventData.scoutOurRobot && ourTeamNumber && draft.teamNumber && normTeam(draft.teamNumber) === normTeam(ourTeamNumber);
-  const showForm = !locked && !isOurRobotUnscored && (schedule.length > 0 || manualEntryRevealed);
+  const showSkipCard = isOurRobotUnscored && !scoutAnywayRevealed;
+  const showForm = !locked && (!isOurRobotUnscored || scoutAnywayRevealed) && (schedule.length > 0 || manualEntryRevealed);
   const notSetUpCard = document.getElementById('scoutNotSetUpCard');
   const checkpointCard = document.getElementById('scoutCheckpointLockCard');
   const ourRobotCard = document.getElementById('scoutOurRobotSkipCard');
@@ -9180,7 +9202,7 @@ function renderScoutSetupState() {
   const noShowCard = document.getElementById('noShowCard');
   const stepNav = document.querySelector('#page-scout .step-nav');
   if (checkpointCard) { checkpointCard.style.display = locked ? '' : 'none'; if (locked) renderCheckpointLockCard(); }
-  if (ourRobotCard) ourRobotCard.style.display = isOurRobotUnscored ? '' : 'none';
+  if (ourRobotCard) ourRobotCard.style.display = showSkipCard ? '' : 'none';
   const showNotSetUp = !locked && !isOurRobotUnscored && schedule.length === 0 && !manualEntryRevealed;
   if (notSetUpCard) { notSetUpCard.style.display = showNotSetUp ? '' : 'none'; if (showNotSetUp) renderNotSetUpCardText(); }
   if (matchInfoCard) matchInfoCard.style.display = showForm ? '' : 'none';
@@ -9195,8 +9217,8 @@ document.getElementById('scoutManualEntryLink').addEventListener('click', (e) =>
 // Item 8: Skip — not a real scouted entry (no scoring data at all), just
 // a marker so nextScheduledEntry()'s "already have this one" check moves
 // auto-fill past it, and so checkpoint/Coverage both see it as handled
-// rather than missing. sent:true from the start — there's nothing to
-// ever send for it.
+// rather than missing (shown as "Ours" in Coverage, never counted in any
+// stat — see rankableMatches()/isOursUnscoredCell()).
 document.getElementById('scoutOurRobotSkipBtn').addEventListener('click', async () => {
   // sent:false (not true) even though there's no scoring data — this
   // still needs to reach the lead through the normal send/receive
@@ -9218,6 +9240,14 @@ document.getElementById('scoutOurRobotSkipBtn').addEventListener('click', async 
   matches = next;
   resetScoutForm();
   renderData();
+});
+// Scout anyway — reveals the normal scoring form for this exact draft
+// instead of forcing a skip. No entry is created here; saving through
+// the normal Confirm & Save flow produces an ordinary scored match (no
+// ourRobotSkipped flag), counted in every stat like any other team's.
+document.getElementById('scoutOurRobotAnywayBtn').addEventListener('click', () => {
+  scoutAnywayRevealed = true;
+  renderScoutSetupState();
 });
 function renderSchedulePreview() {
   const wrap = document.getElementById('schedulePreviewWrap');
@@ -14250,6 +14280,107 @@ async function runSelfTests() {
       record('Item 8: "Scout our own robot: No" shows Skip (not the form), Skip advances past it without blocking the checkpoint, Coverage shows "Ours"', pass,
         JSON.stringify({ skipCardShownNotForm, skipCreatesUnscoredMarker, advancesPastOurRobot, checkpointReachedButUnsent, checkpointClearsOnceSent, coverageShowsOurs, coverageExcludedFromTotal }));
     } catch (err) { record('Item 8: "Scout our own robot: No" shows Skip (not the form), Skip advances past it without blocking the checkpoint, Coverage shows "Ours"', false, err.message); }
+
+    // Independent review: "Scout our own robot: No" now offers a real
+    // choice — Skip (above) or "Scout anyway", which reveals the normal
+    // form for this exact match instead of forcing a skip. Saving through
+    // it produces an ordinary scored entry (no ourRobotSkipped flag),
+    // counted in every stat and shown GREEN in Coverage like any other
+    // team's match — not excluded as "Ours".
+    try {
+      const savedOurTeam = ourTeamNumber, savedStation = station, savedActiveField = activeField, savedSchedule = schedule,
+        savedEventData = JSON.parse(JSON.stringify(eventData)), savedMatches = JSON.parse(JSON.stringify(matches)), savedDraft = JSON.parse(JSON.stringify(draft)),
+        savedAutoFillTags = { ...autoFillTags }, savedSession = accountSession, savedScoutAnyway = scoutAnywayRevealed,
+        savedViewEventFilter = viewEventFilter, savedIncludePractice = includePractice;
+      let skipCardShownFirst, anywayHidesCardShowsForm, savedEntryHasNoSkipFlag, savedEntryCountedInAverages, coverageShowsGreenNotOurs,
+        coverageCountsInScoutedAndTotal, advancesPastOurRobotAfterSave;
+      try {
+        ourTeamNumber = '999'; station = 'Red 1'; activeField = null;
+        accountSession = { scouterId: 'sc_self8b', name: 'Self', username: 'self8b', role: 'scouter' };
+        viewEventFilter = 'all'; includePractice = true;
+        schedule = [
+          { type: 'Qualification', match: '1', red1: '999', red2: '102', blue1: '201', blue2: '202', field: null },
+          { type: 'Qualification', match: '2', red1: '777', red2: '102', blue1: '201', blue2: '202', field: null },
+        ];
+        eventData.checkpoints = [];
+        eventData.scoutOurRobot = false;
+        matches = [];
+        draft = blankDraft();
+        autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+        scoutAnywayRevealed = false;
+        maybeAutoFillSetup();
+        renderScoutSetupState();
+        skipCardShownFirst = document.getElementById('scoutOurRobotSkipCard').style.display !== 'none' && document.getElementById('matchInfoCard').style.display === 'none';
+
+        document.getElementById('scoutOurRobotAnywayBtn').click();
+        anywayHidesCardShowsForm = document.getElementById('scoutOurRobotSkipCard').style.display === 'none' && document.getElementById('matchInfoCard').style.display !== 'none';
+
+        draft.leave = true; draft.autoPark = false; draft.teleopPark = true;
+        draft.autoHiveMade = 2; draft.teleopHiveMade = 3; draft.teleopFlowerMade = 1; draft.ownGarden = 0;
+        draft.autoTips = 0; draft.teleopTips = 0; draft.card = ''; draft.defense = false; draft.brokeDown = false;
+        draft.ratingDriver = ''; draft.ratingDefense = ''; draft.autoPathStrokes = [];
+        await performActualSave();
+
+        const saved = matches.find(m => m.matchNumber === '1' && m.teamNumber === '999');
+        savedEntryHasNoSkipFlag = !!saved && saved.ourRobotSkipped === undefined;
+        const row = rankableMatches().find(m => m.id === (saved && saved.id));
+        savedEntryCountedInAverages = !!row;
+        advancesPastOurRobotAfterSave = draft.matchNumber === '2' && draft.teamNumber === '777';
+
+        const idx = buildCoverageIndex();
+        const covRow = { match: '1', red1: '999', red2: '102', blue1: '201', blue2: '202', field: null };
+        const cellHtml = coverageCellHtml(covRow, 'red1', idx);
+        coverageShowsGreenNotOurs = cellHtml.includes('cov-green') && !cellHtml.includes('cov-ours');
+        const summary = computeCoverageSummary([covRow], idx);
+        coverageCountsInScoutedAndTotal = summary.total === 4 && summary.scouted === 1; // red1 now counted+scouted; red2/blue1/blue2 uncounted but in total
+      } finally {
+        ourTeamNumber = savedOurTeam; station = savedStation; activeField = savedActiveField; schedule = savedSchedule;
+        eventData = savedEventData; matches = savedMatches; draft = savedDraft; autoFillTags = savedAutoFillTags; accountSession = savedSession;
+        scoutAnywayRevealed = savedScoutAnyway; viewEventFilter = savedViewEventFilter; includePractice = savedIncludePractice;
+        renderScoutSetupState();
+      }
+      const pass = skipCardShownFirst && anywayHidesCardShowsForm && savedEntryHasNoSkipFlag && savedEntryCountedInAverages &&
+        coverageShowsGreenNotOurs && coverageCountsInScoutedAndTotal && advancesPastOurRobotAfterSave;
+      record('Independent review: "Scout anyway" reveals the normal form, saves a real scored entry (counted in Averages, green not "Ours" in Coverage)', pass,
+        JSON.stringify({ skipCardShownFirst, anywayHidesCardShowsForm, savedEntryHasNoSkipFlag, savedEntryCountedInAverages, coverageShowsGreenNotOurs, coverageCountsInScoutedAndTotal, advancesPastOurRobotAfterSave }));
+    } catch (err) { record('Independent review: "Scout anyway" reveals the normal form, saves a real scored entry (counted in Averages, green not "Ours" in Coverage)', false, err.message); }
+
+    // Independent review: tapping "Scout anyway" then leaving without
+    // saving must NOT silently skip the match — the card comes back next
+    // time auto-fill returns to it, and no entry (scored or skip) exists.
+    try {
+      const savedOurTeam = ourTeamNumber, savedStation = station, savedActiveField = activeField, savedSchedule = schedule,
+        savedEventData = JSON.parse(JSON.stringify(eventData)), savedMatches = JSON.parse(JSON.stringify(matches)), savedDraft = JSON.parse(JSON.stringify(draft)),
+        savedAutoFillTags = { ...autoFillTags }, savedSession = accountSession, savedScoutAnyway = scoutAnywayRevealed;
+      let formShownAfterAnyway, cardBackAfterLeavingUnsaved, noEntryCreatedEither;
+      try {
+        ourTeamNumber = '999'; station = 'Red 1'; activeField = null;
+        accountSession = { scouterId: 'sc_self8c', name: 'Self', username: 'self8c', role: 'scouter' };
+        schedule = [{ type: 'Qualification', match: '1', red1: '999', red2: '102', blue1: '201', blue2: '202', field: null }];
+        eventData.checkpoints = []; eventData.scoutOurRobot = false;
+        matches = []; draft = blankDraft();
+        autoFillTags = { matchType: false, matchNumber: false, teamNumber: false, alliance: false };
+        scoutAnywayRevealed = false;
+        maybeAutoFillSetup();
+        renderScoutSetupState();
+
+        document.getElementById('scoutOurRobotAnywayBtn').click();
+        formShownAfterAnyway = document.getElementById('matchInfoCard').style.display !== 'none';
+
+        discardCurrentScoutDraft(); // leaves without ever touching a scoring field — nothing to save
+        renderScoutSetupState(); // resetScoutForm()/applyAutoFill() don't re-render card/form visibility themselves — same as the rest of this file's tests
+        cardBackAfterLeavingUnsaved = document.getElementById('scoutOurRobotSkipCard').style.display !== 'none' && document.getElementById('matchInfoCard').style.display === 'none';
+        noEntryCreatedEither = !matches.some(m => m.matchNumber === '1' && m.teamNumber === '999');
+      } finally {
+        ourTeamNumber = savedOurTeam; station = savedStation; activeField = savedActiveField; schedule = savedSchedule;
+        eventData = savedEventData; matches = savedMatches; draft = savedDraft; autoFillTags = savedAutoFillTags; accountSession = savedSession;
+        scoutAnywayRevealed = savedScoutAnyway;
+        renderScoutSetupState();
+      }
+      const pass = formShownAfterAnyway && cardBackAfterLeavingUnsaved && noEntryCreatedEither;
+      record('Independent review: "Scout anyway" then leaving without saving brings the "This is our robot" card back, no silent skip', pass,
+        JSON.stringify({ formShownAfterAnyway, cardBackAfterLeavingUnsaved, noEntryCreatedEither }));
+    } catch (err) { record('Independent review: "Scout anyway" then leaving without saving brings the "This is our robot" card back, no silent skip', false, err.message); }
 
     // Independent review (full offline sim): ourRobotSkipped wasn't in
     // QR_KEY_MAP — a skip entry arrived at the lead as a real team-105
