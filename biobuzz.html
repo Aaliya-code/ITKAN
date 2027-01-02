@@ -5970,6 +5970,30 @@ document.getElementById('importJsonInput').addEventListener('change', async (e) 
   }
 });
 
+// A Firestore write's promise (updateDoc/batch.commit, with offline
+// persistence enabled — see initializeFirestore() in the module script)
+// only settles once the server acknowledges it — while genuinely offline,
+// or online but Firebase itself unreachable, it just sits in the local
+// outbox forever, neither resolving NOR rejecting. `await`ing one
+// directly, with no way out, hangs the caller forever right along with
+// it — confirmed blocker, reproduced both offline and online-but-
+// unreachable. This races it against a timer instead: REJECTS with
+// {code:'timeout'} if the real promise hasn't settled in time, so a
+// caller's existing "this failed, queue it for later" catch logic (which
+// already has to handle a genuine network error the exact same way)
+// naturally covers a hang too, without needing its own special case. The
+// original promise is never actually cancelled (Firestore queues it
+// regardless and it may still land much later) — its eventual settlement
+// is deliberately ignored once the race is already decided, with a no-op
+// catch so that doesn't surface as an unhandled rejection.
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject({ code: 'timeout' }), ms); });
+  promise.catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+let FIRESTORE_WRITE_TIMEOUT_MS = 3000; // let, not const — ?test=1 temporarily shrinks this so a hung-write test takes milliseconds, not the real ~3s
+
 // Clears every piece of persisted device state — every localStorage key
 // under the app's biobuzz2026/biobuzz2026_* prefix (a sweep, not a
 // hand-maintained list of LS_ constants, so a future new key is covered
@@ -5983,12 +6007,14 @@ async function wipeDeviceCompletely() {
   // Ends the session BEFORE wiping anything (needs accountSession, and
   // needs to still be Firebase-Auth-signed-in to do it — isOwnScouterId()
   // checks request.auth.uid). Online, this frees the slot immediately for
-  // a future sign-in elsewhere. Offline, it's simply not attempted — a
-  // full device wipe has nowhere left to keep a queued retry once the
-  // prefix sweep below runs, so this one narrow case falls back to the
-  // lead's "End session" button instead of queuing across the wipe.
+  // a future sign-in elsewhere. Best-effort, time-boxed (withTimeout) —
+  // the wipe itself must ALWAYS finish regardless of network state; if
+  // this doesn't land (offline, or online but Firebase unreachable), the
+  // staleness fallback in sessionCurrentlyActive() (firestore.rules)
+  // frees the slot later on its own, same backstop the pagehide release
+  // already leans on elsewhere.
   if (window.FB && accountSession) {
-    try { await window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId, accountSession.sessionSecret); } catch (err) {}
+    try { await withTimeout(window.FB.endSessionSelf(accountSession.scouterId, accountSession.sessionId, accountSession.sessionSecret), FIRESTORE_WRITE_TIMEOUT_MS); } catch (err) {}
   }
   const PREFIX = 'biobuzz2026';
   [localStorage, sessionStorage].forEach(store => {
@@ -6015,7 +6041,12 @@ async function wipeDeviceCompletely() {
   // Firebase Auth SDK's OWN local session (separate from the
   // biobuzz2026_-prefixed keys above, so the prefix sweep alone wouldn't
   // catch it) so a reset device doesn't silently stay signed in underneath.
-  try { if (window.FB) await window.FB.signOutNow(); } catch (err) {}
+  // signOut() is normally a local operation (clears the SDK's own
+  // in-memory/persisted user, no server round-trip required to
+  // "succeed") — time-boxed anyway, on the same "the wipe must ALWAYS
+  // finish" principle as endSessionSelf() above, not because this one's
+  // confirmed to hang the same way.
+  try { if (window.FB) await withTimeout(window.FB.signOutNow(), FIRESTORE_WRITE_TIMEOUT_MS); } catch (err) {}
 }
 document.getElementById('clearAllBtn').addEventListener('click', async () => {
   const WARNING = `This will permanently delete EVERYTHING on this device, as if the app were freshly installed:
@@ -7118,7 +7149,14 @@ async function endAccountSession() {
 // escape hatch instead, and stop holding onto a write that can't succeed.
 async function endSessionWithQueue(target) {
   try {
-    await window.FB.endSessionSelf(target.scouterId, target.sessionId, target.sessionSecret);
+    // Time-boxed (withTimeout) — offline, or online but Firebase
+    // unreachable, this write settles neither way on its own, which used
+    // to hang this whole function (and endAccountSession(), which awaits
+    // it) forever instead of ever reaching the queue-it branch below.
+    // The synthetic {code:'timeout'} it rejects with on a hang is never
+    // 'permission-denied', so it falls through to the same queue path a
+    // genuine network error already does.
+    await withTimeout(window.FB.endSessionSelf(target.scouterId, target.sessionId, target.sessionSecret), FIRESTORE_WRITE_TIMEOUT_MS);
     try { await window.FB.signOutNow(); } catch (e) {}
   } catch (err) {
     if (err && err.code === 'permission-denied') {
@@ -7134,7 +7172,7 @@ async function endSessionWithQueue(target) {
 async function retryPendingSessionEnd() {
   if (!pendingSessionEnd) return;
   try {
-    await window.FB.endSessionSelf(pendingSessionEnd.scouterId, pendingSessionEnd.sessionId, pendingSessionEnd.sessionSecret);
+    await withTimeout(window.FB.endSessionSelf(pendingSessionEnd.scouterId, pendingSessionEnd.sessionId, pendingSessionEnd.sessionSecret), FIRESTORE_WRITE_TIMEOUT_MS);
     try { await window.FB.signOutNow(); } catch (e) {}
     pendingSessionEnd = null;
     savePendingSessionEnd();
@@ -7146,7 +7184,7 @@ async function retryPendingSessionEnd() {
       showToast('Sign-out was refused — ask your lead to End session for you.', true);
       return;
     }
-    /* still offline — leave queued */
+    /* still offline (or unreachable, or a genuine timeout) — leave queued */
   }
 }
 window.addEventListener('online', retryPendingSessionEnd);
@@ -10070,9 +10108,17 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   if (!qrBufferMemory[sessionId]) qrBufferMemory[sessionId] = { total, parts: {}, startedAt: Date.now() };
   qrBufferMemory[sessionId].parts[partNum] = dataChunk;
   const receivedCount = Object.keys(qrBufferMemory[sessionId].parts).length;
-  saveQrBuffer(); // best-effort backup only — memory already has the real state either way
+  // Best-effort backup only — memory already has the real state either
+  // way, so this never blocks anything. But the #import= link path (one
+  // part per page load, via e.g. a Camera app scan — see checkImportHash())
+  // has NO in-memory continuity between parts at all, unlike the in-app
+  // scanner's single, continuous page load — a failed save there means
+  // this part's progress genuinely won't survive to the next load, so
+  // that caller needs to know, to say so clearly instead of the normal
+  // "scan the rest" implying it's fine to close the app in between.
+  const bufferSaveOk = saveQrBuffer();
   if (receivedCount < qrBufferMemory[sessionId].total) {
-    return { complete: false, received: receivedCount, total: qrBufferMemory[sessionId].total };
+    return { complete: false, received: receivedCount, total: qrBufferMemory[sessionId].total, bufferSaveFailed: !bufferSaveOk };
   }
   let full = '';
   for (let i = 1; i <= qrBufferMemory[sessionId].total; i++) full += qrBufferMemory[sessionId].parts[i] || '';
@@ -10101,16 +10147,25 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   for (const e of fullEntries) await migrateEntryFull(e);
   const rm = mergeEntriesByUpdatedAt(matches, checkReceivedEntries(fullEntries));
   matches = rm.merged;
-  // "sent" tracks whether an entry has reached the lead — the incoming
-  // payload still carries the SCOUTER's own sent:false (they can't know
-  // it landed until the receipt below gets back to them), so left alone
-  // the lead's own copy shows "unsent" on Data > Matches forever despite
-  // having just received it. Scoped to exactly the ids transferred in
-  // THIS payload (not a blanket pass over the lead's whole collection) —
-  // mergeEntriesByUpdatedAt's shared by backup-restore too, where sent
-  // must stay whatever it actually was on that device.
+  // "sent" tracks whether an entry has reached the LEAD specifically —
+  // the incoming payload still carries the SENDER's own sent:false (they
+  // can't know it landed until the receipt below gets back to them), so
+  // left alone the receiving device's own copy shows "unsent" on Data >
+  // Matches forever despite having just received it. But that's only
+  // correct to force on the LEAD's device: a scouter device can ALSO be
+  // the one receiving here (handing a QR to another scouter to relay
+  // when the original sender is out of range/offline) — THAT device
+  // still needs to forward what it just received on to the lead with
+  // its own "Send my data", so forcing sent:true there would silently
+  // drop it from that device's own outgoing transfer, never reaching
+  // the lead at all. deviceRole (the local PIN-unlocked mode), not the
+  // signed-in account's role — this is about which device is currently
+  // acting as the aggregation point, not who's signed in on it. Scoped
+  // to exactly the ids transferred in THIS payload (not a blanket pass
+  // over the whole collection) — mergeEntriesByUpdatedAt's shared by
+  // backup-restore too, where sent must stay whatever it actually was.
   const transferredMatchIds = new Set(fullEntries.map(e => String(e.id)));
-  matches = matches.map(m => transferredMatchIds.has(String(m.id)) ? { ...m, sent: true } : m);
+  if (deviceRole === 'lead') matches = matches.map(m => transferredMatchIds.has(String(m.id)) ? { ...m, sent: true } : m);
   const okM = await save(LS_MATCHES, matches);
 
   const fullPits = (payload.p || []).map(expandPit);
@@ -10118,7 +10173,7 @@ async function handleImportPart(sessionId, partNum, total, dataChunk) {
   const rp = mergeEntriesByUpdatedAt(pits, checkReceivedEntries(fullPits));
   pits = rp.merged;
   const transferredPitIds = new Set(fullPits.map(p => String(p.id)));
-  pits = pits.map(p => transferredPitIds.has(String(p.id)) ? { ...p, sent: true } : p);
+  if (deviceRole === 'lead') pits = pits.map(p => transferredPitIds.has(String(p.id)) ? { ...p, sent: true } : p);
   const okP = await save(LS_PIT, pits);
 
   renderData();
@@ -10627,6 +10682,13 @@ async function checkImportHash() {
       showToast(result.error || resetResultMessage(result) || receiptResultMessage(result) || (result.setup ? 'Event setup loaded' : `QR import: ${result.added} new, ${result.updated} updated, ${result.skipped} already up to date`), !!result.error || isResetRejection(result) || result.rejected);
     }
     queueReceipts(result.receipts);
+  } else if (result.bufferSaveFailed) {
+    // This path has no in-memory continuity between parts (each one is a
+    // separate page load) — unlike the in-app scanner, a failed backup
+    // save here genuinely risks losing this part for good, so this says
+    // so plainly instead of the normal "scan the rest" message, which
+    // would wrongly imply it's safe to close the app before continuing.
+    showToast(`QR part ${result.received} of ${result.total} received, but storage is full — scan the rest right away without closing the app, or free up space first`, true);
   } else {
     showToast(`QR part ${result.received} of ${result.total} received — scan the rest`);
   }
@@ -12597,7 +12659,17 @@ async function runSelfTests() {
     } catch (err) { record('Merge: newer updatedAt replaces, older skipped, counts correct', false, err.message); }
 
     // QR: shorten/expand round trip, then the full encode -> split -> shuffle -> reassemble -> decode pipeline.
+    // deviceRole set explicitly to 'scouter' — this test is about round-
+    // trip FIDELITY (every field decodes back exactly as sent, sent
+    // included), not the lead-specific forced-sent:true behavior
+    // (separately covered by the "Item 10" tests above); leaving
+    // deviceRole as whatever an earlier test happened to set it to made
+    // this fail 100% of the time once handleImportPart() started forcing
+    // sent:true unconditionally, not "flaky" the way it was first
+    // (wrongly) called — see the independent review that caught this.
     try {
+      const savedDeviceRole = deviceRole;
+      deviceRole = 'scouter';
       const original = {
         id: 'ct_qr1', schemaVersion: 6, matchType: 'Qualification', matchNumber: '901', teamNumber: '9101', alliance: 'blue',
         scouter: 'Tester', ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, legacy: false,
@@ -12635,6 +12707,7 @@ async function runSelfTests() {
         fieldsMatch, strokesMatch, complete: lastResult && lastResult.complete, added: lastResult && lastResult.added, compressed, urlCount: urls.length,
       }));
       matches = matches.filter(m => m.id !== 'ct_qr1');
+      deviceRole = savedDeviceRole;
     } catch (err) { record('QR: encode -> split -> shuffle -> reassemble -> decode equals original', false, err.message); }
 
     // QR: same pipeline with CompressionStream unavailable (uncompressed fallback).
@@ -12661,14 +12734,16 @@ async function runSelfTests() {
     } catch (err) { record('QR: round trip without CompressionStream (uncompressed fallback)', false, err.message); }
 
     // Item 10: the LEAD's own copy of a just-received entry must never
-    // show "unsent" — the scouter's outgoing payload still carries
+    // show "unsent" — the sender's outgoing payload still carries
     // sent:false (they haven't gotten a receipt back yet at the moment
     // they send it), but once it's landed in the LEAD's own matches[],
     // it's been received by definition, so it's marked sent:true here
-    // regardless of what the incoming payload said.
+    // regardless of what the incoming payload said. deviceRole set
+    // explicitly (not relying on whatever an earlier test left it as) —
+    // this is now exactly the condition the fix branches on.
     try {
-      const savedMatches = matches;
-      matches = [];
+      const savedMatches = matches, savedDeviceRole = deviceRole;
+      matches = []; deviceRole = 'lead';
       const incoming = {
         id: 'ct_item10', schemaVersion: 9, matchType: 'Qualification', matchNumber: '910', teamNumber: '9110', alliance: 'red',
         ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [],
@@ -12684,8 +12759,35 @@ async function runSelfTests() {
       const receivedCopy = matches.find(m => m.id === 'ct_item10');
       const pass = !!lastResult && lastResult.complete && !!receivedCopy && receivedCopy.sent === true;
       record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', pass, JSON.stringify({ receivedSent: receivedCopy && receivedCopy.sent }));
-      matches = savedMatches;
+      matches = savedMatches; deviceRole = savedDeviceRole;
     } catch (err) { record('Item 10: the lead\'s own copy of a just-received entry is marked sent (never shows "unsent")', false, err.message); }
+
+    // Independent-review fix: a SCOUTER device can also be the one
+    // receiving here (handing a QR to another scouter to relay when the
+    // original sender is offline/out of range) — that device still has
+    // to forward what it just received on to the lead with its own
+    // "Send my data", so it must NOT be force-marked sent, unlike the
+    // lead's copy above.
+    try {
+      const savedMatches = matches, savedDeviceRole = deviceRole;
+      matches = []; deviceRole = 'scouter';
+      const incoming = {
+        id: 'ct_item10b', schemaVersion: 9, matchType: 'Qualification', matchNumber: '911', teamNumber: '9111', alliance: 'blue',
+        ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', sent: false, autoPathStrokes: [],
+      };
+      const { b64url, compressed } = await encodeEntriesForQr([incoming], []);
+      const sessionId = (compressed ? 'g' : 'r') + 'selftestitem10b';
+      const urls = buildQrUrls(sessionId, b64url);
+      let lastResult;
+      for (const u of urls) {
+        const bits = u.split('#import=')[1].split('.');
+        lastResult = await handleImportPart(bits[0], Number(bits[1]), Number(bits[2]), bits.slice(3).join('.'));
+      }
+      const receivedCopy = matches.find(m => m.id === 'ct_item10b');
+      const pass = !!lastResult && lastResult.complete && !!receivedCopy && receivedCopy.sent === false;
+      record('Independent review fix 2: a SCOUTER device\'s own copy of a just-received (relayed) entry stays unsent, so it still gets forwarded on to the lead', pass, JSON.stringify({ receivedSent: receivedCopy && receivedCopy.sent }));
+      matches = savedMatches; deviceRole = savedDeviceRole;
+    } catch (err) { record('Independent review fix 2: a SCOUTER device\'s own copy of a just-received (relayed) entry stays unsent, so it still gets forwarded on to the lead', false, err.message); }
 
     // Real-device bug: the scanner was stuck announcing "1 of N received"
     // forever. Root cause, confirmed here: handleImportPart() used to
@@ -12869,6 +12971,44 @@ async function runSelfTests() {
       record('QR scanner status: a re-scanned part says "Already have part N", a replacing session says "New QR detected — starting over"', pass,
         { rescanMessage, newSessionMessage });
     } catch (err) { record('QR scanner status: a re-scanned part says "Already have part N", a replacing session says "New QR detected — starting over"', false, err.message); }
+
+    // Independent review item 4: the #import= link path (checkImportHash,
+    // e.g. the iPad Camera app scanning one part per separate page load)
+    // has no in-memory continuity between parts at all — unlike the in-app
+    // scanner's single continuous page, a failed backup save here
+    // genuinely risks losing that part before the next load. Must say so
+    // plainly instead of the normal "scan the rest", which would wrongly
+    // imply it's safe to close the app in between.
+    try {
+      const savedQrBufferMemory = qrBufferMemory, realSetItem = Storage.prototype.setItem, savedHash = location.hash;
+      let normalMessage, storageFullMessage;
+      try {
+        qrBufferMemory = {};
+        location.hash = '#import=rselftestlinkA.1.3.aaaa';
+        await checkImportHash();
+        normalMessage = document.getElementById('toast').textContent;
+
+        Storage.prototype.setItem = function (...args) {
+          if (args[0] === LS_QR_BUFFER) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          return realSetItem.apply(this, args);
+        };
+        location.hash = '#import=rselftestlinkA.2.3.bbbb';
+        await checkImportHash();
+        storageFullMessage = document.getElementById('toast').textContent;
+      } finally {
+        Storage.prototype.setItem = realSetItem;
+        qrBufferMemory = savedQrBufferMemory;
+        location.hash = savedHash;
+      }
+      // Part 1 (storage working): normal "1 of 3 received" message. Part
+      // 2 (storage now failing): still correctly counted as 2 of 3 (the
+      // in-memory buffer carries the accumulation across the call either
+      // way, same as everywhere else this round fixed) but with the
+      // storage-full warning instead of the normal message.
+      const pass = /^QR part 1 of 3 received — scan the rest$/.test(normalMessage) && /^QR part 2 of 3 received, but storage is full/.test(storageFullMessage);
+      record('Independent review item 4: the #import= link path shows a clear "storage is full" message instead of silently restarting at 1', pass,
+        { normalMessage, storageFullMessage });
+    } catch (err) { record('Independent review item 4: the #import= link path shows a clear "storage is full" message instead of silently restarting at 1', false, err.message); }
 
     // QR sender hardening: part size in the ~250-300 char target (smaller,
     // less dense codes scan far more reliably than the old ~600), and
@@ -14877,6 +15017,59 @@ async function runSelfTests() {
       keysBefore.forEach(k => { try { localStorage.setItem(k, lsBackup[k]); } catch (e) {} });
       for (const [id, dataUrl] of Object.entries(imgBackup)) { if (dataUrl) await idbPutImage(id, dataUrl); }
     } catch (err) { record('Reset device: wipeDeviceCompletely() removes every biobuzz2026-prefixed localStorage key and empties the IndexedDB image store', false, err.message); }
+
+    // BLOCKER, confirmed on real devices: wipeDeviceCompletely() used to
+    // hang forever offline or with Firebase unreachable, since it awaited
+    // a Firestore write (endSessionSelf) that — with offline persistence
+    // enabled — neither resolves nor rejects until the server actually
+    // acknowledges it. Simulates BOTH ways that write can hang (a promise
+    // that literally never settles, covering offline AND online-but-
+    // unreachable identically — neither one ever calls back either way)
+    // and confirms the wipe still finishes, well inside withTimeout()'s
+    // margin, not by luck.
+    try {
+      const savedFB = window.FB, savedTimeoutMs = FIRESTORE_WRITE_TIMEOUT_MS, savedAccountSession = accountSession;
+      let wipeCompletedInTime, localStorageActuallyCleared;
+      try {
+        FIRESTORE_WRITE_TIMEOUT_MS = 50; // real ~3s behavior, just fast enough for a test to actually wait it out
+        window.FB = { ...window.FB, endSessionSelf: () => new Promise(() => {}), signOutNow: () => new Promise(() => {}) };
+        accountSession = { scouterId: 'sc_hangtest', sessionId: 'sess1', sessionSecret: 'secret1' };
+        localStorage.setItem(LS_SCOUTER, 'Hang Test');
+        const startedAt = Date.now();
+        await wipeDeviceCompletely();
+        const elapsedMs = Date.now() - startedAt;
+        wipeCompletedInTime = elapsedMs < 2000; // generous margin over the shrunk 50ms timeout; real 3000ms would never pass this
+        localStorageActuallyCleared = localStorage.getItem(LS_SCOUTER) === null;
+      } finally {
+        window.FB = savedFB; FIRESTORE_WRITE_TIMEOUT_MS = savedTimeoutMs; accountSession = savedAccountSession;
+      }
+      const pass = wipeCompletedInTime && localStorageActuallyCleared;
+      record('BLOCKER fix: wipeDeviceCompletely() finishes (and actually wipes) even when the session-end write hangs forever (offline or Firebase unreachable)', pass,
+        { wipeCompletedInTime, localStorageActuallyCleared });
+    } catch (err) { record('BLOCKER fix: wipeDeviceCompletely() finishes (and actually wipes) even when the session-end write hangs forever (offline or Firebase unreachable)', false, err.message); }
+
+    // Same root cause, the sign-out path: endSessionWithQueue() (called
+    // by endAccountSession(), e.g. the real "Sign out" button) used to
+    // hang forever the same way, instead of ever reaching the "queue it
+    // for when back online" branch.
+    try {
+      const savedFB = window.FB, savedTimeoutMs = FIRESTORE_WRITE_TIMEOUT_MS, savedPendingSessionEnd = pendingSessionEnd;
+      let queuedInTime, queuedCorrectly;
+      try {
+        FIRESTORE_WRITE_TIMEOUT_MS = 50;
+        window.FB = { ...window.FB, endSessionSelf: () => new Promise(() => {}), signOutNow: () => new Promise(() => {}) };
+        pendingSessionEnd = null;
+        const startedAt = Date.now();
+        await endSessionWithQueue({ scouterId: 'sc_hangtest2', sessionId: 'sess2', sessionSecret: 'secret2' });
+        queuedInTime = Date.now() - startedAt < 2000;
+        queuedCorrectly = !!pendingSessionEnd && pendingSessionEnd.scouterId === 'sc_hangtest2';
+      } finally {
+        window.FB = savedFB; FIRESTORE_WRITE_TIMEOUT_MS = savedTimeoutMs; pendingSessionEnd = savedPendingSessionEnd; savePendingSessionEnd();
+      }
+      const pass = queuedInTime && queuedCorrectly;
+      record('BLOCKER fix: endSessionWithQueue() falls through to the "finish when back online" queue instead of hanging forever when the write never settles', pass,
+        { queuedInTime, queuedCorrectly });
+    } catch (err) { record('BLOCKER fix: endSessionWithQueue() falls through to the "finish when back online" queue instead of hanging forever when the write never settles', false, err.message); }
 
     // Scout tab not-set-up state: with no schedule, the step tabs and
     // Match Info form are hidden (only the banner/"Not set up yet"/Scan
