@@ -3787,7 +3787,12 @@ document.querySelectorAll('.stars-row').forEach(row => {
 document.getElementById('f-notes').addEventListener('input', e => { draft.notes = e.target.value; saveDraftAutosave(); });
 
 function resetScoutForm() {
-  document.getElementById('postSaveQrBanner').style.display = 'none';
+  // postSaveQrBanner is NOT touched here — it's a reminder about a
+  // PREVIOUS, unrelated save (until the scouter sends their data through
+  // any path, or a receipt clears every unsent entry), not about the
+  // draft being set up next; hiding it on every Skip/Discard/match-switch
+  // would dismiss a still-valid reminder for no reason. See
+  // showPostSaveQrBanner()/hidePostSaveQrBanner().
   scoutAnywayRevealed = false; // leaving this draft without saving brings the "This is our robot" card back, never a silent skip
   draft = blankDraft();
   draft.scouter = persistedScouter;
@@ -4093,13 +4098,14 @@ async function performActualSave() {
     exitEditMode();
     resetScoutForm();
     renderData(); // re-checks the checkpoint lock against the entry just saved
-    lastSavedMatchId = savedEntry.id;
     // Phase 3 item 1: saving the checkpoint match itself is what triggers
     // the lock — renderData() -> renderScoutSetupState() already swapped
     // in the dedicated "Checkpoint — bring your device..." card for that,
     // so the small "Match saved. Show QR" nudge would be redundant (and
     // sit oddly above a card that already took over the whole page).
-    document.getElementById('postSaveQrBanner').style.display = isCheckpointLocked() ? 'none' : 'flex';
+    // showPostSaveQrBanner() itself re-checks the lock and skips showing
+    // (clearing the persisted matchId too) when it's in effect.
+    showPostSaveQrBanner(savedEntry.id);
   } catch (err) {
     console.error('Save match failed', err);
     showSaveError();
@@ -9465,6 +9471,13 @@ let qrState = { urls: [], index: 0, entryIds: [], pitIds: [], kind: 'entries' };
 async function openQrForEntries(matchEntries, pitEntries) {
   pitEntries = pitEntries || [];
   if (!matchEntries.length && !pitEntries.length) { showToast('Nothing to show', true); return; }
+  // Independent review: the single shared "show a data QR" entry point —
+  // every Send-my-data/Show-QR path in the app reaches here — so hiding
+  // the post-save banner here covers ALL of them at once (Me sheet,
+  // checkpoint card, Show All Unsent, per-match Show QR, the sign-in
+  // gate's unsent-data bypass, reset-blocked's Send my data) without
+  // needing a separate hide call at every button.
+  hidePostSaveQrBanner();
   const { b64url, compressed } = await encodeEntriesForQr(matchEntries, pitEntries);
   const sessionId = (compressed ? 'g' : 'r') + Math.random().toString(36).slice(2, 8);
   qrState = { urls: buildQrUrls(sessionId, b64url), index: 0, entryIds: matchEntries.map(e => String(e.id)), pitIds: pitEntries.map(p => String(p.id)), kind: 'entries' };
@@ -10127,11 +10140,54 @@ function updateUnsentCount() {
 }
 document.getElementById('showUnsentQrBtn').addEventListener('click', () => openQrForEntries(matches.filter(m => !m.sent), pits.filter(p => !p.sent)));
 
-let lastSavedMatchId = null;
+// Independent review: the "Match saved. Show QR" banner used to hide
+// ONLY when its own Show QR button was tapped — not when the scouter
+// actually sent their data through any other path (Me sheet, checkpoint
+// Send my data, Show All Unsent, per-match Show QR, the sign-in gate's
+// unsent-data bypass, a reset-blocked "Send my data") — so it lingered,
+// stale, after the real reminder had already been acted on. Now
+// persisted (biobuzz2026-prefixed, swept by wipeDeviceCompletely() same
+// as every other key) so "stays hidden" survives a reload too, not just
+// this session — reappearing is tied to the next NEW save, never to a
+// plain app reopen.
+const LS_POST_SAVE_QR_MATCH = 'biobuzz2026_postsaveqrmatch';
+let lastSavedMatchId = (() => { try { return localStorage.getItem(LS_POST_SAVE_QR_MATCH) || null; } catch (e) { return null; } })();
+function hidePostSaveQrBanner() {
+  lastSavedMatchId = null;
+  try { localStorage.removeItem(LS_POST_SAVE_QR_MATCH); } catch (e) {}
+  const banner = document.getElementById('postSaveQrBanner');
+  if (banner) banner.style.display = 'none';
+}
+// Called once per successful save (performActualSave()) — never while
+// checkpoint-locked, same as before (that card already takes over the
+// page; this banner under it would be redundant there).
+function showPostSaveQrBanner(matchId) {
+  if (isCheckpointLocked()) { hidePostSaveQrBanner(); return; }
+  lastSavedMatchId = matchId;
+  try { localStorage.setItem(LS_POST_SAVE_QR_MATCH, matchId); } catch (e) {}
+  const banner = document.getElementById('postSaveQrBanner');
+  if (banner) banner.style.display = 'flex';
+}
+// Restores the banner from a previous session at startup — defensively
+// re-validates against current state (the match might have been
+// deleted since, or a checkpoint might now be locked) rather than
+// trusting the persisted matchId blindly.
+function restorePostSaveQrBanner() {
+  // Reads localStorage directly rather than trusting lastSavedMatchId's
+  // current in-memory value — correct regardless of whether this runs
+  // at the real startup sequence (where that `let` was already
+  // initialized from the same key moments earlier) or independently.
+  let matchId = null;
+  try { matchId = localStorage.getItem(LS_POST_SAVE_QR_MATCH); } catch (e) {}
+  if (!matchId || !matches.some(m => String(m.id) === String(matchId)) || isCheckpointLocked()) { hidePostSaveQrBanner(); return; }
+  lastSavedMatchId = matchId;
+  const banner = document.getElementById('postSaveQrBanner');
+  if (banner) banner.style.display = 'flex';
+}
 document.getElementById('postSaveQrBtn').addEventListener('click', () => {
   const entry = matches.find(m => String(m.id) === String(lastSavedMatchId));
   if (entry) openQrForEntries([entry], []);
-  document.getElementById('postSaveQrBanner').style.display = 'none';
+  hidePostSaveQrBanner();
 });
 
 /* ══════════ QR / #import= RECEIVING (task 11, Phase 4) ══════════
@@ -10387,6 +10443,10 @@ function handleReceiptPayload(payload) {
   save(LS_PIT, pits);
   renderData();
   const unlocked = wasLocked && !isCheckpointLocked();
+  // Independent review: a receipt that clears every remaining unsent
+  // entry means the post-save banner's "send your data" reminder no
+  // longer applies either, same as actually opening a data QR would.
+  if (!hasUnsentEntries()) hidePostSaveQrBanner();
   return { receiptApplied: true, count, unlocked };
 }
 
@@ -12119,6 +12179,8 @@ async function runSelfTests() {
     qrBufferMemory: JSON.parse(JSON.stringify(qrBufferMemory)),
     editingBarDisplay: document.getElementById('editingBar').style.display,
     postSaveQrBannerDisplay: document.getElementById('postSaveQrBanner').style.display,
+    lastSavedMatchId,
+    lsPostSaveQrMatch: (() => { try { return localStorage.getItem(LS_POST_SAVE_QR_MATCH); } catch(e) { return null; } })(),
     deviceRole,
     lsRole: (() => { try { return localStorage.getItem(LS_ROLE); } catch(e) { return null; } })(),
     leadPinHash: LEAD_PIN_HASH,
@@ -12901,6 +12963,129 @@ async function runSelfTests() {
       record('Independent review fix 2: a SCOUTER device\'s own copy of a just-received (relayed) entry stays unsent, so it still gets forwarded on to the lead', pass, JSON.stringify({ receivedSent: receivedCopy && receivedCopy.sent }));
       matches = savedMatches; deviceRole = savedDeviceRole;
     } catch (err) { record('Independent review fix 2: a SCOUTER device\'s own copy of a just-received (relayed) entry stays unsent, so it still gets forwarded on to the lead', false, err.message); }
+
+    // Independent review: the "Match saved. Show QR" banner used to hide
+    // ONLY via its own Show QR button — every OTHER way of actually
+    // sending the data (Me sheet, checkpoint card, Show All Unsent,
+    // per-match Show QR) left it lingering, stale. Exercises each real
+    // button, via openQrForEntries() (the one shared choke point), and
+    // confirms the persisted localStorage key clears right alongside the
+    // DOM each time — not just the DOM, which is what "stays hidden
+    // across a reload" actually depends on.
+    try {
+      const savedMatches = matches, savedPits = pits, savedAccountSession = accountSession,
+        savedQrOverlayDisplay = document.getElementById('qrOverlay').style.display;
+      const results = {};
+      try {
+        accountSession = { scouterId: 'sc_banner1', name: 'Banner Test', username: 'bannertest', role: 'scouter' };
+        const paths = [
+          { name: 'meSendQrBtn', click: () => document.getElementById('meSendQrBtn').click() },
+          { name: 'checkpointSendDataBtn', click: () => document.getElementById('checkpointSendDataBtn').click() },
+          { name: 'showUnsentQrBtn', click: () => document.getElementById('showUnsentQrBtn').click() },
+          { name: 'per-match data-qrmatch', click: () => { renderMatchList(); document.querySelector('[data-qrmatch="ct_banner1"]').click(); } },
+          { name: 'postSaveQrBtn (own button)', click: () => document.getElementById('postSaveQrBtn').click() },
+        ];
+        for (const path of paths) {
+          matches = [{
+            id: 'ct_banner1', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red',
+            sent: false, scouterId: accountSession.scouterId, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+          }];
+          pits = [];
+          showPostSaveQrBanner('ct_banner1');
+          const shownFirst = document.getElementById('postSaveQrBanner').style.display !== 'none' && localStorage.getItem(LS_POST_SAVE_QR_MATCH) === 'ct_banner1';
+          path.click();
+          await new Promise(r => setTimeout(r, 50));
+          const hiddenAfter = document.getElementById('postSaveQrBanner').style.display === 'none' && localStorage.getItem(LS_POST_SAVE_QR_MATCH) === null && lastSavedMatchId === null;
+          results[path.name] = shownFirst && hiddenAfter;
+          document.getElementById('qrOverlay').style.display = 'none';
+        }
+      } finally {
+        matches = savedMatches; pits = savedPits; accountSession = savedAccountSession;
+        document.getElementById('qrOverlay').style.display = savedQrOverlayDisplay;
+        hidePostSaveQrBanner();
+      }
+      const pass = Object.values(results).every(Boolean);
+      record('Independent review: "Match saved" banner hides (DOM + persisted key) on every send-my-data/Show-QR path, not just its own button', pass, JSON.stringify(results));
+    } catch (err) { record('Independent review: "Match saved" banner hides (DOM + persisted key) on every send-my-data/Show-QR path, not just its own button', false, err.message); }
+
+    // Independent review: a receipt that clears every remaining unsent
+    // entry must ALSO hide the banner — the reminder is about data still
+    // needing to be sent, and there's nothing left to send.
+    try {
+      const savedMatches = matches, savedPits = pits, savedAccountSession = accountSession;
+      let hiddenWhenAllSent, stillShownWhenSomeUnsent;
+      try {
+        accountSession = { scouterId: 'sc_banner2', name: 'Banner Test 2', username: 'bannertest2', role: 'scouter' };
+        // pits isolated to [] too — hasUnsentEntries() (what the receipt
+        // handler checks) counts pits as well as matches, and a real
+        // device mid-event (e.g. an E2E run at STEP 11) can have real
+        // unsent pits that would otherwise wrongly keep the banner shown
+        // here regardless of this test's own two fake matches.
+        matches = [
+          { id: 'ct_banner2a', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red',
+            sent: false, scouterId: accountSession.scouterId, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+          { id: 'ct_banner2b', schemaVersion: 9, matchType: 'Qualification', matchNumber: '2', teamNumber: '2', alliance: 'blue',
+            sent: false, scouterId: accountSession.scouterId, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+        ];
+        pits = [];
+        showPostSaveQrBanner('ct_banner2a');
+        // Receipt for only ONE of the two unsent entries — one still unsent, banner must stay.
+        handleReceiptPayload({ sid: 'sc_banner2', m: [{ i: 'ct_banner2a', u: '2026-01-01T00:00:00.000Z' }], p: [] });
+        stillShownWhenSomeUnsent = document.getElementById('postSaveQrBanner').style.display !== 'none';
+        // Receipt for the last remaining one — nothing unsent left, banner must hide.
+        handleReceiptPayload({ sid: 'sc_banner2', m: [{ i: 'ct_banner2b', u: '2026-01-01T00:00:00.000Z' }], p: [] });
+        hiddenWhenAllSent = document.getElementById('postSaveQrBanner').style.display === 'none' && localStorage.getItem(LS_POST_SAVE_QR_MATCH) === null;
+      } finally {
+        matches = savedMatches; pits = savedPits; accountSession = savedAccountSession;
+        hidePostSaveQrBanner();
+      }
+      const pass = stillShownWhenSomeUnsent && hiddenWhenAllSent;
+      record('Independent review: a receipt leaving 0 unsent entries hides the "Match saved" banner; one still unsent keeps it', pass,
+        JSON.stringify({ stillShownWhenSomeUnsent, hiddenWhenAllSent }));
+    } catch (err) { record('Independent review: a receipt leaving 0 unsent entries hides the "Match saved" banner; one still unsent keeps it', false, err.message); }
+
+    // Independent review: the banner must survive a reload once shown
+    // (restorePostSaveQrBanner(), called from init()) — and, separately,
+    // Skip/Discard (resetScoutForm()) must NOT dismiss an unrelated
+    // pending-send reminder from an earlier save just because a new
+    // draft is being set up.
+    try {
+      const savedMatches = matches, savedLastSavedMatchId = lastSavedMatchId;
+      let survivesSimulatedReload, reloadHidesIfMatchGone, skipDoesNotDismissIt;
+      try {
+        matches = [{
+          id: 'ct_banner3', schemaVersion: 9, matchType: 'Qualification', matchNumber: '1', teamNumber: '1', alliance: 'red',
+          sent: false, ts: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        }];
+        showPostSaveQrBanner('ct_banner3');
+        // Simulate a reload: wipe in-memory state and the DOM's own
+        // display, exactly as a fresh script load would, leaving only
+        // localStorage (and matches, already loaded by then) behind.
+        lastSavedMatchId = null;
+        document.getElementById('postSaveQrBanner').style.display = 'none';
+        restorePostSaveQrBanner();
+        survivesSimulatedReload = document.getElementById('postSaveQrBanner').style.display !== 'none' && lastSavedMatchId === 'ct_banner3';
+
+        // Skip/discard must not touch it.
+        resetScoutForm();
+        skipDoesNotDismissIt = document.getElementById('postSaveQrBanner').style.display !== 'none';
+
+        // A restore whose matchId no longer exists (the entry was
+        // deleted) must hide defensively, not show a broken banner.
+        matches = [];
+        lastSavedMatchId = null;
+        document.getElementById('postSaveQrBanner').style.display = 'none';
+        try { localStorage.setItem(LS_POST_SAVE_QR_MATCH, 'ct_banner3'); } catch (e) {}
+        restorePostSaveQrBanner();
+        reloadHidesIfMatchGone = document.getElementById('postSaveQrBanner').style.display === 'none' && localStorage.getItem(LS_POST_SAVE_QR_MATCH) === null;
+      } finally {
+        matches = savedMatches; lastSavedMatchId = savedLastSavedMatchId;
+        hidePostSaveQrBanner();
+      }
+      const pass = survivesSimulatedReload && skipDoesNotDismissIt && reloadHidesIfMatchGone;
+      record('Independent review: the "Match saved" banner survives a reload once shown, Skip/Discard never dismiss it, and a reload hides it defensively if the match is gone', pass,
+        JSON.stringify({ survivesSimulatedReload, skipDoesNotDismissIt, reloadHidesIfMatchGone }));
+    } catch (err) { record('Independent review: the "Match saved" banner survives a reload once shown, Skip/Discard never dismiss it, and a reload hides it defensively if the match is gone', false, err.message); }
 
     // Real-device bug: the scanner was stuck announcing "1 of N received"
     // forever. Root cause, confirmed here: handleImportPart() used to
@@ -16281,6 +16466,8 @@ async function runSelfTests() {
     restorePitFieldsUI();
     document.getElementById('editingBar').style.display = snapshot.editingBarDisplay;
     document.getElementById('postSaveQrBanner').style.display = snapshot.postSaveQrBannerDisplay;
+    lastSavedMatchId = snapshot.lastSavedMatchId;
+    try { if (snapshot.lsPostSaveQrMatch !== null) localStorage.setItem(LS_POST_SAVE_QR_MATCH, snapshot.lsPostSaveQrMatch); else localStorage.removeItem(LS_POST_SAVE_QR_MATCH); } catch(e) {}
     renderData();
     document.getElementById('draftBanner').style.display = snapshot.draftBannerDisplay;
     deviceRole = snapshot.deviceRole;
@@ -16353,6 +16540,7 @@ async function runSelfTests() {
   await checkDraftRestore();
   maybeAutoFillSetup(); // re-run after migration/draft-restore settle so it sees final state
   restorePitDraftIfAny();
+  restorePostSaveQrBanner(); // after draft-restore/auto-fill settle editingId/station, which isCheckpointLocked() depends on
   await checkImportHash();
   renderEventDataUI();
   maybeShowAddToHomeScreenTip();
